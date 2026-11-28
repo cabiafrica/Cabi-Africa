@@ -10,7 +10,7 @@ WORKDIR /app
 # Copy monorepo root package files and install all workspace deps
 COPY package.json package-lock.json ./
 COPY web/admin_panel/package.json ./web/admin_panel/
-RUN npm install --legacy-peer-deps
+RUN --mount=type=cache,target=/root/.npm npm install --legacy-peer-deps --prefer-offline
 
 # Copy admin panel source + shared configs
 COPY tsconfig.base.json ./

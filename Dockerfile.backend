@@ -46,8 +46,8 @@ RUN addgroup --system --gid 1001 nodejs && adduser --system --uid 1001 nestjs
 #   - backend/* → dist/backend/{name}
 COPY --from=builder --chown=nestjs:nodejs /app/dist /app/dist
 
-# Copy the FULL node_modules (avoids missing dependency crashes on startup)
-COPY --from=builder --chown=nestjs:nodejs /app/node_modules ./node_modules
+# Copy node_modules (non-root nestjs user can read world-readable 0644/0755 modules without slow recursive chown)
+COPY --from=builder /app/node_modules ./node_modules
 
 USER nestjs
 

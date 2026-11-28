@@ -11,7 +11,7 @@ COPY package.json package-lock.json ./
 COPY web/user_portal/package.json ./web/user_portal/
 COPY libs/backend/database/prisma/ ./libs/backend/database/prisma/
 
-RUN npm install --legacy-peer-deps --ignore-scripts
+RUN --mount=type=cache,target=/root/.npm npm install --legacy-peer-deps --ignore-scripts --prefer-offline
 
 # Stage 2: Build the application
 FROM node:20-alpine AS builder
