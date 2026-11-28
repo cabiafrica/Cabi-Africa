@@ -65,7 +65,7 @@ export const SosPenaltyConfig: React.FC = () => {
       <PageHeader
         category="Growth & Platform"
         title="SOS Misuse Penalty"
-        description="Configure automated financial and badge penalties for false SOS alerts."
+        subtitle="Configure automated financial and badge penalties for false SOS alerts."
         icon={<Sos className="text-amber-500" />}
       />
 

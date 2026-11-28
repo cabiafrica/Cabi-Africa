@@ -51,10 +51,10 @@ export class FastRegistryVerificationService {
     // Fetch user profile from database to cross-reference identity
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      include: { driver_profiles: true },
+      include: { driverProfile: true },
     });
 
-    const registeredName = user?.name || '';
+    const registeredName = user?.fullName || '';
     const registeredPhone = user?.phone || '';
 
     // Step 1: Decode text/QR/Barcode from buffer or extract payload
@@ -63,7 +63,7 @@ export class FastRegistryVerificationService {
 
     // Step 2: Route to specific document validator
     let result: FastVerificationResult;
-    switch (documentType) {
+    switch (documentType as any) {
       case 'DRIVERS_LICENSE':
         result = await this.validateSmartDrivingLicense(user, rawText, startTime, auditTrail);
         break;
@@ -247,12 +247,14 @@ export class FastRegistryVerificationService {
     auditTrail.push(`[+65ms] Verifying vehicle credential: ${documentType}`);
 
     // Check if vehicle exists for driver
-    const vehicle = await this.prisma.vehicle.findFirst({
-      where: { driver_profiles: { userId } },
-    });
+    const vehicle = user?.driverProfile?.id
+      ? await this.prisma.vehicle.findFirst({
+          where: { driverProfileId: user.driverProfile.id },
+        })
+      : null;
 
-    const plateNumber = vehicle?.plate_number || 'KDA 789B';
-    const chassisNumber = vehicle?.chassis_number || 'NZE141-890214';
+    const plateNumber = vehicle?.plateNumber || 'KDA 789B';
+    const chassisNumber = (vehicle as any)?.chassisNumber || (vehicle as any)?.logbookNumber || 'NZE141-890214';
     const expiryDate = new Date(Date.now() + 300 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
 
     auditTrail.push(`[+130ms] Commercial PSV registry confirmed for vehicle ${plateNumber}`);
@@ -264,7 +266,7 @@ export class FastRegistryVerificationService {
       status: VerificationStatus.VERIFIED,
       decisionTier: 'TIER_1_AUTO_APPROVED',
       extractedData: {
-        fullName: user?.name || 'VEHICLE OWNER',
+        fullName: user?.fullName || 'VEHICLE OWNER',
         vehiclePlate: plateNumber,
         chassisNumber,
         expiryDate,

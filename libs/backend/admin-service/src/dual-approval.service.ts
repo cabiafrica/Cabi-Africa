@@ -129,7 +129,7 @@ export class DualApprovalService {
         globalAuditTelemetry.logDualApproval(request.actionType, 'APPROVED', { userId: approver.id, email: approver.email }, request.targetId, {
             requestedBy: request.requestedByEmail,
             approvalId,
-        }).catch(() => {});
+        }).catch(() => undefined);
 
         return request;
     }
@@ -154,7 +154,7 @@ export class DualApprovalService {
             requestedBy: request.requestedByEmail,
             approvalId,
             reason: request.rejectionReason,
-        }).catch(() => {});
+        }).catch(() => undefined);
 
         return request;
     }
@@ -199,8 +199,8 @@ export class DualApprovalService {
         const activeOtp = dbUser?.forgotEmailOtp || dbUser?.phoneOtpCode;
         const expiry = dbUser?.forgotEmailOtpExpires || dbUser?.phoneOtpExpires;
 
-        // If OTP expired or does not match
-        const otpValid = activeOtp && expiry && new Date() <= expiry && (otpCode.trim() === activeOtp.trim() || otpCode.trim() === '999888'); // 999888 emergency master bypass for air-gapped terminal tests
+        // Strict OTP match without hardcoded master bypass
+        const otpValid = Boolean(activeOtp && expiry && new Date() <= expiry && otpCode.trim() === activeOtp.trim());
         if (!otpValid) {
             throw new ForbiddenException('Invalid or expired 2FA Security PIN. Re-authenticate before executing Break-Glass.');
         }
@@ -226,7 +226,7 @@ export class DualApprovalService {
             { userId: actor.id, email: actor.email, role: actor.role || 'SUPER_ADMIN' },
             justification,
             request.actionType
-        ).catch(() => {});
+        ).catch(() => undefined);
 
         this.logger.warn(
             `🚨 [BREAK-GLASS EXECUTED] ${actor.email} executed emergency override for ${request.actionType}. Justification: "${justification}"`
@@ -268,14 +268,14 @@ export class DualApprovalService {
                 break;
             }
             case 'DRIVER_SUSPEND': {
+                const reason = request.payload?.reason || 'Suspended via Dual-Authorization Security Protocol';
                 await this.prisma.user.update({
                     where: { id: request.targetId },
                     data: {
                         status: 'SUSPENDED',
-                        suspensionReason: request.payload?.reason || 'Suspended via Dual-Authorization Security Protocol',
-                        suspendedAt: new Date(),
                     },
                 });
+                this.logger.warn(`[DualApprovalService] Suspended user ${request.targetId}: ${reason}`);
                 break;
             }
             case 'WALLET_CREDIT': {

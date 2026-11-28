@@ -292,10 +292,10 @@ export class FinancialConsentService {
             if (partner && (partner as any).optOutNoticeMonths) {
                 noticeMonths = Number((partner as any).optOutNoticeMonths);
             } else {
-                const setting = await this.prisma.systemSettings.findUnique({
+                const setting = await this.prisma.setting.findUnique({
                     where: { key: 'FINANCIAL_OPTOUT_NOTICE_MONTHS' }
                 });
-                noticeMonths = setting ? parseInt(setting.value) : 1;
+                noticeMonths = setting ? parseInt(String(setting.value)) : 1;
             }
         }
 

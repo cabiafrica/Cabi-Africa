@@ -43,7 +43,7 @@ export const AuditLogViewer: React.FC = () => {
       <PageHeader
         category="Growth & Platform"
         title="System Audit Logs"
-        description="Immutable chronological record of administrative operations and critical platform mutations."
+        subtitle="Immutable chronological record of administrative operations and critical platform mutations."
         icon={<HistoryIcon className="text-amber-500" />}
       />
 

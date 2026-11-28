@@ -18,13 +18,19 @@ interface InactivitySentinelProps {
   warningThresholdMs?: number;  // Default 8 minutes (480,000 ms)
   lockThresholdMs?: number;     // Default 10 minutes (600,000 ms)
   evictionThresholdMs?: number; // Default 30 minutes (1,800,000 ms)
+  timeoutMs?: number;
+  warningMs?: number;
 }
 
 export const InactivitySentinel: React.FC<InactivitySentinelProps> = ({
   warningThresholdMs = 8 * 60 * 1000,
   lockThresholdMs = 10 * 60 * 1000,
   evictionThresholdMs = 30 * 60 * 1000,
+  timeoutMs,
+  warningMs,
 }) => {
+  const effectiveLockMs = timeoutMs ?? lockThresholdMs;
+  const effectiveWarningMs = warningMs ?? warningThresholdMs;
   const { logout, isAuthenticated, user } = useAuthContext();
   const [state, setState] = useState<'ACTIVE' | 'WARNING' | 'LOCKED'>('ACTIVE');
   const [warningSeconds, setWarningSeconds] = useState(120);
@@ -125,7 +131,7 @@ export const InactivitySentinel: React.FC<InactivitySentinelProps> = ({
         const idle = Date.now() - lastActivityRef.current;
         if (idle >= evictionThresholdMs) {
           handleHardEviction();
-        } else if (idle >= lockThresholdMs) {
+        } else if (idle >= effectiveLockMs) {
           setState('LOCKED');
           broadcastEvent('LOCK');
         }
@@ -138,16 +144,16 @@ export const InactivitySentinel: React.FC<InactivitySentinelProps> = ({
 
       if (idle >= evictionThresholdMs) {
         handleHardEviction();
-      } else if (idle >= lockThresholdMs) {
+      } else if (idle >= effectiveLockMs) {
         if (state !== 'LOCKED') {
           setState('LOCKED');
           broadcastEvent('LOCK');
         }
-      } else if (idle >= warningThresholdMs) {
+      } else if (idle >= effectiveWarningMs) {
         if (state === 'ACTIVE') {
           setState('WARNING');
         }
-        const remaining = Math.max(0, Math.ceil((lockThresholdMs - idle) / 1000));
+        const remaining = Math.max(0, Math.ceil((effectiveLockMs - idle) / 1000));
         setWarningSeconds(remaining);
       } else {
         if (state === 'WARNING') {
@@ -162,7 +168,7 @@ export const InactivitySentinel: React.FC<InactivitySentinelProps> = ({
       clearInterval(interval);
       if (throttleTimeout) clearTimeout(throttleTimeout);
     };
-  }, [isAuthenticated, state, warningThresholdMs, lockThresholdMs, evictionThresholdMs, resetActivity, handleHardEviction, broadcastEvent]);
+  }, [isAuthenticated, state, effectiveWarningMs, effectiveLockMs, evictionThresholdMs, resetActivity, handleHardEviction, broadcastEvent]);
 
   // Quick Unlock with 6-Digit PIN or Password
   const handleQuickUnlock = async (e?: React.FormEvent) => {

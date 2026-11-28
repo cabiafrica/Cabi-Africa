@@ -68,6 +68,12 @@ export interface ReferralConfig {
             indirectReferrer: number;
         }
     };
+    registrationFee?: {
+        total: number;
+        systemCut: number;
+        upline1Cut: number;
+        upline2Cut: number;
+    };
     driverProgram: {
         enabled: boolean;
         l1Percentage: number;

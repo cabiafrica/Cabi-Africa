@@ -239,7 +239,11 @@ export class AdminUsersService {
             }
         }
 
-        // 1. Get role IDs from names
+        // 1. Capture existing roles for audit telemetry & resolve new role IDs
+        const existingUserRoles = await this.prisma.userRole.findMany({
+            where: { userId },
+            include: { role: true },
+        });
         const roles = await this.prisma.role.findMany({
             where: { name: { in: roleNames } }
         });
@@ -267,9 +271,9 @@ export class AdminUsersService {
             { userId: callerUser?.id, email: callerUser?.email, role: callerUser?.role },
             userId,
             (updated as any)?.email || userId,
-            existingRoles.map(r => r.name),
+            existingUserRoles.map(ur => ur.role.name),
             roleNames
-        ).catch(() => {});
+        ).catch(() => undefined);
 
         return updated;
     }
@@ -299,12 +303,12 @@ export class AdminUsersService {
 
         const updated = await this.findOne(userId);
         globalAuditTelemetry.logRoleChange(
-            { userId: callerUser?.id, email: callerUser?.email, role: callerUser?.role },
+            { userId: assignedById },
             userId,
             (updated as any)?.email || userId,
-            existingRoles.map(r => r.name),
-            roleNames
-        ).catch(() => {});
+            revokes.map(r => `REVOKE:${r}`),
+            grants.map(g => `GRANT:${g}`)
+        ).catch(() => undefined);
 
         return updated;
     }

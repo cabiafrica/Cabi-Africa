@@ -209,9 +209,9 @@ export const AssignDriverToGroupModal = ({
             <React.Fragment key={item.id}>
               <ListItem
                 dense
-                button
+                component="div"
                 onClick={() => toggleItem(item.id)}
-                sx={{ borderRadius: 1.5, '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.04)' } }}
+                sx={{ borderRadius: 1.5, cursor: 'pointer', '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.04)' } }}
               >
                 <Checkbox
                   edge="start"

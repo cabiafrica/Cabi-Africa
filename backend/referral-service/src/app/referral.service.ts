@@ -1369,4 +1369,55 @@ export class ReferralService {
       message: 'Activation deposit processed. 100% value-back credited to active wallet.',
     };
   }
+
+  /**
+   * Aggregates weekly commission earnings and unique referrals for email dispatch.
+   */
+  async getWeeklyStatsForEmail(): Promise<Array<{ email: string; name: string; amount: number; referralCount: number }>> {
+    try {
+      const oneWeekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+      const recentCommissions = await this.prisma.referralCommissionLedger.findMany({
+        where: {
+          createdAt: { gte: oneWeekAgo },
+          isFraudSuspended: false,
+        },
+        include: {
+          user: {
+            select: { id: true, email: true, fullName: true },
+          },
+        },
+      });
+
+      const statsMap = new Map<string, { email: string; name: string; amount: number; referralCount: Set<string> }>();
+
+      for (const entry of recentCommissions) {
+        const user = entry.user;
+        if (!user || !user.email) continue;
+        const key = user.id || user.email;
+        if (!statsMap.has(key)) {
+          statsMap.set(key, {
+            email: user.email,
+            name: user.fullName || 'Partner',
+            amount: 0,
+            referralCount: new Set<string>(),
+          });
+        }
+        const stat = statsMap.get(key)!;
+        stat.amount += Number(entry.amount || 0);
+        if (entry.sourceUserId) {
+          stat.referralCount.add(entry.sourceUserId);
+        }
+      }
+
+      return Array.from(statsMap.values()).map(s => ({
+        email: s.email,
+        name: s.name,
+        amount: Number(s.amount.toFixed(2)),
+        referralCount: s.referralCount.size,
+      }));
+    } catch (error: any) {
+      this.logger.error('Failed to aggregate weekly stats for email:', error);
+      return [];
+    }
+  }
 }

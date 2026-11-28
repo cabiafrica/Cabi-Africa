@@ -328,8 +328,12 @@ export class SaccoService {
             'FINANCIAL_OPTOUT_NOTICE_MONTHS',
         ];
 
-        const settings = await this.prisma.systemSettings.findMany({ where: { key: { in: keys } } });
-        const get = (k: string, def: string) => settings.find(s => s.key === k)?.value ?? def;
+        const settings = await this.prisma.setting.findMany({ where: { key: { in: keys } } });
+        const get = (k: string, def: string) => {
+            const found = settings.find(s => s.key === k)?.value;
+            if (found === undefined || found === null) return def;
+            return typeof found === 'string' ? found : JSON.stringify(found);
+        };
 
         return {
             mandatoryRemittancePct: parseFloat(get('Sacco_MANDATORY_REMITTANCE_PCT', '0.02')),
@@ -347,10 +351,10 @@ export class SaccoService {
         this.logger.log('Updating Sacco financial config');
 
         const upsert = async (key: string, value: string) => {
-            await this.prisma.systemSettings.upsert({
+            await this.prisma.setting.upsert({
                 where: { key },
                 update: { value, updatedAt: new Date() },
-                create: { key, value, description: `Sacco config: ${key}`, updatedAt: new Date() }
+                create: { key, value, updatedAt: new Date() }
             });
         };
 

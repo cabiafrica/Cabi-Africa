@@ -233,7 +233,7 @@ export const DriverApplicationDetail: React.FC<Props> = ({ applicationId, onBack
                   </div>
                 )}
               </div>
-            )) : (
+            ))) : (
               <div className="text-center py-12 text-slate-500 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-dashed border-slate-200 dark:border-slate-700">
                 <p className="text-sm font-medium">No documents uploaded yet.</p>
                 <p className="text-xs text-slate-400 mt-1">Applicant completed basic registration and is in Prospect status awaiting KYC upload.</p>

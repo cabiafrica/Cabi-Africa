@@ -457,7 +457,7 @@ export function AppSettingsManagement() {
       <PageHeader
         category="Growth & Platform"
         title="Global Platform Settings & Configurations"
-        description="Control real-time dispatch parameters, safety safeguards, fee formulas, and operational policies."
+        subtitle="Control real-time dispatch parameters, safety safeguards, fee formulas, and operational policies."
         icon={<Settings className="w-6 h-6 text-amber-500" />}
         actions={
           <div className="flex items-center gap-2">
