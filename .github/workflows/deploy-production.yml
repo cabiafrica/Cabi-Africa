@@ -117,8 +117,8 @@ jobs:
           host: ${{ secrets.DROPLET_HOST }}
           username: ${{ secrets.DROPLET_USER || 'deploy' }}
           key: ${{ secrets.DROPLET_SSH_KEY || secrets.DO_SSH_KEY }}
-          timeout: 60m
-          command_timeout: 60m
+          timeout: 90m
+          command_timeout: 90m
           script: |
             set -euo pipefail
             export DOCKER_BUILDKIT=1

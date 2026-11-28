@@ -11,7 +11,7 @@ COPY package.json package-lock.json ./
 COPY web/user_portal/package.json ./web/user_portal/
 COPY libs/backend/database/prisma/ ./libs/backend/database/prisma/
 
-RUN --mount=type=cache,target=/root/.npm npm install --legacy-peer-deps --ignore-scripts --prefer-offline
+RUN --mount=type=cache,target=/root/.npm npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
 
 # Stage 2: Build the application
 FROM node:20-alpine AS builder
@@ -66,7 +66,7 @@ RUN addgroup --system --gid 1001 nodejs && adduser --system --uid 1001 nextjs
 
 # In monorepos, standalone tracing often misses hoisted dependencies (like 'next' itself).
 # We copy the root node_modules to guarantee all shared deps are present.
-COPY --from=builder --chown=nextjs:nodejs /app/node_modules ./node_modules
+COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder --chown=nextjs:nodejs /app/web/user_portal/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/web/user_portal/.next/static ./web/user_portal/.next/static
 COPY --from=builder --chown=nextjs:nodejs /app/web/user_portal/public ./web/user_portal/public
