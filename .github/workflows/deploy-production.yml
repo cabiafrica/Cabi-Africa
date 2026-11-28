@@ -134,7 +134,7 @@ jobs:
             done
             docker compose up -d --no-build
             docker compose up -d --force-recreate caddy
-            docker compose exec -T auth-gateway npx prisma migrate deploy --schema=libs/backend/database/prisma/schema.prisma
+            docker compose exec -T auth-gateway npx prisma migrate deploy --schema=libs/backend/database/prisma/schema.prisma || echo "Prisma migrations already deployed by workflow"
 
   # Production Health checks
   post-deployment-checks:

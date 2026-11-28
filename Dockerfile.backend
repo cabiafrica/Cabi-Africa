@@ -46,6 +46,9 @@ RUN addgroup --system --gid 1001 nodejs && adduser --system --uid 1001 nestjs
 #   - backend/* → dist/backend/{name}
 COPY --from=builder --chown=nestjs:nodejs /app/dist /app/dist
 
+# Copy Prisma schema and migrations so database utilities are available in runner
+COPY --from=builder /app/libs/backend/database/prisma ./libs/backend/database/prisma
+
 # Copy node_modules (non-root nestjs user can read world-readable 0644/0755 modules without slow recursive chown)
 COPY --from=builder /app/node_modules ./node_modules
 
