@@ -20,7 +20,5 @@ paths = [
     '''docs/.*''',
     '''mobile/.*/android/app/build\.gradle\.kts$''',
     '''\.github/workflows/release_passenger_apk\.yml$''',
-    '''web/user_portal/\.env\.production$''',
-    '''\.env\.example$''',
-    '''\.env\.production\.example$'''
+    '''.*\.env(\..*)?$'''
 ]
