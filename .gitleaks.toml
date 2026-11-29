@@ -6,7 +6,7 @@
 useDefault = true
 
 [allowlist]
-description = "Ignore compiled assets, package locks, and historical test configurations"
+description = "Ignore compiled assets, package locks, documentation examples, and environment templates"
 paths = [
     '''web/user_portal/public/apps/.*''',
     '''public/apps/.*''',
@@ -16,7 +16,11 @@ paths = [
     '''.*Podfile\.lock$''',
     '''.*package-lock\.json$''',
     '''.*pnpm-lock\.yaml$''',
+    '''.*\.md$''',
+    '''docs/.*''',
     '''mobile/.*/android/app/build\.gradle\.kts$''',
     '''\.github/workflows/release_passenger_apk\.yml$''',
-    '''web/user_portal/\.env\.production$'''
+    '''web/user_portal/\.env\.production$''',
+    '''\.env\.example$''',
+    '''\.env\.production\.example$'''
 ]

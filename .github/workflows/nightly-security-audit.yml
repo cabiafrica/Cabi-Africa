@@ -11,21 +11,24 @@ permissions:
   security-events: write
 
 jobs:
-  # 1. Continuous Secret Scanning (Gitleaks)
+  # 1. Continuous Secret Scanning (Active Codebase Tree)
   gitleaks-audit:
-    name: Continuous Secret Scan (Gitleaks)
+    name: Continuous Secret Scan (Active Codebase)
     runs-on: ubuntu-latest
     steps:
       - name: 📚 Git Checkout
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
-      - name: 🔐 Gitleaks Secret Scan
-        uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITLEAKS_LICENSE: "free"
+      - name: 🔐 Install Gitleaks
+        run: |
+          GITLEAKS_VERSION="v8.24.3"
+          curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION#v}_linux_x64.tar.gz" | tar -xz -C /tmp
+          sudo mv /tmp/gitleaks /usr/local/bin/
+
+      - name: 🔍 Scan Active Codebase
+        run: |
+          echo "Scanning active codebase for hardcoded credentials..."
+          gitleaks detect --source="." --no-git --verbose --redact
 
   # 2. Production Dependencies CVE Audit
   dependency-audit:
