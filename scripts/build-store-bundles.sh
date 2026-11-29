@@ -7,7 +7,8 @@ set -e
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUTPUT_DIR="$PROJECT_ROOT/dist/mobile/bundles"
-mkdir -p "$OUTPUT_DIR"
+DEBUG_INFO_DIR="$PROJECT_ROOT/dist/mobile/debug-info"
+mkdir -p "$OUTPUT_DIR" "$DEBUG_INFO_DIR/passenger" "$DEBUG_INFO_DIR/driver"
 
 # Locate Flutter
 if command -v flutter &> /dev/null; then
@@ -21,10 +22,20 @@ else
     exit 1
 fi
 
+export PATH="$PATH:/Users/user/Developer/flutter/bin"
+if [ -d "/Users/user/cabi-tools/jdk-17/Contents/Home" ]; then
+    export JAVA_HOME="/Users/user/cabi-tools/jdk-17/Contents/Home"
+elif [ -d "/Applications/Android Studio.app/Contents/jbr/Contents/Home" ]; then
+    export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+fi
+
+BUILD_FLAGS="--release --obfuscate --dart-define=IS_PRODUCTION=true --no-tree-shake-icons --android-skip-build-dependency-validation"
+
 echo "============================================================"
 echo "   🚀 CABI AFRICA - COMPILING PLAY STORE APP BUNDLES (.AAB) "
 echo "============================================================"
 echo "Flutter Binary: $FLUTTER_CMD"
+echo "Java Home: $JAVA_HOME"
 echo ""
 
 # ------------------------------------------------------------------------------
@@ -33,7 +44,7 @@ echo ""
 echo "📦 [1/2] Building CABI Go (Passenger App) [africa.cabi.passenger]..."
 cd "$PROJECT_ROOT/mobile/passenger_app"
 $FLUTTER_CMD pub get
-$FLUTTER_CMD build appbundle --release --dart-define=IS_PRODUCTION=true
+$FLUTTER_CMD build appbundle $BUILD_FLAGS --split-debug-info="$DEBUG_INFO_DIR/passenger"
 
 PASSENGER_AAB="$PROJECT_ROOT/mobile/passenger_app/build/app/outputs/bundle/release/app-release.aab"
 if [ -f "$PASSENGER_AAB" ]; then
@@ -51,7 +62,7 @@ echo ""
 echo "📦 [2/2] Building CABI Drive (Driver App) [africa.cabi.driver]..."
 cd "$PROJECT_ROOT/mobile/driver_app"
 $FLUTTER_CMD pub get
-$FLUTTER_CMD build appbundle --release --dart-define=IS_PRODUCTION=true
+$FLUTTER_CMD build appbundle $BUILD_FLAGS --split-debug-info="$DEBUG_INFO_DIR/driver"
 
 DRIVER_AAB="$PROJECT_ROOT/mobile/driver_app/build/app/outputs/bundle/release/app-release.aab"
 if [ -f "$DRIVER_AAB" ]; then
@@ -61,6 +72,12 @@ else
     echo "❌ CABI Drive AAB build failed to produce expected output."
     exit 1
 fi
+
+echo ""
+# Generate SHA256 Checksums
+cd "$OUTPUT_DIR"
+shasum -a 256 *.aab > SHA256SUMS
+cat SHA256SUMS
 
 echo ""
 echo "============================================================"
