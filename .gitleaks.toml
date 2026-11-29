@@ -5,16 +5,17 @@
 [extend]
 useDefault = true
 
-[[allowlists]]
+[allowlist]
 description = "Ignore compiled assets, package locks, and historical test configurations"
 paths = [
-    '''(^|/)web/user_portal/public/apps/''',
-    '''(^|/)dist/''',
-    '''(^|/)node_modules/''',
-    '''\.dart\.js$''',
-    '''Podfile\.lock$''',
-    '''package-lock\.json$''',
-    '''pnpm-lock\.yaml$''',
+    '''web/user_portal/public/apps/.*''',
+    '''public/apps/.*''',
+    '''dist/.*''',
+    '''node_modules/.*''',
+    '''.*\.dart\.js$''',
+    '''.*Podfile\.lock$''',
+    '''.*package-lock\.json$''',
+    '''.*pnpm-lock\.yaml$''',
     '''mobile/.*/android/app/build\.gradle\.kts$''',
     '''\.github/workflows/release_passenger_apk\.yml$''',
     '''web/user_portal/\.env\.production$'''
