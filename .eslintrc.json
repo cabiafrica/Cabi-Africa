@@ -35,7 +35,9 @@
       "extends": [
         "plugin:@nx/typescript"
       ],
-      "rules": {}
+      "rules": {
+        "@typescript-eslint/no-empty-function": ["error", { "allow": ["arrowFunctions"] }]
+      }
     },
     {
       "files": [

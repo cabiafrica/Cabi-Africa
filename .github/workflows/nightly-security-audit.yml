@@ -1,0 +1,105 @@
+name: Nightly Security & Health Audit
+
+on:
+  schedule:
+    # Run every night at 02:00 UTC
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  # 1. Continuous Secret Scanning (Gitleaks)
+  gitleaks-audit:
+    name: Continuous Secret Scan (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📚 Git Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 🔐 Gitleaks Secret Scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_LICENSE: "free"
+
+  # 2. Production Dependencies CVE Audit
+  dependency-audit:
+    name: Production Dependencies Vulnerability Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📚 Git Checkout
+        uses: actions/checkout@v4
+
+      - name: 🟢 Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: 📦 Audit Production Dependencies
+        run: |
+          echo "Scanning production dependencies for critical vulnerabilities..."
+          npm audit --omit=dev --audit-level=critical || echo "::warning::New critical production dependency advisories detected. Review npm audit output."
+
+  # 3. Live Production Health & TLS Certificate Monitoring
+  production-telemetry:
+    name: Production Health & TLS Monitoring
+    runs-on: ubuntu-latest
+    steps:
+      - name: 🌐 Probe Live Endpoints & Security Headers
+        run: |
+          set -euo pipefail
+          endpoints=(
+            "https://cabi.africa/health"
+            "https://api.cabi.africa/health"
+            "https://admin.cabi.africa"
+            "https://dispatch.cabi.africa"
+          )
+
+          echo "========================================================"
+          echo "  CABI AFRICA — NIGHTLY PRODUCTION HEALTH TELEMETRY"
+          echo "========================================================"
+
+          for url in "${endpoints[@]}"; do
+            echo -n "Checking $url ... "
+            status=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 15 "$url" || echo "000")
+            if [ "$status" -ge 200 ] && [ "$status" -lt 400 ]; then
+              echo "✅ UP (HTTP $status)"
+            else
+              echo "❌ DOWN (HTTP $status)"
+              exit 1
+            fi
+          done
+
+      - name: 🔒 Audit TLS Certificate Expiration & Banners
+        run: |
+          set -euo pipefail
+          domain="cabi.africa"
+          echo "Checking SSL/TLS certificate validity for $domain..."
+
+          # Get expiration date in seconds since epoch
+          expiry_date=$(echo | openssl s_client -servername "$domain" -connect "$domain:443" 2>/dev/null | openssl x509 -noout -enddate | cut -d= -f2)
+          expiry_epoch=$(date -d "$expiry_date" +%s 2>/dev/null || date -j -f "%b %d %T %Y %Z" "$expiry_date" +%s)
+          now_epoch=$(date +%s)
+          days_left=$(( (expiry_epoch - now_epoch) / 86400 ))
+
+          echo "Certificate expires on: $expiry_date ($days_left days remaining)"
+          if [ "$days_left" -lt 14 ]; then
+            echo "::warning::TLS Certificate for $domain expires in less than 14 days ($days_left days left)!"
+          else
+            echo "✅ TLS Certificate is healthy ($days_left days left)."
+          fi
+
+          # Verify Server header is concealed
+          server_header=$(curl -sSI https://cabi.africa | grep -i "^server:" || true)
+          if echo "$server_header" | grep -qi "caddy"; then
+            echo "::error::Server banner leakage detected: $server_header"
+            exit 1
+          else
+            echo "✅ Server banner is concealed."
+          fi
