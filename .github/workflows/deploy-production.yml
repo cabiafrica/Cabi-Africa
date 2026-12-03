@@ -130,8 +130,12 @@ jobs:
             set -euo pipefail
             export DOCKER_BUILDKIT=1
             export COMPOSE_DOCKER_CLI_BUILD=1
-            # Stop any orphaned docker compose builds left behind by previously cancelled SSH sessions
-            pkill -f "docker compose build" 2>/dev/null || true
+            # Stop any orphaned docker build processes without ever matching this SSH shell
+            for pid in $(pgrep -x docker 2>/dev/null || true) $(pgrep -x docker-compose 2>/dev/null || true); do
+              if tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q "build"; then
+                kill -TERM "$pid" 2>/dev/null || true
+              fi
+            done
             sleep 2
             exec 9>/tmp/cabi-deploy.lock
             flock -x -w 300 9
