@@ -485,7 +485,7 @@ export const CabiMap: React.FC<CabiMapProps> = ({
                         );
                         break;
                     default:
-                        icon = createDriverIcon();
+                        icon = create3DVehicleIcon();
                 }
             }
 

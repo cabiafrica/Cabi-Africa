@@ -11,7 +11,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cabi_password}
       POSTGRES_DB: ${POSTGRES_DB:-cabi_africa}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -25,7 +25,7 @@ services:
     image: redis:7-alpine
     container_name: cabi_redis
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -43,7 +43,7 @@ services:
         SERVICE_NAME: verification-service
     container_name: cabi_verification
     ports:
-      - "3003:3003"
+      - "127.0.0.1:3003:3003"
     environment:
       NODE_ENV: production
       DATABASE_URL: ${DATABASE_URL}
@@ -69,7 +69,7 @@ services:
         SERVICE_NAME: referral-service
     container_name: cabi_referral
     ports:
-      - "3337:3337"
+      - "127.0.0.1:3337:3337"
     environment:
       NODE_ENV: production
       DATABASE_URL: ${DATABASE_URL}
@@ -88,7 +88,7 @@ services:
         SERVICE_NAME: sacco-service
     container_name: cabi_sacco
     ports:
-      - "3338:3338"
+      - "127.0.0.1:3338:3338"
     environment:
       NODE_ENV: production
       DATABASE_URL: ${DATABASE_URL}
@@ -108,7 +108,7 @@ services:
         IS_BACKEND_SUB_SERVICE: "false"
     container_name: cabi_auth_gateway
     ports:
-      - "3030:3030"
+      - "127.0.0.1:3030:3030"
     environment:
       NODE_ENV: production
       IS_BACKEND_SUB_SERVICE: "false"
@@ -135,7 +135,7 @@ services:
         SERVICE_NAME: dispatch-service
     container_name: cabi_dispatch
     ports:
-      - "3334:3334"
+      - "127.0.0.1:3334:3334"
     environment:
       NODE_ENV: production
       DATABASE_URL: ${DATABASE_URL}
@@ -143,6 +143,9 @@ services:
       REDIS_URL: ${REDIS_URL}
       PORT: 3334
       JWT_SECRET: ${JWT_SECRET:-cabi-production-jwt-secret-minimum-32-chars-long-secure-key-2026}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-internal-service-api-key-cabi-africa-production-2026}
+      REFERRAL_SERVICE_URL: http://referral-service:3337
+      SACCO_SERVICE_URL: http://sacco-service:3338
     depends_on:
       postgres:
         condition: service_healthy
@@ -164,7 +167,7 @@ services:
     container_name: cabi_admin_panel
     restart: unless-stopped
     ports:
-      - "8081:8080"
+      - "127.0.0.1:8081:8080"
     depends_on:
       - auth-gateway
 
@@ -181,7 +184,7 @@ services:
     container_name: cabi_dispatch_panel
     restart: unless-stopped
     ports:
-      - "8082:8080"
+      - "127.0.0.1:8082:8080"
     depends_on:
       - auth-gateway
       - dispatch-service
@@ -200,7 +203,7 @@ services:
     container_name: cabi_user_portal
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
       NODE_ENV: production
       DATABASE_URL: ${DATABASE_URL}

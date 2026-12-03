@@ -1,4 +1,14 @@
 User-agent: *
 Allow: /
+Disallow: /api/
+Disallow: /dashboard
+Disallow: /drivers/dashboard
+Disallow: /fleet/dashboard
+Disallow: /corporate/dashboard
+Disallow: /organizations/dashboard
+Disallow: /settings/
+Disallow: /wallet
+Disallow: /passport-demo
+Disallow: /verification-demo
 
-Sitemap: https://www.cabi.com/sitemap.xml
+Sitemap: https://www.cabi.africa/sitemap.xml

@@ -1,9 +1,11 @@
 import { Inter } from 'next/font/google';
+import { useRouter } from 'next/router';
 import Header from './Header';
 import Footer from './Footer';
 import Head from 'next/head';
 
 const inter = Inter({ subsets: ['latin'] });
+const CANONICAL_ORIGIN = 'https://www.cabi.africa';
 
 interface MainLayoutProps {
     children: React.ReactNode;
@@ -11,6 +13,7 @@ interface MainLayoutProps {
     description?: string;
     image?: string;
     imageAlt?: string;
+    canonicalPath?: string;
 }
 
 export default function MainLayout({
@@ -19,8 +22,13 @@ export default function MainLayout({
     description = 'Join the Cabi team and start earning on your schedule or ride with comfort.',
     image = '/images/hero-fleet.jpg',
     imageAlt = 'CABI Africa multi-tier mobility fleet including electric Boda, CabiGo, Executive Sedan, and Diplomatic XL Van',
+    canonicalPath,
 }: MainLayoutProps) {
-    const fullImageUrl = image.startsWith('http') ? image : `https://cabi.africa${image}`;
+    const router = useRouter();
+    const rawPath = (canonicalPath ?? router.asPath ?? '/').split(/[?#]/)[0] || '/';
+    const normalizedPath = rawPath === '/' ? '/' : rawPath.replace(/\/+$/, '');
+    const canonicalUrl = `${CANONICAL_ORIGIN}${normalizedPath}`;
+    const fullImageUrl = image.startsWith('http') ? image : `${CANONICAL_ORIGIN}${image}`;
 
     return (
         <>
@@ -28,6 +36,7 @@ export default function MainLayout({
                 <title>{title}</title>
                 <meta name="description" content={description} />
                 <meta name="viewport" content="width=device-width, initial-scale=1" />
+                <link rel="canonical" href={canonicalUrl} />
                 {/* Favicons & Browser Address Bar Icon */}
                 <link rel="icon" href="/favicon.ico" sizes="32x32" />
                 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -38,6 +47,7 @@ export default function MainLayout({
                 <meta name="theme-color" content="#D4AF37" />
 
                 {/* OpenGraph Image SEO */}
+                <meta property="og:url" content={canonicalUrl} />
                 <meta property="og:title" content={title} />
                 <meta property="og:description" content={description} />
                 <meta property="og:image" content={fullImageUrl} />
