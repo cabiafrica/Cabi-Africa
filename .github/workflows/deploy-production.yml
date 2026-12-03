@@ -130,6 +130,11 @@ jobs:
             set -euo pipefail
             export DOCKER_BUILDKIT=1
             export COMPOSE_DOCKER_CLI_BUILD=1
+            # Stop any orphaned docker compose builds left behind by previously cancelled SSH sessions
+            pkill -f "docker compose build" 2>/dev/null || true
+            sleep 2
+            exec 9>/tmp/cabi-deploy.lock
+            flock -x -w 300 9
             cd /opt/cabi-africa
             git fetch origin main
             git reset --hard origin/main
@@ -144,6 +149,9 @@ jobs:
             docker compose up -d --no-build --remove-orphans
             docker compose up -d --force-recreate caddy
             docker compose exec -T auth-gateway npx prisma migrate deploy --schema=libs/backend/database/prisma/schema.prisma || echo "Prisma migrations already deployed by workflow"
+            # Reclaim stale dangling images & build cache so droplet disk stays healthy
+            docker image prune -f --filter "until=24h" || true
+            docker builder prune -f --filter "until=48h" || true
 
   # Production Health checks
   post-deployment-checks:
@@ -162,6 +170,10 @@ jobs:
             "https://cabi.africa/health"
             "https://api.cabi.africa/health"
             "https://cabi.africa"
+            "https://cabi.africa/fleet"
+            "https://cabi.africa/book"
+            "https://admin.cabi.africa"
+            "https://dispatch.cabi.africa"
           )
           failed=0
           for url in "${endpoints[@]}"; do
