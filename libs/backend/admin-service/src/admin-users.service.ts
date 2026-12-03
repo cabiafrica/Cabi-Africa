@@ -1,4 +1,12 @@
-import { Injectable, NotFoundException, ForbiddenException, Inject, forwardRef } from '@nestjs/common';
+import {
+    Injectable,
+    NotFoundException,
+    ForbiddenException,
+    BadRequestException,
+    ConflictException,
+    Inject,
+    forwardRef,
+} from '@nestjs/common';
 import { PrismaService } from '@cabi/backend/database';
 import { NotificationService } from '@cabi/backend/notification-service';
 import { DualApprovalService } from './dual-approval.service';
@@ -66,70 +74,36 @@ export class AdminUsersService {
         };
     }
 
-    // Create Admin User with Dual-Channel (Email + SMS) Dispatch & Temporary Credentials
-    async create(email: string, roleNames: string[], phone?: string): Promise<AdminUser & { tempPassword?: string; verificationPin?: string }> {
-        const randomHex = crypto.randomBytes(3).toString('hex').toUpperCase();
-        const randomDigits = crypto.randomInt(10, 99);
-        const tempPassword = `Cabi#${randomHex}!${randomDigits}`;
-        const verificationPin = `${crypto.randomInt(100000, 999999)}`;
-        const hashedPassword = await bcrypt.hash(tempPassword, 10);
-        // High-security 2-hour activation window for temporary administrative credentials
-        const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000);
+    private escapeHtml(input: string): string {
+        return input
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
 
-        let user = await this.prisma.user.findUnique({ where: { email } });
-        if (!user) {
-            user = await this.prisma.user.create({
-                data: {
-                    email,
-                    password: hashedPassword,
-                    fullName: email.split('@')[0],
-                    phone: phone || `+2547${Math.floor(10000000 + Math.random() * 90000000)}`,
-                    role: 'ADMIN',
-                    isIdentityVerified: false,
-                    isEmailVerified: false,
-                    isPhoneVerified: false,
-                    forgotEmailOtp: verificationPin,
-                    forgotEmailOtpExpires: expiresAt,
-                    phoneOtpCode: verificationPin,
-                    phoneOtpExpires: expiresAt,
-                    privacySettings: {
-                        isTemporaryPassword: true,
-                        tempPasswordExpiresAt: expiresAt.toISOString(),
-                        onboardingCompleted: false,
-                        securityQuestions: [],
-                    },
-                }
-            });
-        } else {
-            const currentPrivacy = (user.privacySettings as any) || {};
-            user = await this.prisma.user.update({
-                where: { id: user.id },
-                data: {
-                    password: hashedPassword,
-                    role: 'ADMIN',
-                    phone: phone || user.phone,
-                    isIdentityVerified: false,
-                    isEmailVerified: false,
-                    isPhoneVerified: false,
-                    forgotEmailOtp: verificationPin,
-                    forgotEmailOtpExpires: expiresAt,
-                    phoneOtpCode: verificationPin,
-                    phoneOtpExpires: expiresAt,
-                    privacySettings: {
-                        ...currentPrivacy,
-                        isTemporaryPassword: true,
-                        tempPasswordExpiresAt: expiresAt.toISOString(),
-                        onboardingCompleted: false,
-                    },
-                }
-            });
-        }
+    private isSuperAdminCaller(callerUser?: any): boolean {
+        if (!callerUser) return false;
+        return (
+            callerUser.role?.toUpperCase() === 'SUPER_ADMIN' ||
+            (Array.isArray(callerUser.userRoles) &&
+                callerUser.userRoles.some((ur: any) => ur.role?.name?.toUpperCase() === 'SUPER_ADMIN'))
+        );
+    }
 
-        // Assign specified roles
-        await this.updateRoles(user.id, roleNames);
+    private async dispatchActivationCredentials(
+        email: string,
+        phone: string | null | undefined,
+        tempPassword: string,
+        verificationPin: string
+    ): Promise<void> {
+        const adminPanelUrl =
+            process.env.ADMIN_PANEL_URL ||
+            (process.env.NODE_ENV === 'production' ? 'https://admin.cabi.africa' : 'http://localhost:3001');
+        const safeEmail = this.escapeHtml(email);
 
         // 1. Send Email 1: Username & Temporary Password
-        const adminPanelUrl = process.env.ADMIN_PANEL_URL || 'http://localhost:3001';
         const email1Html = `
 <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0a0a0a; color: #f8fafc; padding: 40px; border-radius: 12px; max-width: 600px; margin: 0 auto; border: 1px solid #27272a;">
   <div style="text-align: center; margin-bottom: 24px;">
@@ -141,7 +115,7 @@ export class AdminUsersService {
     <p style="color: #cbd5e1; font-size: 14px; line-height: 1.6;">You have been provisioned administrative access on the Cabi Africa Platform. Use these initial credentials for your first sign-in:</p>
     <div style="background: #09090b; padding: 16px; border-radius: 6px; margin: 16px 0; border-left: 4px solid #F59E0B;">
       <p style="margin: 4px 0; color: #94a3b8; font-size: 12px;">USERNAME / EMAIL:</p>
-      <p style="margin: 0 0 12px 0; color: #ffffff; font-size: 15px; font-weight: bold;">${email}</p>
+      <p style="margin: 0 0 12px 0; color: #ffffff; font-size: 15px; font-weight: bold;">${safeEmail}</p>
       <p style="margin: 4px 0; color: #94a3b8; font-size: 12px;">TEMPORARY PASSWORD:</p>
       <p style="margin: 0; color: #F59E0B; font-size: 18px; font-weight: bold; font-family: monospace;">${tempPassword}</p>
     </div>
@@ -184,14 +158,91 @@ export class AdminUsersService {
         );
 
         // 3. Send SMS: Security Verification PIN & Temp Password
-        if (user.phone) {
+        if (phone) {
             const smsText = `Cabi Africa Admin Account Provisioned. Security PIN: ${verificationPin}. Temp Password: ${tempPassword} (valid 2h). Sign in at: ${adminPanelUrl}/login`;
-            await this.notificationService.sendSms(user.phone, smsText);
+            await this.notificationService.sendSms(phone, smsText);
         }
 
-        console.log(`[AdminUsersService] 🔐 Dual-channel credentials dispatched to ${email} (SMS to ${user.phone ? '[MASKED]' : 'N/A'}): TempPass="[REDACTED]", VerificationPIN="[REDACTED]"`);
+        console.log(`[AdminUsersService] 🔐 Dual-channel credentials dispatched to ${email} (SMS to ${phone ? '[MASKED]' : 'N/A'}): TempPass="[REDACTED]", VerificationPIN="[REDACTED]"`);
+    }
+
+    // Create Admin User with Dual-Channel (Email + SMS) Dispatch & Temporary Credentials
+    async create(
+        email: string,
+        roleNames: string[],
+        phone?: string,
+        callerUser?: any
+    ): Promise<AdminUser & { tempPassword?: string; verificationPin?: string }> {
+        const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+        if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+            throw new BadRequestException('A valid administrator email address is required.');
+        }
+
+        const sanitizedRoles = Array.isArray(roleNames)
+            ? roleNames.map((r) => String(r).trim()).filter(Boolean)
+            : [];
+        if (sanitizedRoles.length === 0) {
+            throw new BadRequestException('At least one administrative role must be specified.');
+        }
+
+        // Fail-closed privilege escalation check BEFORE creating user
+        const isGrantingSuperAdmin = sanitizedRoles.some((r) => r.toUpperCase() === 'SUPER_ADMIN');
+        if (isGrantingSuperAdmin && !this.isSuperAdminCaller(callerUser)) {
+            throw new ForbiddenException(
+                'CRITICAL SECURITY ALERT: Only a verified Super Administrator can provision a SUPER_ADMIN account.'
+            );
+        }
+
+        // Never overwrite an existing account via create() (prevents admin takeover / verification wipe)
+        const existingUser = await this.prisma.user.findUnique({ where: { email: normalizedEmail } });
+        if (existingUser) {
+            throw new ConflictException(
+                `An account with email ${normalizedEmail} already exists. Use role management or resend-activation for unactivated accounts.`
+            );
+        }
+
+        const randomHex = crypto.randomBytes(4).toString('hex').toUpperCase();
+        const randomDigits = crypto.randomInt(10, 99);
+        const tempPassword = `Cabi#${randomHex}!${randomDigits}`;
+        const verificationPin = `${crypto.randomInt(100000, 1000000)}`;
+        const hashedPassword = await bcrypt.hash(tempPassword, 12);
+        // High-security 2-hour activation window for temporary administrative credentials
+        const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000);
+        const resolvedPhone = phone?.trim() || `+2547${crypto.randomInt(10000000, 99999999)}`;
+
+        const user = await this.prisma.user.create({
+            data: {
+                email: normalizedEmail,
+                password: hashedPassword,
+                fullName: normalizedEmail.split('@')[0],
+                phone: resolvedPhone,
+                role: 'ADMIN',
+                isIdentityVerified: false,
+                isEmailVerified: false,
+                isPhoneVerified: false,
+                forgotEmailOtp: verificationPin,
+                forgotEmailOtpExpires: expiresAt,
+                phoneOtpCode: verificationPin,
+                phoneOtpExpires: expiresAt,
+                privacySettings: {
+                    isTemporaryPassword: true,
+                    tempPasswordExpiresAt: expiresAt.toISOString(),
+                    onboardingCompleted: false,
+                    securityQuestions: [],
+                },
+            },
+        });
+
+        // Assign specified roles (passing callerUser so RBAC + audit telemetry are enforced)
+        await this.updateRoles(user.id, sanitizedRoles, callerUser);
+
+        await this.dispatchActivationCredentials(normalizedEmail, user.phone, tempPassword, verificationPin);
 
         const createdUser = await this.findOne(user.id);
+        // Never leak plaintext credentials in production HTTP responses
+        if (process.env.NODE_ENV === 'production') {
+            return createdUser;
+        }
         return {
             ...createdUser,
             tempPassword,
@@ -199,25 +250,66 @@ export class AdminUsersService {
         };
     }
 
-    // Re-issue activation credentials for an unactivated or expired administrator
-    async resendActivation(email: string): Promise<{ success: boolean; message: string }> {
+    // Re-issue activation credentials ONLY for an unactivated or expired administrator
+    async resendActivation(email: string, callerUser?: any): Promise<{ success: boolean; message: string }> {
+        const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+        if (!normalizedEmail) {
+            throw new BadRequestException('Administrator email is required.');
+        }
+
         const user = await this.prisma.user.findUnique({
-            where: { email },
-            include: { userRoles: { include: { role: true } } }
+            where: { email: normalizedEmail },
+            include: { userRoles: { include: { role: true } } },
         });
-        if (!user) throw new NotFoundException(`Admin user with email ${email} not found`);
-        const roles = user.userRoles.map(ur => ur.role.name);
-        await this.create(email, roles, user.phone || undefined);
-        return { success: true, message: `Activation credentials re-dispatched to ${email}` };
+        if (!user) throw new NotFoundException(`Admin user with email ${normalizedEmail} not found`);
+
+        const privacy = (user.privacySettings as any) || {};
+        if (user.isIdentityVerified || privacy.onboardingCompleted === true) {
+            throw new ConflictException(
+                'This administrator account is already activated. Use the standard password reset flow instead.'
+            );
+        }
+
+        const randomHex = crypto.randomBytes(4).toString('hex').toUpperCase();
+        const randomDigits = crypto.randomInt(10, 99);
+        const tempPassword = `Cabi#${randomHex}!${randomDigits}`;
+        const verificationPin = `${crypto.randomInt(100000, 1000000)}`;
+        const hashedPassword = await bcrypt.hash(tempPassword, 12);
+        const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000);
+
+        await this.prisma.user.update({
+            where: { id: user.id },
+            data: {
+                password: hashedPassword,
+                forgotEmailOtp: verificationPin,
+                forgotEmailOtpExpires: expiresAt,
+                phoneOtpCode: verificationPin,
+                phoneOtpExpires: expiresAt,
+                privacySettings: {
+                    ...privacy,
+                    isTemporaryPassword: true,
+                    tempPasswordExpiresAt: expiresAt.toISOString(),
+                    onboardingCompleted: false,
+                    lastResentBy: callerUser?.email || callerUser?.id || 'system',
+                },
+            },
+        });
+
+        await this.dispatchActivationCredentials(normalizedEmail, user.phone, tempPassword, verificationPin);
+
+        return { success: true, message: `Activation credentials re-dispatched to ${normalizedEmail}` };
     }
 
     async updateRoles(userId: string, roleNames: string[], callerUser?: any) {
-        // Prevent Privilege Escalation: Non-SuperAdmins must pass through Dual-Authorization Queue
-        const isGrantingSuperAdmin = roleNames.some(r => r.toUpperCase() === 'SUPER_ADMIN');
-        if (isGrantingSuperAdmin && callerUser) {
-            const isCallerSuperAdmin =
-                callerUser.role?.toUpperCase() === 'SUPER_ADMIN' ||
-                (Array.isArray(callerUser.userRoles) && callerUser.userRoles.some((ur: any) => ur.role?.name?.toUpperCase() === 'SUPER_ADMIN'));
+        // Prevent Privilege Escalation: Fail-closed if callerUser missing; non-SuperAdmins routed to Dual-Approval Queue
+        const isGrantingSuperAdmin = roleNames.some((r) => r.toUpperCase() === 'SUPER_ADMIN');
+        if (isGrantingSuperAdmin) {
+            if (!callerUser) {
+                throw new ForbiddenException(
+                    'CRITICAL SECURITY ALERT: Authenticated Super Administrator context is required to assign SUPER_ADMIN.'
+                );
+            }
+            const isCallerSuperAdmin = this.isSuperAdminCaller(callerUser);
             if (!isCallerSuperAdmin) {
                 if (this.dualApprovalService) {
                     const approvalReq = await this.dualApprovalService.createRequest(
@@ -232,10 +324,12 @@ export class AdminUsersService {
                         ...user,
                         pendingApproval: true,
                         approvalId: approvalReq.id,
-                        message: 'SUPER_ADMIN assignment requires dual-authorization. Submitted to approval queue.'
+                        message: 'SUPER_ADMIN assignment requires dual-authorization. Submitted to approval queue.',
                     } as any;
                 }
-                throw new ForbiddenException('CRITICAL SECURITY ALERT: Only a verified Super Administrator can assign the SUPER_ADMIN role.');
+                throw new ForbiddenException(
+                    'CRITICAL SECURITY ALERT: Only a verified Super Administrator can assign the SUPER_ADMIN role.'
+                );
             }
         }
 

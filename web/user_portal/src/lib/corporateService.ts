@@ -114,6 +114,7 @@ class CorporateStore {
     private invites: Map<string, CorporateInvite> = new Map();
     private trips: Map<string, CorporateTrip> = new Map();
     private transactions: Map<string, CorporateTransaction> = new Map();
+    private adminPasswordHashes: Map<string, string> = new Map();
 
     constructor() {
         this.seedDemoData();
@@ -620,17 +621,33 @@ class CorporateStore {
         return { member, invite };
     }
 
+    public setAdminPasswordHash(corporateAccountId: string, passwordHash: string): void {
+        this.adminPasswordHashes.set(corporateAccountId, passwordHash);
+    }
+
+    public getAdminPasswordHash(corporateAccountId: string): string | undefined {
+        return this.adminPasswordHashes.get(corporateAccountId);
+    }
+
     public getInviteByToken(token: string): { invite: CorporateInvite; account: CorporateAccount } | undefined {
         const invite = this.invites.get(token);
         if (!invite || invite.status !== 'PENDING') return undefined;
+        if (invite.expiresAt && new Date(invite.expiresAt).getTime() <= Date.now()) {
+            invite.status = 'EXPIRED';
+            return undefined;
+        }
         const account = this.accounts.get(invite.corporateAccountId);
         if (!account) return undefined;
         return { invite, account };
     }
 
-    public acceptInvite(token: string, userId?: string): CorporateMember | undefined {
+    public acceptInvite(token: string, userId: string, callerEmail?: string): CorporateMember | undefined {
         const item = this.getInviteByToken(token);
         if (!item) return undefined;
+
+        if (callerEmail && callerEmail.trim().toLowerCase() !== item.invite.email.toLowerCase()) {
+            return undefined;
+        }
 
         item.invite.status = 'ACCEPTED';
 
@@ -638,7 +655,7 @@ class CorporateStore {
             if (m.corporateAccountId === item.invite.corporateAccountId && m.email === item.invite.email) {
                 m.status = 'ACTIVE';
                 m.joinedAt = new Date().toISOString();
-                if (userId) m.userId = userId;
+                m.userId = userId;
                 return m;
             }
         }

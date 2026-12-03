@@ -4,11 +4,14 @@
     "node_modules",
     "dist",
     ".nx",
+    ".next",
+    "**/.next/**",
     "coverage",
     "tmp",
     "*.config.js",
     "*.config.ts",
-    "web/user_portal/backend/**"
+    "web/user_portal/backend/**",
+    "web/user_portal/public/**"
   ],
   "plugins": [
     "@nx"

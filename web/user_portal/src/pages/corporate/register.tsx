@@ -55,11 +55,12 @@ export default function CorporateRegisterPage() {
     };
 
     const validateStep1 = () => {
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
         if (!formData.companyName.trim()) {
             setErrorMessage('Please enter your legal company name.');
             return false;
         }
-        if (!formData.businessEmail.trim() || !formData.businessEmail.includes('@')) {
+        if (!formData.businessEmail.trim() || !emailRegex.test(formData.businessEmail.trim())) {
             setErrorMessage('Please provide a valid company work email address.');
             return false;
         }
@@ -67,8 +68,12 @@ export default function CorporateRegisterPage() {
             setErrorMessage('Company Registration / Certificate number is required.');
             return false;
         }
-        if (!formData.phone.trim() || formData.phone.length < 9) {
-            setErrorMessage('Please provide a valid company phone number.');
+        if (formData.kraPin.trim() && !/^[AP]\d{9}[A-Z]$/i.test(formData.kraPin.trim())) {
+            setErrorMessage('Invalid KRA PIN format (e.g. P051234567Z).');
+            return false;
+        }
+        if (!formData.phone.trim() || formData.phone.replace(/[\s\-()]/g, '').length < 10) {
+            setErrorMessage('Please provide a valid company phone number (e.g. +2547XXXXXXXX).');
             return false;
         }
         setErrorMessage(null);
@@ -80,8 +85,15 @@ export default function CorporateRegisterPage() {
             setErrorMessage('Please provide the primary administrator / billing lead full name.');
             return false;
         }
-        if (!formData.password || formData.password.length < 6) {
-            setErrorMessage('Password must be at least 6 characters long.');
+        const pw = formData.password || '';
+        if (
+            pw.length < 8 ||
+            !/[a-z]/.test(pw) ||
+            !/[A-Z]/.test(pw) ||
+            !/\d/.test(pw) ||
+            !/[^A-Za-z0-9]/.test(pw)
+        ) {
+            setErrorMessage('Password must be at least 8 characters and include uppercase, lowercase, a number, and a special character.');
             return false;
         }
         if (formData.password !== formData.confirmPassword) {

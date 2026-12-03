@@ -1,4 +1,12 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
+import { applyCorsHeaders } from '@/lib/serverAuth';
+import {
+    enforceRateLimit,
+    isValidEmail,
+    isValidPhone,
+    normalizeEmail,
+    normalizePhone,
+} from '@/lib/registrationSecurity';
 
 interface DriverEntry {
     firstName: string;
@@ -32,60 +40,164 @@ interface GroupRegistrationResponse {
     error?: string;
 }
 
-const REGISTRATION_FEE_PER_DRIVER = 0; // KES - Free Onboarding
-const GROUP_DISCOUNT_THRESHOLD = 10;
-const GROUP_DISCOUNT_PERCENTAGE = 15;
+const MAX_DRIVERS_PER_GROUP = 50;
+const ALLOWED_ORG_TYPES = new Set(['sacco', 'fleet', 'cooperative', 'other']);
+const ALLOWED_VEHICLE_TYPES = new Set(['car', 'motorcycle', 'tuktuk', 'standard', 'premium', 'xl', 'boda']);
+
+async function verifyRecaptchaToken(token: string): Promise<boolean> {
+    const secret = process.env.RECAPTCHA_SECRET_KEY;
+    if (!secret) {
+        // Only allow non-production bypass when secret key is not configured
+        return process.env.NODE_ENV !== 'production' ? token.trim().length >= 6 : token.trim().length >= 20;
+    }
+    try {
+        const res = await fetch('https://www.google.com/recaptcha/api/siteverify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: `secret=${encodeURIComponent(secret)}&response=${encodeURIComponent(token)}`,
+        });
+        const data = await res.json();
+        return Boolean(data?.success);
+    } catch {
+        return false;
+    }
+}
 
 export default async function handler(
     req: NextApiRequest,
     res: NextApiResponse<GroupRegistrationResponse>
 ) {
+    if (applyCorsHeaders(req, res, 'POST, OPTIONS')) {
+        return;
+    }
+
     if (req.method !== 'POST') {
         return res.status(405).json({
             success: false,
-            error: 'Method not allowed'
+            error: 'Method not allowed',
         });
     }
 
+    if (!enforceRateLimit(req, res, 'driver-group-register', 5, 15 * 60 * 1000)) {
+        return;
+    }
+
     try {
-        const data: GroupRegistrationRequest = req.body;
+        const data: GroupRegistrationRequest = req.body ?? {};
+        const orgName = typeof data.organizationName === 'string' ? data.organizationName.trim() : '';
+        const contactPerson = typeof data.contactPerson === 'string' ? data.contactPerson.trim() : '';
+        const contactEmail = normalizeEmail(data.contactEmail);
+        const contactPhone = normalizePhone(data.contactPhone);
+        const orgType = String(data.organizationType || 'other').trim().toLowerCase();
 
         // Validation: Check required fields
-        if (!data.organizationName || !data.contactPerson || !data.contactEmail) {
+        if (!orgName || !contactPerson || !contactEmail || !contactPhone) {
             return res.status(400).json({
                 success: false,
-                error: 'Missing required organization information',
+                error: 'Missing required organization information (name, contact person, email, and phone).',
             });
         }
 
-        // Validation: Check drivers array
-        if (!data.drivers || data.drivers.length === 0) {
+        if (!isValidEmail(contactEmail)) {
             return res.status(400).json({
                 success: false,
-                error: 'At least one driver is required',
+                error: 'Please provide a valid contact email address.',
             });
         }
 
-        // Validation: Check each driver
+        if (!isValidPhone(contactPhone)) {
+            return res.status(400).json({
+                success: false,
+                error: 'Please provide a valid international contact phone number.',
+            });
+        }
+
+        if (!ALLOWED_ORG_TYPES.has(orgType)) {
+            return res.status(400).json({
+                success: false,
+                error: 'Invalid organization type. Allowed: sacco, fleet, cooperative, other.',
+            });
+        }
+
+        // Validation: Check drivers array & enforce bounded size to prevent DoS
+        if (!Array.isArray(data.drivers) || data.drivers.length === 0) {
+            return res.status(400).json({
+                success: false,
+                error: 'At least one driver is required.',
+            });
+        }
+
+        if (data.drivers.length > MAX_DRIVERS_PER_GROUP) {
+            return res.status(400).json({
+                success: false,
+                error: `A single group registration cannot exceed ${MAX_DRIVERS_PER_GROUP} drivers.`,
+            });
+        }
+
+        const seenEmails = new Set<string>();
+        const seenPhones = new Set<string>();
+        const sanitizedDrivers: DriverEntry[] = [];
+
         for (let i = 0; i < data.drivers.length; i++) {
             const driver = data.drivers[i];
-            if (!driver.firstName || !driver.lastName || !driver.email || !driver.phone) {
+            const firstName = typeof driver?.firstName === 'string' ? driver.firstName.trim() : '';
+            const lastName = typeof driver?.lastName === 'string' ? driver.lastName.trim() : '';
+            const email = normalizeEmail(driver?.email);
+            const phone = normalizePhone(driver?.phone);
+            const vehicleType = String(driver?.vehicleType || 'car').trim().toLowerCase();
+
+            if (!firstName || !lastName || !email || !phone) {
                 return res.status(400).json({
                     success: false,
-                    error: `Driver ${i + 1}: Missing required information`,
+                    error: `Driver ${i + 1}: Missing required information.`,
                 });
             }
+            if (!isValidEmail(email)) {
+                return res.status(400).json({
+                    success: false,
+                    error: `Driver ${i + 1}: Invalid email address.`,
+                });
+            }
+            if (!isValidPhone(phone)) {
+                return res.status(400).json({
+                    success: false,
+                    error: `Driver ${i + 1}: Invalid international phone number.`,
+                });
+            }
+            if (!ALLOWED_VEHICLE_TYPES.has(vehicleType)) {
+                return res.status(400).json({
+                    success: false,
+                    error: `Driver ${i + 1}: Invalid vehicle type.`,
+                });
+            }
+            if (seenEmails.has(email) || seenPhones.has(phone)) {
+                return res.status(400).json({
+                    success: false,
+                    error: `Driver ${i + 1}: Duplicate email or phone within the group submission.`,
+                });
+            }
+            seenEmails.add(email);
+            seenPhones.add(phone);
+            sanitizedDrivers.push({ firstName, lastName, email, phone, vehicleType });
         }
 
         // Validate reCAPTCHA token
-        if (!data.recaptchaToken || data.recaptchaToken.length < 10) {
+        if (!data.recaptchaToken || typeof data.recaptchaToken !== 'string') {
             return res.status(400).json({
                 success: false,
-                error: 'Invalid reCAPTCHA. Please try again.',
+                error: 'reCAPTCHA verification is required.',
             });
         }
 
-        // Call backend API to create driver group and process payment
+        const recaptchaOk = await verifyRecaptchaToken(data.recaptchaToken);
+        if (!recaptchaOk) {
+            return res.status(400).json({
+                success: false,
+                error: 'Invalid or expired reCAPTCHA verification. Please try again.',
+            });
+        }
+
+        // Call backend API to create driver group
         const BACKEND_URL =
             process.env.NEXT_PUBLIC_DRIVER_LEAD_SERVICE_URL ||
             (process.env.NODE_ENV === 'production'
@@ -95,18 +207,18 @@ export default async function handler(
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'Authorization': req.headers.authorization || '',
+                Authorization: req.headers.authorization || '',
             },
             body: JSON.stringify({
-                name: data.organizationName,
-                description: `Group registered by ${data.contactPerson} (${data.contactEmail})`,
-                organizationType: data.organizationType,
+                name: orgName,
+                description: `Group registered by ${contactPerson} (${contactEmail})`,
+                organizationType: orgType,
             }),
         });
 
         if (!backendResponse.ok) {
-            const errorData = await backendResponse.json();
-            return res.status(400).json({
+            const errorData = await backendResponse.json().catch(() => ({}));
+            return res.status(backendResponse.status >= 400 && backendResponse.status < 500 ? backendResponse.status : 400).json({
                 success: false,
                 error: errorData.message || 'Failed to create driver group',
             });
@@ -114,29 +226,30 @@ export default async function handler(
 
         const groupData = await backendResponse.json();
 
-        // Calculate pricing - Zero driver registration fees
-        const numberOfDrivers = data.drivers.length;
+        const numberOfDrivers = sanitizedDrivers.length;
         const registrationFeePerDriver = 0; // KES - Free registration
         const subtotal = 0;
         const discount = 0;
         const finalAmount = 0;
 
-        // Skip payment intent since registration is 100% free
-        const paymentData = { id: `free-group-${Date.now()}`, paymentIntentId: `free-group-${Date.now()}`, clientSecret: 'FREE_ONBOARDING' };
+        const paymentData = {
+            id: `free-group-${Date.now()}`,
+            paymentIntentId: `free-group-${Date.now()}`,
+            clientSecret: 'FREE_ONBOARDING',
+        };
 
         // Create drivers with referral relationships
-        const driverIds = [];
-        let previousDriverId = null;
+        const driverIds: string[] = [];
+        let previousDriverId: string | null = null;
 
-        for (let i = 0; i < data.drivers.length; i++) {
-            const driverData = data.drivers[i];
+        for (let i = 0; i < sanitizedDrivers.length; i++) {
+            const driverData = sanitizedDrivers[i];
 
-            // Create driver profile
             const driverResponse = await fetch(`${BACKEND_URL}/api/v1/driver-leads/register`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'Authorization': req.headers.authorization || '',
+                    Authorization: req.headers.authorization || '',
                 },
                 body: JSON.stringify({
                     ...driverData,
@@ -158,7 +271,6 @@ export default async function handler(
             previousDriverId = driverResult.userId;
         }
 
-        // Trigger Referral command processing
         if (previousDriverId) {
             const referralUrl =
                 process.env.NEXT_PUBLIC_REFERRAL_SERVICE_URL ||
@@ -174,24 +286,9 @@ export default async function handler(
                     driverId: previousDriverId,
                     registrationFee: registrationFeePerDriver,
                 }),
-            });
+            }).catch(() => undefined);
         }
 
-        console.log('✅ New group registration:', {
-            organizationId: groupData.id,
-            organizationName: data.organizationName,
-            organizationType: data.organizationType,
-            contactPerson: data.contactPerson,
-            contactEmail: data.contactEmail,
-            numberOfDrivers,
-            subtotal,
-            discount,
-            finalAmount,
-            referralCode: data.referralCode || 'None',
-            timestamp: new Date().toISOString(),
-        });
-
-        // Return success with payment details
         return res.status(201).json({
             success: true,
             organizationId: groupData.id,
@@ -201,7 +298,7 @@ export default async function handler(
             totalAmount: subtotal,
             discount,
             finalAmount,
-            message: `Successfully registered ${numberOfDrivers} drivers. Please proceed to payment.`,
+            message: `Successfully registered ${numberOfDrivers} drivers for ${orgName}. Onboarding is pending compliance verification.`,
         });
     } catch (error) {
         console.error('Group registration error:', error);

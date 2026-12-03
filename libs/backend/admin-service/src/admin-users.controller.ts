@@ -17,14 +17,14 @@ export class AdminUsersController {
 
     @Post()
     @RequirePermissions(Permission.GROUPS_ROLES_EDIT)
-    createAdminUser(@Body() body: { email: string; roles: string[]; phone?: string }) {
-        return this.usersService.create(body.email, body.roles, body.phone);
+    createAdminUser(@Body() body: { email: string; roles: string[]; phone?: string }, @Req() req: any) {
+        return this.usersService.create(body.email, body.roles, body.phone, req.user);
     }
 
     @Post(':email/resend-activation')
     @RequirePermissions(Permission.GROUPS_ROLES_EDIT)
-    resendActivation(@Param('email') email: string) {
-        return this.usersService.resendActivation(email);
+    resendActivation(@Param('email') email: string, @Req() req: any) {
+        return this.usersService.resendActivation(email, req.user);
     }
 
     @Put(':id/roles')

@@ -121,23 +121,37 @@ export default function DriverRegistrationPage() {
             })
           });
           const result = await response.json();
+          if (!response.ok || !result.success) {
+            setErrors((prev: any) => ({
+              ...prev,
+              submit: result.error || result.message || 'Unable to register account. Please check your details.',
+            }));
+            return;
+          }
+          if (result.onboardingToken && typeof window !== 'undefined') {
+            sessionStorage.setItem('cabi_driver_onboarding_token', result.onboardingToken);
+          }
           if (result.userId) {
             handleUpdates({ userId: result.userId });
-            setCurrentStep(2);
-          } else {
-            // In dev mode, proceed gracefully if service is mock
-            setCurrentStep(2);
           }
-        } catch (err) {
-          console.warn('Driver lead service fallback to local proceed:', err);
           setCurrentStep(2);
+        } catch (err) {
+          setErrors((prev: any) => ({
+            ...prev,
+            submit: 'Network error during registration. Please try again.',
+          }));
         } finally {
           setIsSubmitting(false);
         }
       } else if (currentStep === 3) {
         setIsSubmitting(true);
         try {
-          const token = typeof window !== 'undefined' ? localStorage.getItem('authToken') || localStorage.getItem('token') : null;
+          const token =
+            typeof window !== 'undefined'
+              ? sessionStorage.getItem('cabi_driver_onboarding_token') ||
+                localStorage.getItem('authToken') ||
+                localStorage.getItem('token')
+              : null;
           const response = await fetch('/api/driver-leads/complete-application', {
             method: 'POST',
             headers: {
@@ -166,17 +180,27 @@ export default function DriverRegistrationPage() {
             }),
           });
           const resData = await response.json();
+          if (!response.ok || !resData.success) {
+            setErrors((prev: any) => ({
+              ...prev,
+              submit: resData.message || 'Failed to submit driver application. Please try again.',
+            }));
+            return;
+          }
           const ref = resData.referenceNumber || `CABI-DRV-${Date.now().toString().slice(-6)}`;
           setReferenceNumber(ref);
           try {
             localStorage.removeItem(DRAFT_KEY);
-          } catch {}
+            sessionStorage.removeItem('cabi_driver_onboarding_token');
+          } catch {
+            // ignore storage cleanup errors
+          }
           setCurrentStep(4);
         } catch (err) {
-          console.warn('Fallback to local completion on connection hiccup:', err);
-          const ref = `CABI-DRV-${Date.now().toString().slice(-6)}`;
-          setReferenceNumber(ref);
-          setCurrentStep(4);
+          setErrors((prev: any) => ({
+            ...prev,
+            submit: 'Network error while completing application. Please try again.',
+          }));
         } finally {
           setIsSubmitting(false);
         }
@@ -277,6 +301,11 @@ export default function DriverRegistrationPage() {
           </div>
 
           <div className="bg-white dark:bg-card-dark border border-slate-200 dark:border-[#D4AF37]/25 rounded-3xl shadow-2xl p-6 sm:p-8">
+            {errors.submit && (
+              <div className="mb-6 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm font-medium text-red-600 dark:text-red-400">
+                {errors.submit}
+              </div>
+            )}
             {currentStep === 0 && renderIntroStep()}
             {currentStep === 1 && <Step1BasicDetails data={formData} onChange={handleInputChange} errors={errors} />}
             {currentStep === 2 && <Step2Documents data={formData} onChange={handleUpdates} errors={errors} />}

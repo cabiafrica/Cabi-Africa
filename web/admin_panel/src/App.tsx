@@ -189,7 +189,9 @@ function App() {
     try {
       const saved = localStorage.getItem('cabi_admin_expanded_menus');
       if (saved) return JSON.parse(saved);
-    } catch (_) {}
+    } catch {
+      // ignore localStorage read errors
+    }
     return ['Command Center'];
   });
   const [isCommandOpen, setIsCommandOpen] = useState(false);
@@ -198,7 +200,9 @@ function App() {
   useEffect(() => {
     try {
       localStorage.setItem('cabi_admin_expanded_menus', JSON.stringify(expandedMenus));
-    } catch (_) {}
+    } catch {
+      // ignore localStorage write errors
+    }
   }, [expandedMenus]);
 
   // Keep active category expanded on route navigation

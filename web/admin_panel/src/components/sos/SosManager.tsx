@@ -41,7 +41,9 @@ export const SosManager: React.FC = () => {
           osc.start();
           osc.stop(ctx.currentTime + 0.85);
         }
-      } catch (_) {}
+      } catch {
+        // ignore audio autoplay restriction errors
+      }
     });
 
     socket.on('sos_resolved', (res: any) => {

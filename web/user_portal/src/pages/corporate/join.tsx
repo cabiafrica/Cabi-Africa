@@ -39,15 +39,29 @@ export default function CorporateJoinPage() {
     }, [token]);
 
     const handleAccept = async () => {
+        const authToken =
+            typeof window !== 'undefined'
+                ? localStorage.getItem('authToken') ||
+                  localStorage.getItem('token') ||
+                  localStorage.getItem('cabi_corp_token')
+                : null;
+        if (!authToken) {
+            setErrorMessage('Please sign in with your invited Cabi Africa account before accepting this corporate invitation.');
+            return;
+        }
+
         setIsAccepting(true);
         try {
             const res = await fetch(`/api/corporate/invite/${token}`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ userId: 'demo-passenger-user-01' })
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${authToken}`,
+                },
+                body: JSON.stringify({}),
             });
             const json = await res.json();
-            if (json.success) {
+            if (res.ok && json.success) {
                 setIsAccepted(true);
             } else {
                 setErrorMessage(json.message || 'Failed to accept invitation.');

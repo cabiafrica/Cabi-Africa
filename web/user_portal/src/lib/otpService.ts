@@ -49,7 +49,7 @@ export async function sendEmailMessage(params: {
 }
 
 export function formatToE164(phone: string): string {
-    let clean = phone.trim().replace(/[\s-]/g, '');
+    const clean = phone.trim().replace(/[\s-]/g, '');
     if (clean.startsWith('0')) {
         return `+254${clean.slice(1)}`;
     }
