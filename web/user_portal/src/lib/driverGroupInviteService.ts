@@ -474,3 +474,152 @@ export async function respondToDriverGroupInvitation(params: {
         invite,
     };
 }
+
+export async function getDriverMembershipAndInvites(params: {
+    userId: string;
+    email?: string;
+}): Promise<{
+    currentGroup: { id: string; name: string } | null;
+    pendingInvitations: DriverGroupInvite[];
+}> {
+    let currentGroup: { id: string; name: string } | null = null;
+    let driverProfileId: string | null = null;
+    const lowerEmail = (params.email || '').trim().toLowerCase();
+
+    try {
+        if (prisma?.driverProfile?.findFirst) {
+            const profile: any = await prisma.driverProfile.findFirst({
+                where: { userId: params.userId },
+                include: {
+                    driver_groups: { select: { id: true, name: true } },
+                },
+            });
+            if (profile) {
+                driverProfileId = profile.id;
+                if (profile.driverGroupId) {
+                    currentGroup = {
+                        id: profile.driverGroupId,
+                        name: profile.driver_groups?.name || 'Driver Group',
+                    };
+                }
+            }
+        }
+    } catch {
+        // fallback below if allowed
+    }
+
+    if (!driverProfileId && allowMemoryFallback()) {
+        const mem = devSampleDrivers.find(
+            (d) => d.userId === params.userId || (lowerEmail && d.email.toLowerCase() === lowerEmail)
+        );
+        if (mem) {
+            driverProfileId = mem.driverProfileId;
+            if (mem.driverGroupId) {
+                currentGroup = {
+                    id: mem.driverGroupId,
+                    name: mem.currentGroupName || 'Driver Group',
+                };
+            }
+        }
+    }
+
+    const pendingInvitations: DriverGroupInvite[] = [];
+    const seenTokens = new Set<string>();
+    const now = Date.now();
+
+    try {
+        if (prisma?.setting?.findMany) {
+            const rows: any[] = await prisma.setting.findMany({
+                where: { key: { startsWith: 'driver_group_invite:' } },
+                take: 200,
+            });
+            for (const row of rows) {
+                try {
+                    const inv = (typeof row.value === 'string' ? JSON.parse(row.value) : row.value) as DriverGroupInvite;
+                    if (!inv || inv.status !== 'PENDING') continue;
+                    if (new Date(inv.expiresAt).getTime() <= now) continue;
+                    const matches =
+                        inv.driverUserId === params.userId ||
+                        (driverProfileId && inv.driverProfileId === driverProfileId) ||
+                        (lowerEmail && inv.driverEmail?.toLowerCase() === lowerEmail);
+                    if (matches && !seenTokens.has(inv.token)) {
+                        seenTokens.add(inv.token);
+                        pendingInvitations.push(inv);
+                    }
+                } catch {
+                    // ignore malformed entry
+                }
+            }
+        }
+    } catch {
+        // fallback below if allowed
+    }
+
+    if (allowMemoryFallback()) {
+        for (const inv of inviteMemStore.values()) {
+            if (inv.status !== 'PENDING' || new Date(inv.expiresAt).getTime() <= now) continue;
+            const matches =
+                inv.driverUserId === params.userId ||
+                (driverProfileId && inv.driverProfileId === driverProfileId) ||
+                (lowerEmail && inv.driverEmail?.toLowerCase() === lowerEmail);
+            if (matches && !seenTokens.has(inv.token)) {
+                seenTokens.add(inv.token);
+                pendingInvitations.push(inv);
+            }
+        }
+    }
+
+    return { currentGroup, pendingInvitations };
+}
+
+export async function leaveCurrentDriverGroup(params: {
+    userId: string;
+    email?: string;
+}): Promise<{ ok: boolean; status: number; message: string }> {
+    const lowerEmail = (params.email || '').trim().toLowerCase();
+
+    try {
+        if (prisma?.driverProfile?.updateMany) {
+            const res = await prisma.driverProfile.updateMany({
+                where: {
+                    userId: params.userId,
+                    driverGroupId: { not: null },
+                },
+                data: {
+                    driverGroupId: null,
+                },
+            });
+            if (res.count > 0) {
+                return {
+                    ok: true,
+                    status: 200,
+                    message: 'You have left your current driver group. You are now eligible to accept a new group invitation.',
+                };
+            }
+            if (!allowMemoryFallback()) {
+                return { ok: false, status: 404, message: 'You are not currently assigned to any driver group.' };
+            }
+        }
+    } catch (err) {
+        if (!allowMemoryFallback()) {
+            throw err;
+        }
+    }
+
+    if (allowMemoryFallback()) {
+        const mem = devSampleDrivers.find(
+            (d) => d.userId === params.userId || (lowerEmail && d.email.toLowerCase() === lowerEmail)
+        );
+        if (mem && mem.driverGroupId) {
+            mem.driverGroupId = null;
+            mem.currentGroupName = undefined;
+            return {
+                ok: true,
+                status: 200,
+                message: 'You have left your current driver group. You are now eligible to accept a new group invitation.',
+            };
+        }
+    }
+
+    return { ok: false, status: 404, message: 'You are not currently assigned to any driver group.' };
+}

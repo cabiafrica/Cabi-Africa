@@ -5,7 +5,7 @@ import { useRouter } from 'next/router';
 import QRCode from "react-qr-code";
 import { driverLeadService, ProspectStatus } from '../../services/driverLeadService';
 import PassportPhotoUploader from '../../components/ui/PassportPhotoUploader';
-import { UserCircle2, CheckCircle2, Circle, LogOut, Settings } from 'lucide-react';
+import { UserCircle2, CheckCircle2, Circle, LogOut, Settings, Users } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 
 // Simple mock Auth context or similar could be used here, 
@@ -15,9 +15,83 @@ export default function ApplicationDashboard() {
     const [status, setStatus] = useState<ProspectStatus | null>(null);
     const [loading, setLoading] = useState(true);
     const [isMenuOpen, setIsMenuOpen] = useState(false);
+    const [currentGroup, setCurrentGroup] = useState<{ id: string; name: string } | null>(null);
+    const [pendingGroupInvites, setPendingGroupInvites] = useState<any[]>([]);
+    const [groupActionLoading, setGroupActionLoading] = useState(false);
+    const [groupFeedback, setGroupFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
     const { user, logout } = useAuth();
 
     const router = useRouter();
+
+    const loadDriverGroupMembership = async () => {
+        if (typeof window === 'undefined') return;
+        const token = localStorage.getItem('authToken') || localStorage.getItem('token');
+        if (!token) return;
+        try {
+            const res = await fetch('/api/driver-groups/my-membership', {
+                headers: { Authorization: `Bearer ${token}` },
+            });
+            const json = await res.json();
+            if (res.ok && json.success) {
+                setCurrentGroup(json.currentGroup || null);
+                setPendingGroupInvites(Array.isArray(json.pendingInvitations) ? json.pendingInvitations : []);
+            }
+        } catch {
+            // non-blocking
+        }
+    };
+
+    const handleRespondGroupInvite = async (inviteToken: string, action: 'accept' | 'decline') => {
+        const token = typeof window !== 'undefined' ? localStorage.getItem('authToken') || localStorage.getItem('token') : null;
+        if (!token) return;
+        setGroupActionLoading(true);
+        setGroupFeedback(null);
+        try {
+            const res = await fetch(`/api/driver-groups/invitations/${encodeURIComponent(inviteToken)}`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({ action }),
+            });
+            const json = await res.json();
+            if (res.ok && json.success) {
+                setGroupFeedback({ type: 'success', text: json.message });
+                await loadDriverGroupMembership();
+            } else {
+                setGroupFeedback({ type: 'error', text: json.message || 'Unable to process invitation.' });
+            }
+        } catch {
+            setGroupFeedback({ type: 'error', text: 'Network error processing group invitation.' });
+        } finally {
+            setGroupActionLoading(false);
+        }
+    };
+
+    const handleLeaveCurrentGroup = async () => {
+        const token = typeof window !== 'undefined' ? localStorage.getItem('authToken') || localStorage.getItem('token') : null;
+        if (!token) return;
+        setGroupActionLoading(true);
+        setGroupFeedback(null);
+        try {
+            const res = await fetch('/api/driver-groups/my-membership', {
+                method: 'DELETE',
+                headers: { Authorization: `Bearer ${token}` },
+            });
+            const json = await res.json();
+            if (res.ok && json.success) {
+                setGroupFeedback({ type: 'success', text: json.message });
+                await loadDriverGroupMembership();
+            } else {
+                setGroupFeedback({ type: 'error', text: json.message || 'Unable to leave group.' });
+            }
+        } catch {
+            setGroupFeedback({ type: 'error', text: 'Network error while leaving group.' });
+        } finally {
+            setGroupActionLoading(false);
+        }
+    };
 
     const handleSubmitDocuments = () => {
         // Simulate document submission
@@ -57,6 +131,8 @@ export default function ApplicationDashboard() {
         }
 
         const targetEmail = user?.email || (typeof router.query.email === 'string' ? router.query.email : 'driver@cabi.africa');
+
+        loadDriverGroupMembership();
 
         driverLeadService.getProspectStatus(targetEmail)
             .then(data => {
@@ -354,6 +430,97 @@ export default function ApplicationDashboard() {
                                     </button>
                                 </div>
                             </div>
+                        </div>
+
+                        {/* My Driver Group & Pending Invitations (Max 1 Group Policy) */}
+                        <div className="bg-neutral-900 border border-neutral-800 shadow-xl rounded-2xl p-6 space-y-5">
+                            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-800 pb-4">
+                                <div className="flex items-center gap-3">
+                                    <div className="w-10 h-10 rounded-xl bg-brand-yellow/15 border border-brand-yellow/30 flex items-center justify-center text-brand-yellow">
+                                        <Users className="w-5 h-5" />
+                                    </div>
+                                    <div>
+                                        <h3 className="text-base font-bold text-white">Driver Group Membership &amp; Invitations</h3>
+                                        <p className="text-xs text-neutral-400">
+                                            You can belong to at most 1 driver group at a time. Group invitations require your explicit acceptance.
+                                        </p>
+                                    </div>
+                                </div>
+                                {currentGroup ? (
+                                    <div className="flex items-center gap-3">
+                                        <span className="px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-bold">
+                                            Active Member: {currentGroup.name}
+                                        </span>
+                                        <button
+                                            type="button"
+                                            disabled={groupActionLoading}
+                                            onClick={handleLeaveCurrentGroup}
+                                            className="px-3 py-1.5 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-400 text-xs font-bold disabled:opacity-50"
+                                        >
+                                            Leave Group
+                                        </button>
+                                    </div>
+                                ) : (
+                                    <span className="px-3 py-1 rounded-full bg-neutral-800 text-neutral-400 text-xs font-semibold">
+                                        Not in a group
+                                    </span>
+                                )}
+                            </div>
+
+                            {groupFeedback && (
+                                <div
+                                    className={`rounded-xl px-4 py-3 text-xs font-medium border ${
+                                        groupFeedback.type === 'success'
+                                            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                                            : 'bg-red-500/10 border-red-500/30 text-red-400'
+                                    }`}
+                                >
+                                    {groupFeedback.text}
+                                </div>
+                            )}
+
+                            {pendingGroupInvites.length === 0 ? (
+                                <p className="text-xs text-neutral-500">
+                                    You have no pending driver group invitations right now.
+                                </p>
+                            ) : (
+                                <div className="space-y-3">
+                                    <div className="text-xs font-bold uppercase tracking-wider text-brand-yellow">
+                                        Pending Invitations ({pendingGroupInvites.length})
+                                    </div>
+                                    {pendingGroupInvites.map((inv) => (
+                                        <div
+                                            key={inv.token}
+                                            className="p-4 rounded-xl bg-black/60 border border-neutral-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                                        >
+                                            <div>
+                                                <div className="text-sm font-bold text-white">{inv.groupName}</div>
+                                                <div className="text-xs text-neutral-400">
+                                                    Invited by {inv.invitedByName} • Expires {new Date(inv.expiresAt).toLocaleDateString()}
+                                                </div>
+                                            </div>
+                                            <div className="flex items-center gap-2">
+                                                <button
+                                                    type="button"
+                                                    disabled={groupActionLoading}
+                                                    onClick={() => handleRespondGroupInvite(inv.token, 'accept')}
+                                                    className="px-4 py-2 rounded-lg bg-brand-yellow hover:bg-yellow-400 text-black font-extrabold text-xs disabled:opacity-50"
+                                                >
+                                                    Accept
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    disabled={groupActionLoading}
+                                                    onClick={() => handleRespondGroupInvite(inv.token, 'decline')}
+                                                    className="px-4 py-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 font-bold text-xs disabled:opacity-50"
+                                                >
+                                                    Decline
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
                         </div>
 
                         {/* Timeline / Progress Visualization */}

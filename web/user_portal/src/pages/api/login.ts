@@ -2,7 +2,8 @@ import type { NextApiRequest, NextApiResponse } from 'next';
 import axios from 'axios';
 import * as bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
-import { signUserToken } from '@/lib/serverAuth';
+import { applyCorsHeaders, signUserToken } from '@/lib/serverAuth';
+import { enforceRateLimit, normalizePhone } from '@/lib/registrationSecurity';
 
 const BACKEND_URL =
     process.env.BACKEND_URL ||
@@ -11,17 +12,32 @@ const BACKEND_URL =
     'https://api.cabi.africa/api';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+    if (applyCorsHeaders(req, res, 'POST, OPTIONS')) {
+        return;
+    }
+
     if (req.method !== 'POST') {
         return res.status(405).json({ message: 'Method not allowed' });
     }
 
-    const { email, password } = req.body;
+    if (!enforceRateLimit(req, res, 'auth-login-ip', 12, 15 * 60 * 1000)) {
+        return;
+    }
 
-    if (!email || !password) {
+    const { email, password } = req.body ?? {};
+
+    if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
         return res.status(400).json({ message: 'Missing email/phone or password' });
     }
 
-    const normalizedEmail = email.trim().toLowerCase();
+    const rawIdentifier = email.trim();
+    const normalizedEmail = rawIdentifier.toLowerCase();
+    const normalizedPhone = normalizePhone(rawIdentifier);
+
+    // Secondary per-account rate limit to block distributed credential stuffing
+    if (!enforceRateLimit(req, res, 'auth-login-id', 8, 15 * 60 * 1000, normalizedEmail)) {
+        return;
+    }
 
     // 1. Try proxying to backend microservice
     try {
@@ -31,7 +47,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const response = await axios.post(
             targetUrl,
             {
-                email,
+                email: rawIdentifier,
                 password,
             },
             { timeout: 5000 }
@@ -39,8 +55,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
         return res.status(200).json(response.data);
     } catch (backendError: any) {
-        // If backend explicitly returned 401 or 400, forward the actual error
-        if (backendError.response?.status === 401 || backendError.response?.status === 400) {
+        if (
+            backendError.response?.status === 400 ||
+            backendError.response?.status === 401 ||
+            backendError.response?.status === 403 ||
+            backendError.response?.status === 429
+        ) {
             return res.status(backendError.response.status).json(backendError.response.data);
         }
         console.warn('Backend proxy unreachable or error, attempting secure database fallback:', backendError.message);
@@ -48,20 +68,28 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     // 2. Fallback: Authenticate via Prisma database directly with bcrypt validation
     try {
-        const dbUser = await prisma.user.findFirst({
+        const dbUser: any = await prisma.user.findFirst({
             where: {
                 OR: [
                     { email: normalizedEmail },
-                    { phone: email.trim() }
-                ]
+                    { phone: rawIdentifier },
+                    ...(normalizedPhone && normalizedPhone !== rawIdentifier ? [{ phone: normalizedPhone }] : []),
+                ],
             },
             include: {
                 driverProfile: true,
-                fleetManagerProfile: true
-            }
+                fleetManagerProfile: true,
+            },
         });
 
         if (dbUser && dbUser.password) {
+            const status = String(dbUser.status || '').toUpperCase();
+            if (status === 'SUSPENDED' || status === 'BANNED') {
+                return res.status(403).json({
+                    message: 'This account is currently suspended. Please contact Cabi Africa support.',
+                });
+            }
+
             const isMatch = await bcrypt.compare(password, dbUser.password);
             if (isMatch) {
                 const nameParts = (dbUser.fullName || 'Cabi User').split(' ');
@@ -88,16 +116,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
                         phone: dbUser.phone,
                         driverProfileId: dbUser.driverProfile?.id,
                         driverProfile: dbUser.driverProfile,
-                        fleetManagerId: dbUser.fleetManagerProfile?.id
-                    }
+                        fleetManagerId: dbUser.fleetManagerProfile?.id,
+                    },
                 });
             }
         }
     } catch (dbError: any) {
-        console.error('Direct DB authentication error:', dbError.message);
+        console.error('Direct DB authentication error:', dbError?.message);
     }
 
     return res.status(401).json({
-        message: 'Credentials mismatch'
+        message: 'Invalid email/phone or password.',
     });
 }

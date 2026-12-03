@@ -12,8 +12,10 @@ jest.mock('../../lib/prisma', () => ({
         driverProfile: {
             create: jest.fn(),
             upsert: jest.fn(),
+            findFirst: jest.fn(),
             findMany: jest.fn(),
             findUnique: jest.fn(),
+            update: jest.fn(),
             updateMany: jest.fn(),
         },
         driver_groups: {
@@ -47,6 +49,11 @@ import { corporateService } from '../../lib/corporateService';
 import authRegisterHandler from '../../pages/api/auth/register';
 import sendOtpHandler from '../../pages/api/auth/send-otp';
 import verifyOtpHandler from '../../pages/api/auth/verify-otp';
+import forgotPasswordHandler from '../../pages/api/auth/forgot-password';
+import resetPasswordHandler from '../../pages/api/auth/reset-password';
+import vehicleRegisterHandler from '../../pages/api/vehicles/register';
+import myMembershipHandler from '../../pages/api/driver-groups/my-membership';
+import dispatchSlugHandler from '../../pages/api/dispatch/[...slug]';
 import driverRegisterHandler from '../../pages/api/driver-leads/register';
 import completeAppHandler from '../../pages/api/driver-leads/complete-application';
 import groupRegisterHandler from '../../pages/api/driver-leads/group-register';
@@ -637,5 +644,81 @@ describe('5. OTP & Social Handle Validation Hardening', () => {
         const createArg = mockPrisma.organizations.create.mock.calls[0][0];
         expect(createArg.data.twitter).toBe('https://x.com/handleorg');
         expect(createArg.data.instagram).toBe('https://instagram.com/handleorg_ke');
+    });
+});
+
+describe('6. Auth Reset, Vehicle Upload, Group Membership & Dispatch IDOR Hardening', () => {
+    it('prevents Host/Origin poisoning and account enumeration on /api/auth/forgot-password', async () => {
+        mockPrisma.user.findFirst.mockResolvedValueOnce(null);
+        const missingRes = createMockRes();
+        await forgotPasswordHandler(
+            createMockReq({
+                headers: { origin: 'https://evil-phishing.example', 'x-forwarded-for': '198.51.100.91' },
+                body: { identifier: 'nobody@example.com' },
+            }),
+            missingRes
+        );
+
+        mockPrisma.user.findFirst.mockResolvedValueOnce({
+            id: 'usr-01',
+            email: 'real@example.com',
+            phone: '+254712345678',
+        });
+        mockPrisma.setting.upsert.mockResolvedValueOnce({});
+        const foundRes = createMockRes();
+        await forgotPasswordHandler(
+            createMockReq({
+                headers: { origin: 'https://evil-phishing.example', 'x-forwarded-for': '198.51.100.92' },
+                body: { identifier: 'real@example.com' },
+            }),
+            foundRes
+        );
+
+        expect(missingRes.statusCode).toBe(200);
+        expect(foundRes.statusCode).toBe(200);
+        // Identical generic message prevents account enumeration
+        expect(foundRes.body.message).toBe(missingRes.body.message);
+        // Reset link NEVER uses untrusted Origin header
+        expect(foundRes.body.devResetUrl).not.toContain('evil-phishing.example');
+    });
+
+    it('enforces strong password policy on /api/auth/reset-password and blocks unauthenticated /api/vehicles/register', async () => {
+        const weakReset = createMockRes();
+        await resetPasswordHandler(
+            createMockReq({ body: { token: 'fake', password: 'password123' } }),
+            weakReset
+        );
+        expect(weakReset.statusCode).toBe(400);
+
+        const unauthVehicle = createMockRes();
+        await vehicleRegisterHandler(createMockReq({ method: 'POST' }), unauthVehicle);
+        expect(unauthVehicle.statusCode).toBe(401);
+    });
+
+    it('requires auth on /api/driver-groups/my-membership and blocks cross-driver IDOR on /api/dispatch', async () => {
+        const unauthMember = createMockRes();
+        await myMembershipHandler(createMockReq({ method: 'GET' }), unauthMember);
+        expect(unauthMember.statusCode).toBe(401);
+
+        const unauthDispatch = createMockRes();
+        await dispatchSlugHandler(
+            createMockReq({ method: 'POST', query: { slug: ['drivers', 'drv-1', 'toggle-status'] }, body: { isOnline: false } }),
+            unauthDispatch
+        );
+        expect(unauthDispatch.statusCode).toBe(401);
+
+        const driverAToken = signUserToken({ sub: 'usr-a', role: 'DRIVER' });
+        mockPrisma.driverProfile.findFirst.mockResolvedValueOnce({ id: 'drv-b', userId: 'usr-b' });
+        const idorDispatch = createMockRes();
+        await dispatchSlugHandler(
+            createMockReq({
+                method: 'POST',
+                headers: { authorization: `Bearer ${driverAToken}`, 'x-forwarded-for': '198.51.100.95' },
+                query: { slug: ['drivers', 'drv-b', 'toggle-status'] },
+                body: { isOnline: false },
+            }),
+            idorDispatch
+        );
+        expect(idorDispatch.statusCode).toBe(403);
     });
 });

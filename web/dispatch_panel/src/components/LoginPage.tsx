@@ -28,8 +28,8 @@ interface ChallengeResponse {
 
 export const LoginPage = () => {
     const [step, setStep] = useState<'credentials' | 'verification'>('credentials');
-    const [email, setEmail] = useState('dispatcher@cabi.africa');
-    const [password, setPassword] = useState('Password123!');
+    const [email, setEmail] = useState('');
+    const [password, setPassword] = useState('');
     const [showPassword, setShowPassword] = useState(false);
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -94,8 +94,13 @@ export const LoginPage = () => {
             }
         } catch (err: any) {
             console.error('Credentials login error:', err.response?.data || err.message);
-            if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
-                // Local dev fallback for seamless verification
+            if (
+                import.meta.env.DEV &&
+                !err?.response &&
+                typeof window !== 'undefined' &&
+                (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+            ) {
+                // Local dev fallback only when upstream auth gateway is offline
                 login('dev-session-token', {
                     id: 'disp-local-1',
                     email: email || 'dispatcher@cabi.africa',
@@ -253,6 +258,7 @@ export const LoginPage = () => {
                                     />
                                     <button
                                         type="button"
+                                        aria-label={showPassword ? 'Hide password' : 'Show password'}
                                         className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-500 hover:text-white transition-colors duration-300 focus:outline-none"
                                         onClick={() => setShowPassword(!showPassword)}
                                     >
@@ -279,7 +285,7 @@ export const LoginPage = () => {
                                 )}
                             </button>
 
-                            {typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && (
+                            {import.meta.env.DEV && typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && (
                                 <button
                                     type="button"
                                     onClick={() => {

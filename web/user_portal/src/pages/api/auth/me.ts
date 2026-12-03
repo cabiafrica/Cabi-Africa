@@ -1,9 +1,18 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { prisma } from '@/lib/prisma';
 import { applyCorsHeaders, extractCallerUser } from '@/lib/serverAuth';
+import { enforceRateLimit } from '@/lib/registrationSecurity';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
     if (applyCorsHeaders(req, res, 'GET, OPTIONS')) {
+        return;
+    }
+
+    if (req.method !== 'GET') {
+        return res.status(405).json({ message: 'Method not allowed' });
+    }
+
+    if (!enforceRateLimit(req, res, 'auth-me', 60, 5 * 60 * 1000)) {
         return;
     }
 

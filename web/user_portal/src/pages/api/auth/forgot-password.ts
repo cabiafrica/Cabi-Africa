@@ -6,39 +6,59 @@ import {
     sendEmailMessage,
     sendSmsMessage,
 } from '@/lib/otpService';
+import { applyCorsHeaders } from '@/lib/serverAuth';
+import { enforceRateLimit, normalizePhone } from '@/lib/registrationSecurity';
+
+const GENERIC_RESET_RESPONSE =
+    'If an account matches that email or phone, a password reset link and OTP have been sent.';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+    if (applyCorsHeaders(req, res, 'POST, OPTIONS')) {
+        return;
+    }
+
     if (req.method !== 'POST') {
         return res.status(405).json({ message: 'Method not allowed' });
     }
 
+    if (!enforceRateLimit(req, res, 'auth-forgot-password', 5, 15 * 60 * 1000)) {
+        return;
+    }
+
     const { identifier } = req.body ?? {};
     const clean = typeof identifier === 'string' ? identifier.trim() : '';
-    if (!clean) {
+    if (!clean || clean.length > 254) {
         return res.status(400).json({ message: 'Please provide your email address or phone number.' });
     }
+
+    const normalizedPhone = normalizePhone(clean);
 
     try {
         const user = await prisma.user.findFirst({
             where: {
-                OR: [{ email: clean.toLowerCase() }, { phone: clean }],
+                OR: [
+                    { email: clean.toLowerCase() },
+                    { phone: clean },
+                    ...(normalizedPhone && normalizedPhone !== clean ? [{ phone: normalizedPhone }] : []),
+                ],
             },
         });
 
-        // Always return generic success for security if user doesn't exist in production
+        // Always return identical generic success message to prevent account enumeration
         if (!user) {
             return res.status(200).json({
                 sent: true,
-                message: 'If an account matches that email or phone, a reset link and OTP have been sent.',
+                message: GENERIC_RESET_RESPONSE,
             });
         }
 
         const token = createPasswordResetToken(user.id, user.email);
         const otp = await generateAndStoreOtp(user.email, 'password_reset');
 
+        // Never trust req.headers.origin for password reset links (blocks Host/Origin poisoning)
         const baseUrl =
             process.env.NEXT_PUBLIC_SITE_URL ||
-            (req.headers.origin ? String(req.headers.origin) : 'https://www.cabi.africa');
+            (process.env.NODE_ENV === 'production' ? 'https://cabi.africa' : 'http://localhost:3000');
         const resetUrl = `${baseUrl.replace(/\/+$/, '')}/reset-password?token=${encodeURIComponent(token)}`;
 
         if (user.email) {
@@ -68,11 +88,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
         return res.status(200).json({
             sent: true,
-            message: 'Password reset link and OTP sent to your registered email and phone.',
+            message: GENERIC_RESET_RESPONSE,
             ...(process.env.NODE_ENV !== 'production' ? { devResetUrl: resetUrl, devOtp: otp } : {}),
         });
     } catch (error: any) {
-        console.error('forgot-password error:', error);
-        return res.status(500).json({ message: error?.message || 'Failed to initiate password reset.' });
+        console.error('forgot-password error:', error?.message || error);
+        return res.status(503).json({
+            message: 'Password reset service is temporarily unavailable. Please try again shortly.',
+        });
     }
 }

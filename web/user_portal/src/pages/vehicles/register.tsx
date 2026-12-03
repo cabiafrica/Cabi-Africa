@@ -127,6 +127,16 @@ export default function VehicleRegistrationPage() {
 
         setIsSubmitting(true);
         try {
+            const authToken =
+                typeof window !== 'undefined'
+                    ? localStorage.getItem('authToken') || localStorage.getItem('token')
+                    : null;
+            if (!authToken) {
+                alert('Please sign in to register a vehicle.');
+                router.push('/login?redirect=/vehicles/register');
+                return;
+            }
+
             const submitData = new FormData();
 
             // Append text fields
@@ -141,9 +151,12 @@ export default function VehicleRegistrationPage() {
                 }
             });
 
-            // Make actual API call
+            // Make authenticated API call
             const response = await fetch('/api/vehicles/register', {
                 method: 'POST',
+                headers: {
+                    Authorization: `Bearer ${authToken}`,
+                },
                 body: submitData,
             });
 
