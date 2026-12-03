@@ -80,7 +80,7 @@ export interface CabiMapProps {
     themeMode?: 'light' | 'dark' | 'auto';
 }
 
-// Moderate, non-aggressive vehicle category colors (strictly no purple)
+// Moderate, brand-aligned vehicle category colors (amber, emerald, slate palette)
 export const resolveModerateCategoryColor = (category?: string, customColor?: string): string => {
     if (customColor) return customColor;
     const cat = (category || 'STANDARD').toUpperCase();
