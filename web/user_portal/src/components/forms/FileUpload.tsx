@@ -16,7 +16,7 @@ interface FileUploadProps {
 export default function FileUpload({
   label,
   name,
-  accept = 'image/*,application/pdf',
+  accept = 'image/jpeg,image/png,image/webp,application/pdf',
   maxSize = 5, // 5MB default
   required = false,
   onChange,

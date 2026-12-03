@@ -1,23 +1,14 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import formidable from 'formidable';
 import fs from 'fs';
-import path from 'path';
-import crypto from 'crypto';
 import { applyCorsHeaders, requireAuth } from '@/lib/serverAuth';
 import { enforceRateLimit } from '@/lib/registrationSecurity';
+import { savePrivateDocument } from '@/lib/documentStorage';
 
 export const config = {
     api: {
         bodyParser: false,
     },
-};
-
-const MIME_TO_EXT: Record<string, string> = {
-    'image/jpeg': '.jpg',
-    'image/jpg': '.jpg',
-    'image/png': '.png',
-    'image/webp': '.webp',
-    'application/pdf': '.pdf',
 };
 
 const ALLOWED_DOC_TYPES = new Set([
@@ -83,35 +74,31 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             });
         }
 
-        const mime = (uploadedFile.mimetype || '').toLowerCase();
-        const safeExt = MIME_TO_EXT[mime];
-        if (!safeExt) {
+        const stored = await savePrivateDocument(uploadedFile, {
+            category: 'driver-docs',
+            ownerId: caller.sub || caller.id,
+            docType: safeDocType,
+        });
+
+        return res.status(200).json({
+            success: true,
+            url: stored.url,
+            documentType: safeDocType,
+        });
+    } catch (error: any) {
+        if (error?.message === 'UNSUPPORTED_MIME') {
             return res.status(400).json({
                 success: false,
                 message: 'Unsupported file type. Only JPEG, PNG, WEBP, and PDF files are allowed.',
             });
         }
-
-        const uploadDir = path.join(process.cwd(), 'public', 'uploads', 'driver-docs');
-        if (!fs.existsSync(uploadDir)) {
-            fs.mkdirSync(uploadDir, { recursive: true });
+        if (error?.message === 'INVALID_FILE_SIGNATURE') {
+            return res.status(400).json({
+                success: false,
+                message: 'File content does not match its declared type. Please upload a valid JPEG, PNG, WEBP, or PDF.',
+            });
         }
-
-        const userPrefix = String(caller.sub || caller.id || 'driver')
-            .replace(/[^a-zA-Z0-9_-]/g, '')
-            .slice(0, 12);
-        const filename = `${userPrefix}_${safeDocType}_${Date.now()}_${crypto.randomUUID().slice(0, 8)}${safeExt}`;
-        const destPath = path.join(uploadDir, filename);
-
-        await fs.promises.copyFile(uploadedFile.filepath, destPath);
-
-        return res.status(200).json({
-            success: true,
-            url: `/uploads/driver-docs/${filename}`,
-            documentType: safeDocType,
-        });
-    } catch (error: any) {
-        if (error?.code === 1009 || /maxFileSize/i.test(String(error?.message || ''))) {
+        if (error?.code === 1009 || error?.httpCode === 413 || /maxFileSize/i.test(String(error?.message || ''))) {
             return res.status(413).json({
                 success: false,
                 message: 'File exceeds the 5MB maximum upload limit.',

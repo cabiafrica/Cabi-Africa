@@ -59,8 +59,15 @@ export default function ReportBenefitPage() {
                 formData.append('evidence', evidenceFile);
             }
 
+            const token = typeof window !== 'undefined' ? localStorage.getItem('authToken') || localStorage.getItem('token') : null;
+            if (!token) {
+                setError('Please sign in to submit a vehicle benefit claim.');
+                return;
+            }
+
             const res = await fetch(`/api/vehicles/${id}/claims`, {
                 method: 'POST',
+                headers: { Authorization: `Bearer ${token}` },
                 body: formData
             });
             const data = await res.json();

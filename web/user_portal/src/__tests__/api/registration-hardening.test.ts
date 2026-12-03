@@ -54,7 +54,14 @@ import forgotPasswordHandler from '../../pages/api/auth/forgot-password';
 import resetPasswordHandler from '../../pages/api/auth/reset-password';
 import vehicleRegisterHandler from '../../pages/api/vehicles/register';
 import vehicleCheckHandler from '../../pages/api/vehicles/check';
+import vehicleDetailHandler from '../../pages/api/vehicles/[id]';
+import vehicleClaimsHandler from '../../pages/api/vehicles/[id]/claims';
+import documentDownloadHandler from '../../pages/api/documents/[category]/[filename]';
 import uploadDocumentHandler from '../../pages/api/driver-leads/upload-document';
+import { verifyMagicBytes, resolveStoredDocumentPath } from '../../lib/documentStorage';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import myMembershipHandler from '../../pages/api/driver-groups/my-membership';
 import dispatchSlugHandler from '../../pages/api/dispatch/[...slug]';
 import driverRegisterHandler from '../../pages/api/driver-leads/register';
@@ -750,5 +757,93 @@ describe('6. Auth Reset, Vehicle Upload, Group Membership & Dispatch IDOR Harden
         // Ensure select projection never leaks logbookNumber
         const selectArg = mockPrisma.vehicle.findFirst.mock.calls[0][0].select;
         expect(selectArg.logbookNumber).toBeUndefined();
+    });
+
+    it('enforces magic-byte verification, path traversal safety, and authenticated access on documents, vehicle details, and claims', async () => {
+        const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'cabi-magic-'));
+        const validPng = path.join(tmpDir, 'real.png');
+        const spoofedPng = path.join(tmpDir, 'spoof.png');
+        const validPdf = path.join(tmpDir, 'doc.pdf');
+
+        try {
+            await fs.promises.writeFile(
+                validPng,
+                Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+            );
+            await fs.promises.writeFile(spoofedPng, Buffer.from('<script>alert("xss")</script>', 'utf8'));
+            await fs.promises.writeFile(validPdf, Buffer.from('%PDF-1.4\n%fake-pdf', 'utf8'));
+
+            expect((await verifyMagicBytes(validPng, 'image/png')).valid).toBe(true);
+            expect((await verifyMagicBytes(validPdf, 'application/pdf')).valid).toBe(true);
+
+            const spoofCheck = await verifyMagicBytes(spoofedPng, 'image/png');
+            expect(spoofCheck.valid).toBe(false);
+            expect(spoofCheck.reason).toBe('INVALID_FILE_SIGNATURE');
+
+            const svgCheck = await verifyMagicBytes(spoofedPng, 'image/svg+xml');
+            expect(svgCheck.valid).toBe(false);
+            expect(svgCheck.reason).toBe('UNSUPPORTED_MIME');
+        } finally {
+            await fs.promises.rm(tmpDir, { recursive: true, force: true });
+        }
+
+        // Path traversal & invalid category blocked
+        expect(resolveStoredDocumentPath('vehicles', '../etc/passwd')).toBeNull();
+        expect(resolveStoredDocumentPath('public', 'usr1_logbook_123.png')).toBeNull();
+        const resolved = resolveStoredDocumentPath('vehicles', 'usr1_logbook_123456.png');
+        expect(resolved).not.toBeNull();
+        expect(resolved?.ownerPrefix).toBe('usr1');
+
+        // Unauthenticated document download blocked (401)
+        const unauthDoc = createMockRes();
+        await documentDownloadHandler(
+            createMockReq({ method: 'GET', query: { category: 'vehicles', filename: 'usr1_logbook_123456.png' } }),
+            unauthDoc
+        );
+        expect(unauthDoc.statusCode).toBe(401);
+
+        // Cross-user document download blocked (403)
+        const otherToken = signUserToken({ sub: 'usr2', role: 'DRIVER' });
+        const crossUserDoc = createMockRes();
+        await documentDownloadHandler(
+            createMockReq({
+                method: 'GET',
+                headers: { authorization: `Bearer ${otherToken}`, 'x-forwarded-for': '198.51.100.97' },
+                query: { category: 'vehicles', filename: 'usr1_logbook_123456.png' },
+            }),
+            crossUserDoc
+        );
+        expect(crossUserDoc.statusCode).toBe(403);
+
+        // Unauthenticated /api/vehicles/[id] and /api/vehicles/[id]/claims blocked (401)
+        const unauthVehDetail = createMockRes();
+        await vehicleDetailHandler(createMockReq({ method: 'GET', query: { id: 'veh-1' } }), unauthVehDetail);
+        expect(unauthVehDetail.statusCode).toBe(401);
+
+        const unauthVehPatch = createMockRes();
+        await vehicleDetailHandler(createMockReq({ method: 'PATCH', query: { id: 'veh-1' }, body: { isShared: true } }), unauthVehPatch);
+        expect(unauthVehPatch.statusCode).toBe(401);
+
+        const unauthClaimPost = createMockRes();
+        await vehicleClaimsHandler(createMockReq({ method: 'POST', query: { id: 'veh-1' } }), unauthClaimPost);
+        expect(unauthClaimPost.statusCode).toBe(401);
+
+        // Non-owner PATCH /api/vehicles/[id] blocked (403)
+        mockPrisma.vehicle.findUnique.mockResolvedValueOnce({
+            id: 'veh-1',
+            driver_profiles: { userId: 'usr-owner' },
+            fleetManager: null,
+        });
+        const forbiddenPatch = createMockRes();
+        await vehicleDetailHandler(
+            createMockReq({
+                method: 'PATCH',
+                headers: { authorization: `Bearer ${otherToken}`, 'x-forwarded-for': '198.51.100.98' },
+                query: { id: 'veh-1' },
+                body: { isShared: true },
+            }),
+            forbiddenPatch
+        );
+        expect(forbiddenPatch.statusCode).toBe(403);
     });
 });

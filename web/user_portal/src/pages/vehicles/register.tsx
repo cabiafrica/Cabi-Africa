@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
 import Link from 'next/link';
@@ -65,10 +65,23 @@ export default function VehicleRegistrationPage() {
     });
 
     const [errors, setErrors] = useState<Partial<Record<keyof VehicleFormData, string>>>({});
+    const [fileError, setFileError] = useState<string | null>(null);
+    const [submitError, setSubmitError] = useState<string | null>(null);
+    const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
+    const [isAuthenticated, setIsAuthenticated] = useState<boolean>(true);
     const [isSubmitting, setIsSubmitting] = useState(false);
+
+    useEffect(() => {
+        if (typeof window !== 'undefined') {
+            const token = localStorage.getItem('authToken') || localStorage.getItem('token');
+            setIsAuthenticated(Boolean(token));
+        }
+    }, []);
 
     const validate = (): boolean => {
         const newErrors: Partial<Record<keyof VehicleFormData, string>> = {};
+        setFileError(null);
+        setSubmitError(null);
         if (!formData.make.trim()) newErrors.make = 'Make is required';
         if (!formData.model.trim()) newErrors.model = 'Model is required';
         if (!formData.year.trim()) newErrors.year = 'Year is required';
@@ -81,12 +94,12 @@ export default function VehicleRegistrationPage() {
         if (!formData.insurancePolicyNumber.trim()) newErrors.insurancePolicyNumber = 'Insurance policy number is required';
         if (!formData.insuranceExpiry) newErrors.insuranceExpiry = 'Insurance expiry date is required';
 
+        setErrors(newErrors);
         if (!files.logbookImage) {
-            alert("Logbook image is required"); // Simple alert for file, or could add to errors state
+            setFileError('Vehicle logbook document (JPEG, PNG, WebP, or PDF) is required.');
             return false;
         }
 
-        setErrors(newErrors);
         return Object.keys(newErrors).length === 0;
     };
 
@@ -132,7 +145,7 @@ export default function VehicleRegistrationPage() {
                     ? localStorage.getItem('authToken') || localStorage.getItem('token')
                     : null;
             if (!authToken) {
-                alert('Please sign in to register a vehicle.');
+                setSubmitError('Please sign in to register a vehicle.');
                 router.push('/login?redirect=/vehicles/register');
                 return;
             }
@@ -166,11 +179,13 @@ export default function VehicleRegistrationPage() {
                 throw new Error(result.message || 'Registration failed');
             }
 
-            alert('Vehicle registered successfully! We will review your documents shortly.');
-            router.push('/dashboard?tab=vehicles');
+            setSubmitSuccess('Vehicle registered successfully! Redirecting to your dashboard...');
+            setTimeout(() => {
+                router.push('/dashboard?tab=vehicles');
+            }, 1500);
         } catch (error: any) {
             console.error(error);
-            alert(`Failed to register vehicle: ${error.message}`);
+            setSubmitError(error.message || 'Failed to register vehicle. Please check your details and try again.');
         } finally {
             setIsSubmitting(false);
         }
@@ -213,7 +228,7 @@ export default function VehicleRegistrationPage() {
             setStep('register');
         } catch (err) {
             console.error(err);
-            alert("Error checking vehicle. Please try again.");
+            setSubmitError('Error checking vehicle availability. Please try again.');
         } finally {
             setIsChecking(false);
         }
@@ -271,6 +286,32 @@ export default function VehicleRegistrationPage() {
                                     : "Great! Now let's complete the registration details."}
                             </p>
                         </div>
+
+                        {!isAuthenticated && (
+                            <div className="mb-6 p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row items-center justify-between gap-3">
+                                <p className="text-sm text-amber-200">
+                                    Please sign in before uploading vehicle documents and submitting registration.
+                                </p>
+                                <Link
+                                    href="/login?redirect=/vehicles/register"
+                                    className="px-4 py-2 rounded-xl bg-brand-yellow text-black font-bold text-xs uppercase tracking-wider whitespace-nowrap hover:bg-yellow-400 transition-colors"
+                                >
+                                    Sign In &rarr;
+                                </Link>
+                            </div>
+                        )}
+
+                        {submitError && (
+                            <div role="alert" className="mb-6 p-4 rounded-2xl bg-red-500/10 border border-red-500/30 text-sm text-red-300 font-medium">
+                                {submitError}
+                            </div>
+                        )}
+
+                        {submitSuccess && (
+                            <div role="status" className="mb-6 p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-sm text-emerald-300 font-medium">
+                                {submitSuccess}
+                            </div>
+                        )}
 
                         {step === 'lookup' && (
                             <div className="glass p-10 rounded-3xl border border-white/5 max-w-xl mx-auto animate-fade-in">
@@ -590,12 +631,16 @@ export default function VehicleRegistrationPage() {
                                         <FileUpload
                                             label="Upload Vehicle Logbook"
                                             name="logbookImage"
-                                            accept="image/*,application/pdf"
+                                            accept="image/jpeg,image/png,image/webp,application/pdf"
                                             maxSize={5}
                                             required={true}
-                                            onChange={(file) => handleFileChange('logbookImage', file)}
+                                            onChange={(file) => {
+                                                setFileError(null);
+                                                handleFileChange('logbookImage', file);
+                                            }}
                                             value={files.logbookImage}
-                                            helperText="Please ensure the logbook image is clear and details match the registration form."
+                                            error={fileError || undefined}
+                                            helperText="Please ensure the logbook image is clear (JPEG, PNG, WebP, or PDF, max 5MB)."
                                         />
                                     </div>
                                 </div>
@@ -636,22 +681,22 @@ export default function VehicleRegistrationPage() {
                                         <FileUpload
                                             label="Insurance Certificate"
                                             name="insuranceCertificate"
-                                            accept="application/pdf,image/*"
+                                            accept="application/pdf,image/jpeg,image/png,image/webp"
                                             maxSize={5}
                                             required={true}
                                             onChange={(file) => handleFileChange('insuranceCertificate', file)}
                                             value={files.insuranceCertificate}
-                                            helperText="Upload valid insurance certificate"
+                                            helperText="Upload valid insurance certificate (PDF, JPEG, PNG, or WebP)"
                                         />
                                         <FileUpload
                                             label="Inspection Report"
                                             name="inspectionReport"
-                                            accept="application/pdf,image/*"
+                                            accept="application/pdf,image/jpeg,image/png,image/webp"
                                             maxSize={5}
                                             required={true}
                                             onChange={(file) => handleFileChange('inspectionReport', file)}
                                             value={files.inspectionReport}
-                                            helperText="Upload recent vehicle inspection report"
+                                            helperText="Upload recent vehicle inspection report (PDF, JPEG, PNG, or WebP)"
                                         />
                                     </div>
                                 </div>
@@ -666,7 +711,7 @@ export default function VehicleRegistrationPage() {
                                         <FileUpload
                                             label="Front View"
                                             name="vehiclePhotoFront"
-                                            accept="image/*"
+                                            accept="image/jpeg,image/png,image/webp"
                                             maxSize={5}
                                             required={true}
                                             onChange={(file) => handleFileChange('vehiclePhotoFront', file)}
@@ -675,7 +720,7 @@ export default function VehicleRegistrationPage() {
                                         <FileUpload
                                             label="Back View"
                                             name="vehiclePhotoBack"
-                                            accept="image/*"
+                                            accept="image/jpeg,image/png,image/webp"
                                             maxSize={5}
                                             required={true}
                                             onChange={(file) => handleFileChange('vehiclePhotoBack', file)}
@@ -684,7 +729,7 @@ export default function VehicleRegistrationPage() {
                                         <FileUpload
                                             label="Side View"
                                             name="vehiclePhotoSide"
-                                            accept="image/*"
+                                            accept="image/jpeg,image/png,image/webp"
                                             maxSize={5}
                                             required={true}
                                             onChange={(file) => handleFileChange('vehiclePhotoSide', file)}

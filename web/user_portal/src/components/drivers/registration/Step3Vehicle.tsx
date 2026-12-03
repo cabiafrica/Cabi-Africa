@@ -86,8 +86,8 @@ export const Step3Vehicle: React.FC<Props> = ({ data, onChange, errors }) => {
   };
 
   const handleVehicleDocUpload = async (
-    field: 'vehiclePhotos' | 'logbookUrl' | 'insuranceUrl',
-    docType: 'vehiclePhotos' | 'logbook' | 'insurance',
+    field: 'vehiclePhotos' | 'logbookUrl' | 'insuranceUrl' | 'inspectionUrl',
+    docType: 'vehiclePhotos' | 'logbook' | 'insurance' | 'inspection',
     file: File
   ) => {
     setDocUploadError(null);
@@ -204,8 +204,8 @@ export const Step3Vehicle: React.FC<Props> = ({ data, onChange, errors }) => {
 
   const renderVehicleDocButton = (
     label: string,
-    field: 'vehiclePhotos' | 'logbookUrl' | 'insuranceUrl',
-    docType: 'vehiclePhotos' | 'logbook' | 'insurance'
+    field: 'vehiclePhotos' | 'logbookUrl' | 'insuranceUrl' | 'inspectionUrl',
+    docType: 'vehiclePhotos' | 'logbook' | 'insurance' | 'inspection'
   ) => {
     const uploaded = Boolean(data[field]);
     const isBusy = uploadingDoc === field;
@@ -341,10 +341,11 @@ export const Step3Vehicle: React.FC<Props> = ({ data, onChange, errors }) => {
 
         <div className="mt-8 border-t border-slate-200 dark:border-white/10 pt-6">
           <h5 className="font-semibold text-slate-900 dark:text-white mb-4">Vehicle Documents (Optional — speeds up approval)</h5>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {renderVehicleDocButton('Vehicle Photos', 'vehiclePhotos', 'vehiclePhotos')}
             {renderVehicleDocButton('Logbook', 'logbookUrl', 'logbook')}
-            {renderVehicleDocButton('Insurance & Inspection', 'insuranceUrl', 'insurance')}
+            {renderVehicleDocButton('Insurance Certificate', 'insuranceUrl', 'insurance')}
+            {renderVehicleDocButton('Inspection Report', 'inspectionUrl', 'inspection')}
           </div>
           {docUploadError && <p className="mt-2 text-xs text-red-500 font-medium">{docUploadError}</p>}
         </div>

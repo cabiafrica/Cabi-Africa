@@ -70,6 +70,7 @@ COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder --chown=nextjs:nodejs /app/web/user_portal/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/web/user_portal/.next/static ./web/user_portal/.next/static
 COPY --from=builder --chown=nextjs:nodejs /app/web/user_portal/public ./web/user_portal/public
+RUN mkdir -p /data/uploads && chown -R nextjs:nodejs /data/uploads
 
 USER nextjs
 EXPOSE 8080

@@ -209,6 +209,9 @@ services:
       DATABASE_URL: ${DATABASE_URL}
       DIRECT_URL: ${DIRECT_URL}
       PORT: 8080
+      UPLOAD_STORAGE_DIR: /data/uploads
+    volumes:
+      - uploads_data:/data/uploads
     depends_on:
       - auth-gateway
       - dispatch-service
@@ -244,3 +247,4 @@ volumes:
   redis_data:
   caddy_data:
   caddy_config:
+  uploads_data:

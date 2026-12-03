@@ -2,10 +2,13 @@ import type { NextApiRequest, NextApiResponse } from 'next';
 import { prisma } from '@/lib/prisma';
 import formidable from 'formidable';
 import fs from 'fs';
-import path from 'path';
-import crypto from 'crypto';
 import { applyCorsHeaders, requireAuth } from '@/lib/serverAuth';
 import { enforceRateLimit } from '@/lib/registrationSecurity';
+import {
+    deleteStoredFiles,
+    savePrivateDocument,
+    verifyMagicBytes,
+} from '@/lib/documentStorage';
 
 export const config = {
     api: {
@@ -13,38 +16,10 @@ export const config = {
     },
 };
 
-const MIME_TO_EXT: Record<string, string> = {
-    'image/jpeg': '.jpg',
-    'image/jpg': '.jpg',
-    'image/png': '.png',
-    'image/webp': '.webp',
-    'application/pdf': '.pdf',
-};
-
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5MB
 const MAX_TOTAL_FILE_SIZE_BYTES = 20 * 1024 * 1024; // 20MB
 const MAX_FILES = 6;
 const PLATE_REGEX = /^[A-Z0-9\s-]{4,16}$/;
-
-const saveValidatedFile = async (file: formidable.File): Promise<string> => {
-    const mime = (file.mimetype || '').toLowerCase();
-    const safeExt = MIME_TO_EXT[mime];
-    if (!safeExt) {
-        throw new Error('UNSUPPORTED_MIME');
-    }
-
-    const uploadDir = path.join(process.cwd(), 'public', 'uploads', 'vehicles');
-    if (!fs.existsSync(uploadDir)) {
-        fs.mkdirSync(uploadDir, { recursive: true });
-    }
-
-    // Never trust client originalFilename or extension (prevents Stored XSS / .html / .svg upload)
-    const filename = `${Date.now()}_${crypto.randomUUID().slice(0, 12)}${safeExt}`;
-    const newPath = path.join(uploadDir, filename);
-
-    await fs.promises.copyFile(file.filepath, newPath);
-    return `/uploads/vehicles/${filename}`;
-};
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
     if (applyCorsHeaders(req, res, 'POST, OPTIONS')) {
@@ -66,6 +41,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     const tempFiles: string[] = [];
+    const savedDiskPaths: string[] = [];
 
     try {
         const form = formidable({
@@ -121,15 +97,33 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             return res.status(400).json({ message: `Vehicle year must be between 1990 and ${currentYear + 1}.` });
         }
 
-        // Validate all uploaded MIME types BEFORE saving any files
+        let parsedInsuranceExpiry: Date | null = null;
+        if (insuranceExpiry) {
+            parsedInsuranceExpiry = new Date(insuranceExpiry);
+            if (Number.isNaN(parsedInsuranceExpiry.getTime())) {
+                return res.status(400).json({ message: 'Invalid insurance expiry date.' });
+            }
+        }
+
+        // Enforce mandatory logbook document on backend
+        const rawLogbook = files.logbookImage;
+        const logbookFile = Array.isArray(rawLogbook) ? rawLogbook[0] : rawLogbook;
+        if (!logbookFile) {
+            return res.status(400).json({ message: 'Vehicle logbook document is required.' });
+        }
+
+        // Validate MIME + magic bytes for ALL uploaded files BEFORE persisting anything
         for (const [key, fileList] of Object.entries(files)) {
             const arr = Array.isArray(fileList) ? fileList : [fileList];
             for (const f of arr) {
                 if (!f) continue;
-                const mime = (f.mimetype || '').toLowerCase();
-                if (!MIME_TO_EXT[mime]) {
+                const sig = await verifyMagicBytes(f.filepath, f.mimetype || '');
+                if (!sig.valid) {
                     return res.status(400).json({
-                        message: `Unsupported file format for ${key}. Allowed: JPEG, PNG, WebP, or PDF.`,
+                        message:
+                            sig.reason === 'INVALID_FILE_SIGNATURE'
+                                ? `File content for ${key} does not match its declared format. Upload a valid JPEG, PNG, WebP, or PDF.`
+                                : `Unsupported file format for ${key}. Allowed: JPEG, PNG, WebP, or PDF.`,
                     });
                 }
             }
@@ -148,7 +142,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             driverProfileId = callerUser?.driverProfile?.id;
         }
 
-        // Reject duplicate vehicle plate ownership
+        // Reject duplicate vehicle plate ownership before saving files
         const existingVehicle = await prisma.vehicle.findUnique({
             where: { plateNumber: licensePlate },
         });
@@ -158,14 +152,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             });
         }
 
-        // Save validated files
-        const getFileUrl = async (key: string) => {
+        // Save validated files into private persistent storage (outside public/)
+        const ownerId = caller.sub || caller.id || 'driver';
+        const getFileUrl = async (key: string): Promise<string | null> => {
             const uploadedFile = files[key];
-            if (uploadedFile) {
-                const f = (Array.isArray(uploadedFile) ? uploadedFile[0] : uploadedFile) as formidable.File;
-                return await saveValidatedFile(f);
-            }
-            return null;
+            if (!uploadedFile) return null;
+            const f = (Array.isArray(uploadedFile) ? uploadedFile[0] : uploadedFile) as formidable.File;
+            const stored = await savePrivateDocument(f, {
+                category: 'vehicles',
+                ownerId,
+                docType: key,
+            });
+            savedDiskPaths.push(stored.diskPath);
+            return stored.url;
         };
 
         const insuranceCertificateUrl = await getFileUrl('insuranceCertificate');
@@ -191,7 +190,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
                 type: validType as any,
                 logbookNumber: logbookNumber?.slice(0, 64) || null,
                 insurancePolicyNumber: insurancePolicyNumber?.slice(0, 64) || null,
-                insuranceExpiry: insuranceExpiry ? new Date(insuranceExpiry) : null,
+                insuranceExpiry: parsedInsuranceExpiry,
                 usage: (vehicleUse || (isPsvCab ? 'TAXI' : 'PRIVATE')) as any,
                 insuranceType: (insuranceType || (isPsvCab ? 'PSV' : 'PRIVATE')) as any,
                 ownerName: ownerName ? `${ownerName.slice(0, 80)} (${vehicleCategory})` : vehicleCategory,
@@ -209,14 +208,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
         return res.status(201).json({ success: true, vehicle });
     } catch (error: any) {
+        // Roll back any persisted files so failed DB writes never leave orphaned documents on disk
+        if (savedDiskPaths.length > 0) {
+            await deleteStoredFiles(savedDiskPaths);
+        }
+
         if (error?.message === 'UNSUPPORTED_MIME') {
             return res.status(400).json({ message: 'Unsupported file format. Allowed: JPEG, PNG, WebP, or PDF.' });
+        }
+        if (error?.message === 'INVALID_FILE_SIGNATURE') {
+            return res.status(400).json({ message: 'File content does not match its declared format. Upload a valid JPEG, PNG, WebP, or PDF.' });
         }
         if (error?.code === 1009 || error?.httpCode === 413) {
             return res.status(413).json({ message: 'Uploaded files exceed the 5MB per-file / 20MB total limit.' });
         }
         if (error?.code === 'P2002') {
-            return res.status(409).json({ message: 'A vehicle with this license plate already exists.' });
+            return res.status(409).json({ message: 'A vehicle with this license plate or logbook number already exists.' });
         }
         console.error('Vehicle Registration error:', error?.message || error);
         return res.status(503).json({ message: 'Unable to register vehicle right now. Please try again shortly.' });

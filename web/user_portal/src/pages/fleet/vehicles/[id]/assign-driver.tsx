@@ -23,10 +23,12 @@ export default function AssignDriverPage() {
             setLoading(true);
             setError(null);
             try {
+                const token = typeof window !== 'undefined' ? localStorage.getItem('authToken') || localStorage.getItem('token') : null;
+                const authHeaders = token ? { Authorization: `Bearer ${token}` } : undefined;
                 // Fetch vehicle and available drivers in parallel
                 const [vehRes, drvRes] = await Promise.all([
-                    fetch(`/api/vehicles/${id}`),
-                    fetch('/api/vehicles/available-drivers')
+                    fetch(`/api/vehicles/${id}`, { headers: authHeaders }),
+                    fetch('/api/vehicles/available-drivers', { headers: authHeaders })
                 ]);
 
                 const vehData = await vehRes.json();

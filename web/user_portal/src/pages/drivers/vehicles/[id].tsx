@@ -19,7 +19,10 @@ export default function VehicleAccountPage() {
             setLoading(true);
             setError(null);
             try {
-                const res = await fetch(`/api/vehicles/${id}`);
+                const token = typeof window !== 'undefined' ? localStorage.getItem('authToken') || localStorage.getItem('token') : null;
+                const res = await fetch(`/api/vehicles/${id}`, {
+                    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+                });
                 const data = await res.json();
                 if (data.success) {
                     setVehicle(data.vehicle);
