@@ -71,6 +71,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         ['drivingLicenseUrl', data.drivingLicenseUrl],
         ['psvBadgeUrl', data.psvBadgeUrl],
         ['passportPhotoUrl', data.passportPhotoUrl],
+        ['vehiclePhotos', data.vehiclePhotos],
         ['logbookUrl', data.logbookUrl],
         ['insuranceUrl', data.insuranceUrl],
         ['inspectionUrl', data.inspectionUrl],
@@ -150,10 +151,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
             const vehicleTypeMap: Record<string, 'STANDARD' | 'PREMIUM' | 'XL' | 'BODA'> = {
                 boda: 'BODA',
+                motorcycle: 'BODA',
+                tuktuk: 'BODA',
+                car: 'STANDARD',
                 standard: 'STANDARD',
                 comfort: 'PREMIUM',
                 premium: 'PREMIUM',
                 executive: 'PREMIUM',
+                psv: 'XL',
                 xl: 'XL',
             };
             const mappedType = vehicleTypeMap[(data.vehicleType || 'standard').toLowerCase()] || 'STANDARD';

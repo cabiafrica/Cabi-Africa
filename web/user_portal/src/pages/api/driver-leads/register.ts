@@ -155,6 +155,7 @@ export default async function handler(
                     'Content-Type': 'application/json',
                 },
                 body: JSON.stringify(backendPayload),
+                signal: AbortSignal.timeout(4000),
             });
 
             if (response.ok) {

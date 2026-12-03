@@ -1,8 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
-import Head from 'next/head';
 import Link from 'next/link';
-import { FaCheckCircle, FaShieldAlt, FaBuilding, FaCar, FaGift } from 'react-icons/fa';
+import { FaCheckCircle, FaBuilding, FaCar } from 'react-icons/fa';
 
 import MainLayout from '@/components/layout/MainLayout';
 
@@ -12,54 +11,96 @@ import { Step2Documents, DocumentsData } from '@/components/drivers/registration
 import { Step3Vehicle, VehicleData } from '@/components/drivers/registration/Step3Vehicle';
 
 const DRAFT_KEY = 'cabi_driver_reg_draft';
+const PLATE_REGEX = /^[A-Z0-9\s-]{4,16}$/;
+
+const INITIAL_FORM_DATA: BasicDetailsData & DocumentsData & VehicleData = {
+  // Step 1
+  firstName: '', lastName: '', email: '', phone: '', password: '', confirmPassword: '', agreeToTerms: false, referralCode: '',
+  // Step 2
+  nationalIdUrl: '', drivingLicenseUrl: '', psvBadgeUrl: '', passportPhotoUrl: '', aiVerified: false, aiScore: 0,
+  // Step 3
+  searchQuery: '', isVehicleFound: null, foundVehicleInfo: null,
+  vehicleType: '', vehicleMake: '', vehicleModel: '', vehicleYear: '', licensePlate: '', allowCoDriver: false,
+  vehiclePhotos: '', logbookUrl: '', insuranceUrl: '', inspectionUrl: '',
+  userId: ''
+};
 
 export default function DriverRegistrationPage() {
   const router = useRouter();
   const [currentStep, setCurrentStep] = useState(0); // 0: Intro, 1: Basic, 2: Docs, 3: Vehicle, 4: Complete
-  
-  // Combined Form Data State
-  const [formData, setFormData] = useState<BasicDetailsData & DocumentsData & VehicleData>({
-    // Step 1
-    firstName: '', lastName: '', email: '', phone: '', password: '', confirmPassword: '', agreeToTerms: false, referralCode: '',
-    // Step 2
-    nationalIdUrl: '', drivingLicenseUrl: '', psvBadgeUrl: '', passportPhotoUrl: '', aiVerified: false, aiScore: 0,
-    // Step 3
-    searchQuery: '', isVehicleFound: null, foundVehicleInfo: null,
-    vehicleType: '', vehicleMake: '', vehicleModel: '', vehicleYear: '', licensePlate: '', allowCoDriver: false,
-    vehiclePhotos: '', logbookUrl: '', insuranceUrl: '', inspectionUrl: '',
-    userId: ''
-  });
-
+  const [formData, setFormData] = useState<BasicDetailsData & DocumentsData & VehicleData>(INITIAL_FORM_DATA);
   const [errors, setErrors] = useState<any>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [referenceNumber, setReferenceNumber] = useState('');
 
-  // Restore draft on mount
+  // Restore draft on mount (never restore passwords or jump past Step 1 without an active token + userId)
   useEffect(() => {
     try {
       const saved = localStorage.getItem(DRAFT_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed.formData) setFormData(parsed.formData);
+        const token =
+          sessionStorage.getItem('cabi_driver_onboarding_token') ||
+          localStorage.getItem('authToken') ||
+          localStorage.getItem('token');
+
+        if (parsed.formData) {
+          // Discard any stale blob: document URLs and never load passwords from localStorage
+          const cleanUrl = (val: unknown) =>
+            typeof val === 'string' && !val.startsWith('blob:') ? val : '';
+
+          setFormData({
+            ...INITIAL_FORM_DATA,
+            ...parsed.formData,
+            password: '',
+            confirmPassword: '',
+            nationalIdUrl: cleanUrl(parsed.formData.nationalIdUrl),
+            drivingLicenseUrl: cleanUrl(parsed.formData.drivingLicenseUrl),
+            psvBadgeUrl: cleanUrl(parsed.formData.psvBadgeUrl),
+            passportPhotoUrl: cleanUrl(parsed.formData.passportPhotoUrl),
+            vehiclePhotos: cleanUrl(parsed.formData.vehiclePhotos),
+            logbookUrl: cleanUrl(parsed.formData.logbookUrl),
+            insuranceUrl: cleanUrl(parsed.formData.insuranceUrl),
+            inspectionUrl: cleanUrl(parsed.formData.inspectionUrl),
+          });
+        }
+
         if (typeof parsed.currentStep === 'number' && parsed.currentStep > 0 && parsed.currentStep < 4) {
-          setCurrentStep(parsed.currentStep);
+          if (parsed.currentStep > 1 && (!token || !parsed.formData?.userId)) {
+            setCurrentStep(1);
+          } else {
+            setCurrentStep(parsed.currentStep);
+          }
         }
       }
     } catch {
-      // ignore
+      // ignore malformed draft
     }
   }, []);
 
-  // Auto-save draft on updates
+  // Auto-save non-sensitive draft fields on updates (NEVER persist passwords to localStorage)
   useEffect(() => {
     if (currentStep > 0 && currentStep < 4) {
       try {
-        localStorage.setItem(DRAFT_KEY, JSON.stringify({ formData, currentStep }));
+        const { password: _pw, confirmPassword: _cpw, ...safeDraft } = formData;
+        localStorage.setItem(DRAFT_KEY, JSON.stringify({ formData: safeDraft, currentStep }));
       } catch {
-        // ignore
+        // ignore storage errors
       }
     }
   }, [formData, currentStep]);
+
+  const handleResetForm = () => {
+    try {
+      localStorage.removeItem(DRAFT_KEY);
+      sessionStorage.removeItem('cabi_driver_onboarding_token');
+    } catch {
+      // ignore
+    }
+    setFormData(INITIAL_FORM_DATA);
+    setErrors({});
+    setCurrentStep(0);
+  };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value, type } = e.target;
@@ -68,14 +109,23 @@ export default function DriverRegistrationPage() {
       ...prev,
       [name]: type === 'checkbox' ? checked : type === 'number' ? (value === '' ? '' : Number(value)) : value,
     }));
-    if (errors[name]) setErrors((prev: any) => ({ ...prev, [name]: undefined }));
+    if (errors[name] || errors.submit) {
+      setErrors((prev: any) => ({ ...prev, [name]: undefined, submit: undefined }));
+    }
   };
 
   const handleUpdates = (updates: Partial<typeof formData>) => {
     setFormData(prev => ({ ...prev, ...updates }));
-    Object.keys(updates).forEach(key => {
-      if (errors[key]) setErrors((prev: any) => ({ ...prev, [key]: undefined }));
-    });
+    const keys = Object.keys(updates);
+    if (keys.some(key => errors[key]) || errors.submit) {
+      setErrors((prev: any) => {
+        const next = { ...prev, submit: undefined };
+        keys.forEach(key => {
+          next[key] = undefined;
+        });
+        return next;
+      });
+    }
   };
 
   const validateStep = (step: number): boolean => {
@@ -103,10 +153,26 @@ export default function DriverRegistrationPage() {
       if (!formData.nationalIdUrl) newErrors.nationalIdUrl = 'National ID is required';
       if (!formData.drivingLicenseUrl) newErrors.drivingLicenseUrl = 'Driving License is required';
     } else if (step === 3) {
-      if (!formData.isVehicleFound) {
-        newErrors.searchQuery = 'Please search for your vehicle plate first';
-        alert('Please search for a vehicle plate first.');
-        return false;
+      if (formData.isVehicleFound === null) {
+        newErrors.searchQuery = 'Please search for your vehicle plate first.';
+      } else if (formData.isVehicleFound === true) {
+        const info = formData.foundVehicleInfo;
+        const canJoin = info && info.ownerAllowsCoDriver && (info.currentDriverCount ?? 0) < 2;
+        if (!canJoin) {
+          newErrors.searchQuery = 'This vehicle cannot accept additional drivers. Please search for another vehicle plate.';
+        }
+      } else if (formData.isVehicleFound === false) {
+        if (!formData.vehicleType) newErrors.vehicleType = 'Please select a vehicle type';
+        const plate = (formData.licensePlate || '').trim().toUpperCase();
+        if (!plate) newErrors.licensePlate = 'License plate is required';
+        else if (!PLATE_REGEX.test(plate)) newErrors.licensePlate = 'Enter a valid license plate (4-16 alphanumeric characters)';
+        if (!formData.vehicleMake?.trim()) newErrors.vehicleMake = 'Vehicle make is required';
+        if (!formData.vehicleModel?.trim()) newErrors.vehicleModel = 'Vehicle model is required';
+        const currentYear = new Date().getFullYear();
+        const yearNum = Number(formData.vehicleYear);
+        if (!formData.vehicleYear || !Number.isInteger(yearNum) || yearNum < 1990 || yearNum > currentYear + 1) {
+          newErrors.vehicleYear = `Enter a valid year between 1990 and ${currentYear + 1}`;
+        }
       }
     }
     setErrors(newErrors);
@@ -114,6 +180,7 @@ export default function DriverRegistrationPage() {
   };
 
   const handleNext = async () => {
+    setErrors((prev: any) => ({ ...prev, submit: undefined }));
     if (validateStep(currentStep)) {
       if (currentStep === 1) {
         setIsSubmitting(true);
@@ -148,7 +215,7 @@ export default function DriverRegistrationPage() {
             handleUpdates({ userId: result.userId });
           }
           setCurrentStep(2);
-        } catch (err) {
+        } catch {
           setErrors((prev: any) => ({
             ...prev,
             submit: 'Network error during registration. Please try again.',
@@ -165,11 +232,18 @@ export default function DriverRegistrationPage() {
                 localStorage.getItem('authToken') ||
                 localStorage.getItem('token')
               : null;
+          if (!token) {
+            setErrors((prev: any) => ({
+              ...prev,
+              submit: 'Your registration session has expired. Please return to Step 1 or sign in to continue.',
+            }));
+            return;
+          }
           const response = await fetch('/api/driver-leads/complete-application', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              ...(token ? { Authorization: `Bearer ${token}` } : {}),
+              Authorization: `Bearer ${token}`,
             },
             body: JSON.stringify({
               userId: formData.userId,
@@ -181,12 +255,17 @@ export default function DriverRegistrationPage() {
               passportPhotoUrl: formData.passportPhotoUrl,
               aiVerified: formData.aiVerified,
               aiScore: formData.aiScore,
-              vehicleType: formData.vehicleType || formData.foundVehicleInfo?.type || 'standard',
+              vehicleType: formData.vehicleType || formData.foundVehicleInfo?.type || 'car',
               vehicleMake: formData.vehicleMake || formData.foundVehicleInfo?.make || 'Toyota',
               vehicleModel: formData.vehicleModel || formData.foundVehicleInfo?.model || 'Fielder',
               vehicleYear: formData.vehicleYear || formData.foundVehicleInfo?.year || 2020,
-              licensePlate: formData.licensePlate || formData.searchQuery || formData.foundVehicleInfo?.plateNumber,
+              licensePlate:
+                formData.licensePlate ||
+                formData.foundVehicleInfo?.plate ||
+                formData.foundVehicleInfo?.plateNumber ||
+                formData.searchQuery,
               allowCoDriver: formData.allowCoDriver,
+              vehiclePhotos: formData.vehiclePhotos,
               logbookUrl: formData.logbookUrl,
               insuranceUrl: formData.insuranceUrl,
               inspectionUrl: formData.inspectionUrl,
@@ -209,7 +288,7 @@ export default function DriverRegistrationPage() {
             // ignore storage cleanup errors
           }
           setCurrentStep(4);
-        } catch (err) {
+        } catch {
           setErrors((prev: any) => ({
             ...prev,
             submit: 'Network error while completing application. Please try again.',
@@ -223,7 +302,10 @@ export default function DriverRegistrationPage() {
     }
   };
 
-  const handlePrevious = () => setCurrentStep(prev => Math.max(prev - 1, 0));
+  const handlePrevious = () => {
+    setErrors({});
+    setCurrentStep(prev => Math.max(prev - 1, 0));
+  };
 
   const renderIntroStep = () => (
     <div className="space-y-8 animate-fade-in text-center">
@@ -234,6 +316,7 @@ export default function DriverRegistrationPage() {
         Join our driver partner network today. Drive with dignity, keep more of what you earn in Ksh through our reusable commission model, and tap into our 2-level referral rewards.
       </p>
       <button 
+        type="button"
         onClick={handleNext} 
         className="w-full sm:w-auto mx-auto mt-6 px-8 py-4 bg-[#D4AF37] hover:bg-[#ffe088] text-black font-extrabold rounded-xl shadow-lg transition-all hover:translate-y-[-2px]"
       >
@@ -274,6 +357,7 @@ export default function DriverRegistrationPage() {
 
       <div className="pt-4 flex flex-col sm:flex-row gap-3 justify-center">
         <button 
+          type="button"
           onClick={() => router.push('/drivers/dashboard?new_applicant=true')} 
           className="px-8 py-3.5 bg-[#D4AF37] hover:bg-[#ffe088] text-black font-extrabold rounded-xl shadow-lg transition-transform active:scale-95 text-sm"
         >
@@ -303,19 +387,28 @@ export default function DriverRegistrationPage() {
               Become a <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#ffe088] via-[#FACC15] to-[#D4AF37]">CABI</span> Driver Partner
             </h1>
             {currentStep > 0 && currentStep < 4 && (
-              <div className="flex items-center justify-center gap-2 mt-4">
-                <div className={`w-3 h-3 rounded-full ${currentStep >= 1 ? 'bg-[#D4AF37]' : 'bg-slate-300 dark:bg-white/20'}`} />
-                <div className={`w-8 h-1 rounded-full ${currentStep >= 2 ? 'bg-[#D4AF37]' : 'bg-slate-300 dark:bg-white/20'}`} />
-                <div className={`w-3 h-3 rounded-full ${currentStep >= 2 ? 'bg-[#D4AF37]' : 'bg-slate-300 dark:bg-white/20'}`} />
-                <div className={`w-8 h-1 rounded-full ${currentStep >= 3 ? 'bg-[#D4AF37]' : 'bg-slate-300 dark:bg-white/20'}`} />
-                <div className={`w-3 h-3 rounded-full ${currentStep >= 3 ? 'bg-[#D4AF37]' : 'bg-slate-300 dark:bg-white/20'}`} />
+              <div className="flex flex-col items-center gap-2 mt-4">
+                <div className="flex items-center justify-center gap-2">
+                  <div className={`w-3 h-3 rounded-full ${currentStep >= 1 ? 'bg-[#D4AF37]' : 'bg-slate-300 dark:bg-white/20'}`} />
+                  <div className={`w-8 h-1 rounded-full ${currentStep >= 2 ? 'bg-[#D4AF37]' : 'bg-slate-300 dark:bg-white/20'}`} />
+                  <div className={`w-3 h-3 rounded-full ${currentStep >= 2 ? 'bg-[#D4AF37]' : 'bg-slate-300 dark:bg-white/20'}`} />
+                  <div className={`w-8 h-1 rounded-full ${currentStep >= 3 ? 'bg-[#D4AF37]' : 'bg-slate-300 dark:bg-white/20'}`} />
+                  <div className={`w-3 h-3 rounded-full ${currentStep >= 3 ? 'bg-[#D4AF37]' : 'bg-slate-300 dark:bg-white/20'}`} />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleResetForm}
+                  className="text-xs text-neutral-500 hover:text-[#D4AF37] underline transition-colors"
+                >
+                  Start Over / Reset Draft
+                </button>
               </div>
             )}
           </div>
 
           <div className="bg-white dark:bg-card-dark border border-slate-200 dark:border-[#D4AF37]/25 rounded-3xl shadow-2xl p-6 sm:p-8">
             {errors.submit && (
-              <div className="mb-6 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm font-medium text-red-600 dark:text-red-400">
+              <div role="alert" className="mb-6 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm font-medium text-red-600 dark:text-red-400">
                 {errors.submit}
               </div>
             )}

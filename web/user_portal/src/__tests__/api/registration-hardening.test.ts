@@ -22,6 +22,7 @@ jest.mock('../../lib/prisma', () => ({
             create: jest.fn(),
         },
         vehicle: {
+            findFirst: jest.fn(),
             findUnique: jest.fn(),
             create: jest.fn(),
             update: jest.fn(),
@@ -52,6 +53,8 @@ import verifyOtpHandler from '../../pages/api/auth/verify-otp';
 import forgotPasswordHandler from '../../pages/api/auth/forgot-password';
 import resetPasswordHandler from '../../pages/api/auth/reset-password';
 import vehicleRegisterHandler from '../../pages/api/vehicles/register';
+import vehicleCheckHandler from '../../pages/api/vehicles/check';
+import uploadDocumentHandler from '../../pages/api/driver-leads/upload-document';
 import myMembershipHandler from '../../pages/api/driver-groups/my-membership';
 import dispatchSlugHandler from '../../pages/api/dispatch/[...slug]';
 import driverRegisterHandler from '../../pages/api/driver-leads/register';
@@ -720,5 +723,32 @@ describe('6. Auth Reset, Vehicle Upload, Group Membership & Dispatch IDOR Harden
             idorDispatch
         );
         expect(idorDispatch.statusCode).toBe(403);
+    });
+
+    it('blocks unauthenticated /api/driver-leads/upload-document and avoids empty OR match in /api/vehicles/check', async () => {
+        const unauthUpload = createMockRes();
+        await uploadDocumentHandler(createMockReq({ method: 'POST' }), unauthUpload);
+        expect(unauthUpload.statusCode).toBe(401);
+
+        // /api/vehicles/check with plateNumber only must NOT pass empty {} into Prisma OR
+        mockPrisma.vehicle.findFirst.mockResolvedValueOnce(null);
+        const checkRes = createMockRes();
+        await vehicleCheckHandler(
+            createMockReq({
+                method: 'GET',
+                headers: { 'x-forwarded-for': '198.51.100.96' },
+                query: { plateNumber: 'kzz 999z' },
+            }),
+            checkRes
+        );
+        expect(checkRes.statusCode).toBe(200);
+        expect(checkRes.body.exists).toBe(false);
+        const whereArg = mockPrisma.vehicle.findFirst.mock.calls[0][0].where;
+        expect(whereArg.OR).toHaveLength(1);
+        expect(whereArg.OR[0]).toEqual({ plateNumber: { equals: 'KZZ 999Z', mode: 'insensitive' } });
+
+        // Ensure select projection never leaks logbookNumber
+        const selectArg = mockPrisma.vehicle.findFirst.mock.calls[0][0].select;
+        expect(selectArg.logbookNumber).toBeUndefined();
     });
 });

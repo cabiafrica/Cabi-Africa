@@ -24,9 +24,14 @@ interface Props {
   errors: Partial<Record<keyof VehicleData, string>>;
 }
 
+const ALLOWED_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'application/pdf']);
+const MAX_BYTES = 5 * 1024 * 1024;
+
 export const Step3Vehicle: React.FC<Props> = ({ data, onChange, errors }) => {
   const [isSearching, setIsSearching] = useState(false);
   const [transferFeedback, setTransferFeedback] = useState<string | null>(null);
+  const [uploadingDoc, setUploadingDoc] = useState<string | null>(null);
+  const [docUploadError, setDocUploadError] = useState<string | null>(null);
 
   const handleSearch = async () => {
     if (!data.searchQuery.trim()) return;
@@ -38,12 +43,14 @@ export const Step3Vehicle: React.FC<Props> = ({ data, onChange, errors }) => {
       const res = await fetch(`/api/vehicles/check?plateNumber=${encodeURIComponent(plate)}`);
       const result = await res.json();
 
-      if (result.exists && result.vehicle) {
+      if (res.ok && result.exists && result.vehicle) {
         onChange({
           isVehicleFound: true,
           foundVehicleInfo: {
             make: result.vehicle.make || 'Registered',
             model: result.vehicle.model || 'Vehicle',
+            year: result.vehicle.year || 2020,
+            type: result.vehicle.type || 'STANDARD',
             plate: result.vehicle.plateNumber || plate,
             currentDriverCount: 1,
             ownerAllowsCoDriver: true,
@@ -76,6 +83,56 @@ export const Step3Vehicle: React.FC<Props> = ({ data, onChange, errors }) => {
       finalValue = value === '' ? '' : Number(value);
     }
     onChange({ [name]: finalValue });
+  };
+
+  const handleVehicleDocUpload = async (
+    field: 'vehiclePhotos' | 'logbookUrl' | 'insuranceUrl',
+    docType: 'vehiclePhotos' | 'logbook' | 'insurance',
+    file: File
+  ) => {
+    setDocUploadError(null);
+    if (!ALLOWED_TYPES.has(file.type.toLowerCase())) {
+      setDocUploadError('Unsupported file type. Upload PNG, JPG, WEBP, or PDF.');
+      return;
+    }
+    if (file.size > MAX_BYTES) {
+      setDocUploadError('File exceeds the 5MB maximum limit.');
+      return;
+    }
+
+    const token =
+      typeof window !== 'undefined'
+        ? sessionStorage.getItem('cabi_driver_onboarding_token') ||
+          localStorage.getItem('authToken') ||
+          localStorage.getItem('token')
+        : null;
+    if (!token) {
+      setDocUploadError('Session expired. Please complete Step 1 or sign in to upload documents.');
+      return;
+    }
+
+    setUploadingDoc(field);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('documentType', docType);
+
+      const response = await fetch('/api/driver-leads/upload-document', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success || !result.url) {
+        setDocUploadError(result.message || 'Failed to upload vehicle document.');
+        return;
+      }
+      onChange({ [field]: result.url });
+    } catch {
+      setDocUploadError('Network error uploading vehicle document.');
+    } finally {
+      setUploadingDoc(null);
+    }
   };
 
   const renderFoundVehicle = () => {
@@ -114,9 +171,16 @@ export const Step3Vehicle: React.FC<Props> = ({ data, onChange, errors }) => {
                   <p className="text-sm text-green-700 dark:text-green-400 mt-1">
                     The owner has permitted shift sharing. You can request to link to this vehicle.
                   </p>
-                  <button className="mt-3 px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg text-sm font-medium transition-colors">
+                  <button
+                    type="button"
+                    onClick={() => setTransferFeedback('Co-driver link request queued — click Complete Driver Registration below to submit.')}
+                    className="mt-3 px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg text-sm font-medium transition-colors"
+                  >
                     Request Co-Driver Link
                   </button>
+                  {transferFeedback && (
+                    <p className="mt-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">{transferFeedback}</p>
+                  )}
                 </div>
               </div>
             ) : (
@@ -125,9 +189,9 @@ export const Step3Vehicle: React.FC<Props> = ({ data, onChange, errors }) => {
                 <div>
                   <h5 className="font-medium text-red-900 dark:text-red-100">Cannot Link to Vehicle</h5>
                   <p className="text-sm text-red-700 dark:text-red-400 mt-1">
-                    {isFull 
-                      ? "This vehicle already has the maximum allowed drivers (2)." 
-                      : "The primary owner has not opted in to allow co-drivers."}
+                    {isFull
+                      ? 'This vehicle already has the maximum allowed drivers (2).'
+                      : 'The primary owner has not opted in to allow co-drivers.'}
                   </p>
                 </div>
               </div>
@@ -138,16 +202,65 @@ export const Step3Vehicle: React.FC<Props> = ({ data, onChange, errors }) => {
     );
   };
 
+  const renderVehicleDocButton = (
+    label: string,
+    field: 'vehiclePhotos' | 'logbookUrl' | 'insuranceUrl',
+    docType: 'vehiclePhotos' | 'logbook' | 'insurance'
+  ) => {
+    const uploaded = Boolean(data[field]);
+    const isBusy = uploadingDoc === field;
+    return (
+      <div className="relative">
+        <input
+          type="file"
+          id={`vehicle-doc-${field}`}
+          aria-label={label}
+          className="hidden"
+          accept="image/jpeg,image/png,image/webp,application/pdf"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) handleVehicleDocUpload(field, docType, file);
+            e.target.value = '';
+          }}
+        />
+        <button
+          type="button"
+          onClick={() => document.getElementById(`vehicle-doc-${field}`)?.click()}
+          disabled={isBusy}
+          className={`w-full border-2 border-dashed rounded-xl p-4 transition text-center ${
+            uploaded
+              ? 'border-emerald-500 bg-emerald-500/10'
+              : 'border-slate-300 dark:border-white/15 hover:border-[#D4AF37]/60'
+          }`}
+        >
+          {isBusy ? (
+            <Loader2 className="mx-auto mb-2 text-[#D4AF37] w-6 h-6 animate-spin" />
+          ) : uploaded ? (
+            <CheckCircle className="mx-auto mb-2 text-emerald-500 w-6 h-6" />
+          ) : (
+            <Upload className="mx-auto mb-2 text-[#D4AF37] w-6 h-6" />
+          )}
+          <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300 block">
+            {uploaded ? `${label} Uploaded` : label}
+          </span>
+        </button>
+      </div>
+    );
+  };
+
   const renderNewVehicleForm = () => {
     return (
       <div className="mt-8 space-y-6 bg-slate-50 dark:bg-surface-dark p-6 rounded-2xl border border-slate-200 dark:border-white/10">
-        <h4 className="text-lg font-bold text-slate-900 dark:text-white">Register New Vehicle</h4>
-        <p className="text-sm text-neutral-500 mb-6">This vehicle was not found in our system. Please register it below.</p>
+        <div>
+          <h4 className="text-lg font-bold text-slate-900 dark:text-white">Register New Vehicle</h4>
+          <p className="text-sm text-neutral-500 mt-1">This vehicle was not found in our system. Please register it below.</p>
+        </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div>
-            <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">Vehicle Type *</label>
+            <label htmlFor="vehicle-type" className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">Vehicle Type *</label>
             <select
+              id="vehicle-type"
               name="vehicleType"
               value={data.vehicleType}
               onChange={handleInputChange}
@@ -159,6 +272,7 @@ export const Step3Vehicle: React.FC<Props> = ({ data, onChange, errors }) => {
               <option value="motorcycle">Motorcycle (Boda Boda)</option>
               <option value="tuktuk">Tuk Tuk</option>
             </select>
+            {errors.vehicleType && <p className="mt-1 text-xs text-red-500">{errors.vehicleType}</p>}
           </div>
           <div>
             <label htmlFor="vehicle-license-plate" className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">License Plate *</label>
@@ -169,8 +283,9 @@ export const Step3Vehicle: React.FC<Props> = ({ data, onChange, errors }) => {
               name="licensePlate"
               value={data.licensePlate}
               onChange={handleInputChange}
-              className="w-full px-4 py-3 sm:py-3.5 rounded-xl border border-slate-200 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-brand-yellow focus:border-brand-yellow/50 bg-slate-50 dark:bg-black/40 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 transition-all duration-300"
+              className={`w-full px-4 py-3 sm:py-3.5 rounded-xl border uppercase focus:outline-none focus:ring-1 focus:ring-brand-yellow focus:border-brand-yellow/50 bg-slate-50 dark:bg-black/40 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 transition-all duration-300 ${errors.licensePlate ? 'border-red-500' : 'border-slate-200 dark:border-white/10'}`}
             />
+            {errors.licensePlate && <p className="mt-1 text-xs text-red-500">{errors.licensePlate}</p>}
           </div>
         </div>
 
@@ -185,8 +300,9 @@ export const Step3Vehicle: React.FC<Props> = ({ data, onChange, errors }) => {
               value={data.vehicleMake}
               onChange={handleInputChange}
               placeholder="e.g. Toyota"
-              className="w-full px-4 py-3 sm:py-3.5 rounded-xl border border-slate-200 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-brand-yellow focus:border-brand-yellow/50 bg-slate-50 dark:bg-black/40 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 transition-all duration-300"
+              className={`w-full px-4 py-3 sm:py-3.5 rounded-xl border focus:outline-none focus:ring-1 focus:ring-brand-yellow focus:border-brand-yellow/50 bg-slate-50 dark:bg-black/40 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 transition-all duration-300 ${errors.vehicleMake ? 'border-red-500' : 'border-slate-200 dark:border-white/10'}`}
             />
+            {errors.vehicleMake && <p className="mt-1 text-xs text-red-500">{errors.vehicleMake}</p>}
           </div>
           <div>
             <label htmlFor="vehicle-model" className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">Model *</label>
@@ -197,44 +313,40 @@ export const Step3Vehicle: React.FC<Props> = ({ data, onChange, errors }) => {
               name="vehicleModel"
               value={data.vehicleModel}
               onChange={handleInputChange}
-              placeholder="e.g. Prius"
-              className="w-full px-4 py-3 sm:py-3.5 rounded-xl border border-slate-200 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-brand-yellow focus:border-brand-yellow/50 bg-slate-50 dark:bg-black/40 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 transition-all duration-300"
+              placeholder="e.g. Fielder"
+              className={`w-full px-4 py-3 sm:py-3.5 rounded-xl border focus:outline-none focus:ring-1 focus:ring-brand-yellow focus:border-brand-yellow/50 bg-slate-50 dark:bg-black/40 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 transition-all duration-300 ${errors.vehicleModel ? 'border-red-500' : 'border-slate-200 dark:border-white/10'}`}
             />
+            {errors.vehicleModel && <p className="mt-1 text-xs text-red-500">{errors.vehicleModel}</p>}
           </div>
         </div>
-        
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-           <div>
-              <label htmlFor="vehicle-year" className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">Year *</label>
-              <input
-                id="vehicle-year"
-                aria-label="Vehicle Year"
-                type="number"
-                name="vehicleYear"
-                value={data.vehicleYear}
-                onChange={handleInputChange}
-                placeholder="2018"
-                className="w-full px-4 py-3 sm:py-3.5 rounded-xl border border-slate-200 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-brand-yellow focus:border-brand-yellow/50 bg-slate-50 dark:bg-black/40 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 transition-all duration-300"
-              />
-            </div>
+          <div>
+            <label htmlFor="vehicle-year" className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2">Year *</label>
+            <input
+              id="vehicle-year"
+              aria-label="Vehicle Year"
+              type="number"
+              name="vehicleYear"
+              value={data.vehicleYear}
+              onChange={handleInputChange}
+              placeholder="2020"
+              min={1990}
+              max={new Date().getFullYear() + 1}
+              className={`w-full px-4 py-3 sm:py-3.5 rounded-xl border focus:outline-none focus:ring-1 focus:ring-brand-yellow focus:border-brand-yellow/50 bg-slate-50 dark:bg-black/40 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 transition-all duration-300 ${errors.vehicleYear ? 'border-red-500' : 'border-slate-200 dark:border-white/10'}`}
+            />
+            {errors.vehicleYear && <p className="mt-1 text-xs text-red-500">{errors.vehicleYear}</p>}
+          </div>
         </div>
 
         <div className="mt-8 border-t border-slate-200 dark:border-white/10 pt-6">
-           <h5 className="font-semibold text-slate-900 dark:text-white mb-4">Vehicle Documents</h5>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <button type="button" className="border-2 border-dashed border-slate-300 dark:border-white/15 rounded-xl p-4 hover:border-[#D4AF37]/60 transition">
-                 <Upload className="mx-auto mb-2 text-[#D4AF37] w-6 h-6" />
-                 <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">Vehicle Photos</span>
-              </button>
-              <button type="button" className="border-2 border-dashed border-slate-300 dark:border-white/15 rounded-xl p-4 hover:border-[#D4AF37]/60 transition">
-                 <Upload className="mx-auto mb-2 text-[#D4AF37] w-6 h-6" />
-                 <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">Logbook</span>
-              </button>
-              <button type="button" className="border-2 border-dashed border-slate-300 dark:border-white/15 rounded-xl p-4 hover:border-[#D4AF37]/60 transition">
-                 <Upload className="mx-auto mb-2 text-[#D4AF37] w-6 h-6" />
-                 <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">Insurance & Inspection</span>
-              </button>
-           </div>
+          <h5 className="font-semibold text-slate-900 dark:text-white mb-4">Vehicle Documents (Optional — speeds up approval)</h5>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {renderVehicleDocButton('Vehicle Photos', 'vehiclePhotos', 'vehiclePhotos')}
+            {renderVehicleDocButton('Logbook', 'logbookUrl', 'logbook')}
+            {renderVehicleDocButton('Insurance & Inspection', 'insuranceUrl', 'insurance')}
+          </div>
+          {docUploadError && <p className="mt-2 text-xs text-red-500 font-medium">{docUploadError}</p>}
         </div>
 
         <div className="bg-[#D4AF37]/10 p-5 rounded-xl border border-[#D4AF37]/30 mt-6">
@@ -256,7 +368,7 @@ export const Step3Vehicle: React.FC<Props> = ({ data, onChange, errors }) => {
             </div>
           </label>
         </div>
-        
+
         <div className="text-sm text-neutral-500 italic mt-4">
           Note: Final service category (Standard, PSV, Premium, Delivery) will strictly be determined by CABI Administration during review.
         </div>
@@ -288,34 +400,39 @@ export const Step3Vehicle: React.FC<Props> = ({ data, onChange, errors }) => {
               name="searchQuery"
               value={data.searchQuery}
               onChange={handleInputChange}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleSearch();
+                }
+              }}
               placeholder="Enter Number Plate (e.g. KDA 123A)"
-              className="w-full pl-11 pr-4 py-4 uppercase rounded-xl border border-slate-300 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-[#D4AF37] focus:border-[#D4AF37] bg-slate-50 dark:bg-surface-dark dark:text-white text-lg tracking-wider font-semibold"
+              className={`w-full pl-11 pr-4 py-4 uppercase rounded-xl border focus:outline-none focus:ring-2 focus:ring-[#D4AF37] focus:border-[#D4AF37] bg-slate-50 dark:bg-surface-dark dark:text-white text-lg tracking-wider font-semibold ${errors.searchQuery ? 'border-red-500' : 'border-slate-300 dark:border-white/10'}`}
             />
           </div>
           <button
             type="button"
             onClick={handleSearch}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                handleSearch();
-              }
-            }}
-            disabled={isSearching || !data.searchQuery}
+            disabled={isSearching || !data.searchQuery.trim()}
             className="px-8 py-4 bg-[#D4AF37] hover:bg-[#ffe088] text-black font-extrabold rounded-xl disabled:opacity-50 transition-colors shadow-lg"
           >
             {isSearching ? <Loader2 className="animate-spin w-5 h-5 mx-auto" /> : 'Search'}
           </button>
         </div>
-        
-        <div className="mt-3 text-sm text-gray-500 dark:text-gray-400 font-mono">
-          Demo: Try searching "KDA", "FULL", "NO", or anything else.
-        </div>
+
+        {errors.searchQuery && (
+          <p role="alert" className="mt-2 text-sm font-medium text-red-500">
+            {errors.searchQuery}
+          </p>
+        )}
+
+        <p className="mt-3 text-xs text-neutral-500 dark:text-neutral-400">
+          Enter your Kenyan registration plate (e.g. KDA 123A) to check if your vehicle is already registered or add a new vehicle.
+        </p>
       </div>
 
       {data.isVehicleFound === true && renderFoundVehicle()}
       {data.isVehicleFound === false && renderNewVehicleForm()}
-
     </div>
   );
 };
