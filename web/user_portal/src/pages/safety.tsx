@@ -17,9 +17,9 @@ export default function SafetyPage() {
 
                     <div className="mx-auto max-w-7xl px-6 lg:px-8">
                         <div className="mx-auto max-w-2xl lg:mx-0">
-                            <h2 className="text-4xl font-black tracking-tight text-slate-900 dark:text-white sm:text-6xl">
+                            <h1 className="text-4xl font-black tracking-tight text-slate-900 dark:text-white sm:text-6xl">
                                 Safety at <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#ffe088] via-[#FACC15] to-[#D4AF37]">Every Turn</span>
-                            </h2>
+                            </h1>
                             <p className="mt-6 text-lg leading-8 text-neutral-600 dark:text-neutral-300">
                                 Whether you’re in the back seat or behind the wheel, your safety drives everything we do.
                             </p>

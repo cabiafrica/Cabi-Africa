@@ -30,7 +30,7 @@ export default function RequestRideWidget() {
     };
 
     const sharedInputClass =
-        'w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-neutral-400 focus:outline-none focus:border-[#D4AF37] transition-colors';
+        'w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-neutral-400 focus:outline-none focus:border-[#D4AF37] transition-colors';
 
     return (
         <div className="bg-white dark:bg-card-dark rounded-2xl p-5 shadow-sm border border-slate-200 dark:border-[#D4AF37]/30">

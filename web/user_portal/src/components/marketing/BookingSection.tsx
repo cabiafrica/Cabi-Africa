@@ -312,10 +312,14 @@ export default function BookingSection() {
         const params = new URLSearchParams(window.location.search);
         const p = params.get('pickup');
         const d = params.get('destination');
+        const tierParam = params.get('tier');
         const pLat = parseFloat(params.get('pLat') || '');
         const pLng = parseFloat(params.get('pLng') || '');
         const dLat = parseFloat(params.get('dLat') || '');
         const dLng = parseFloat(params.get('dLng') || '');
+        if (tierParam) {
+            setSelectedVehicle(tierParam.toLowerCase());
+        }
         if (p || d) {
             setPickup(p || '');
             setDestination(d || '');
@@ -999,7 +1003,7 @@ export default function BookingSection() {
                                         </span>
                                     </div>
 
-                                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5 sm:gap-3">
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
                                         {vehicleOptions.map((v) => {
                                             const isSelected = selectedVehicle === v.id;
                                             const tierColor = v.colorCode || (v.id === 'boda' ? '#D97706' : v.id === 'executive' || v.id === 'premium' ? '#D4AF37' : v.id === 'xl' ? '#2563EB' : '#0D9488');
@@ -1008,17 +1012,13 @@ export default function BookingSection() {
                                                     key={v.id}
                                                     onClick={() => setSelectedVehicle(v.id)}
                                                     style={{
-                                                        borderBottomColor: isSelected ? tierColor : undefined,
-                                                        borderBottomWidth: isSelected ? '2px' : '1px',
-                                                        borderTopWidth: isSelected ? '0px' : '1px',
-                                                        borderLeftWidth: isSelected ? '0px' : '1px',
-                                                        borderRightWidth: isSelected ? '0px' : '1px',
-                                                        boxShadow: isSelected ? `0 6px 14px -3px ${tierColor}20` : undefined,
+                                                        borderColor: isSelected ? tierColor : undefined,
+                                                        boxShadow: isSelected ? `0 8px 18px -4px ${tierColor}30` : undefined,
                                                     }}
-                                                    className={`p-3.5 rounded-[3px] border border-slate-200/80 dark:border-white/10 transition-all duration-200 cursor-pointer flex flex-col justify-between relative overflow-hidden group min-h-[125px] ${
+                                                    className={`p-3.5 rounded-lg border transition-all duration-200 cursor-pointer flex flex-col justify-between relative overflow-hidden group min-h-[128px] ${
                                                         isSelected
-                                                            ? 'bg-slate-50/70 dark:bg-white/[0.03] text-slate-900 dark:text-white'
-                                                            : 'bg-white dark:bg-[#11131a] text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-white/20'
+                                                            ? 'border-2 bg-slate-50/80 dark:bg-white/[0.05] text-slate-900 dark:text-white'
+                                                            : 'border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#11131a] text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-white/25'
                                                     }`}
                                                 >
                                                     {/* Realistic Vehicle Background with Faded Opacity for Crystal Text Readability */}
@@ -1078,12 +1078,12 @@ export default function BookingSection() {
                                                             </span>
                                                         </div>
 
-                                                        <div className="mt-2.5 pt-2 border-t border-slate-200/80 dark:border-white/10 flex items-baseline justify-between">
-                                                            <span className="text-[9px] uppercase font-bold text-slate-400">
+                                                        <div className="mt-2.5 pt-2 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2">
+                                                            <span className="text-[9px] uppercase font-bold tracking-wider text-slate-400 shrink-0">
                                                                 {trajectory ? 'Fare' : 'From'}
                                                             </span>
                                                             <p
-                                                                className="font-black text-sm whitespace-nowrap"
+                                                                className="font-black text-xs sm:text-sm whitespace-nowrap tabular-nums"
                                                                 style={{ color: isSelected ? tierColor : undefined }}
                                                             >
                                                                 KES {Math.round(v.price).toLocaleString()}

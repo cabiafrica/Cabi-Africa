@@ -136,8 +136,8 @@ dispatch.cabi.africa {
         reverse_proxy verification-service:3003
     }
 
-    # User Portal Next.js Internal API endpoints (Fare Estimation, Places Autocomplete, Contact, etc.)
-    @user_portal_api path /api/rides/estimate* /api/places* /api/contact* /api/appointments* /api/driver-leads* /api/driver-org* /api/concierge*
+    # User Portal Next.js Internal API endpoints (Fare Estimation, Places Autocomplete, Translate, Contact, etc.)
+    @user_portal_api path /api/rides/estimate* /api/places* /api/translate* /api/contact* /api/appointments* /api/driver-leads* /api/driver-org* /api/concierge*
     handle @user_portal_api {
         reverse_proxy user-portal:8080
     }
