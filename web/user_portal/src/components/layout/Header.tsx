@@ -90,6 +90,7 @@ export default function Header({ isGlobalRoot = false }: HeaderProps) {
 
     const navLinks = [
         { name: t('nav.home', 'Home'), href: '/', icon: Home },
+        { name: t('nav.fleet', 'Our Fleet'), href: '/fleet', icon: Car },
         { name: t('nav.intel', 'Intel'), href: '/blog', icon: MessageSquare },
         { name: t('nav.about', 'About Us'), href: '/about', icon: Info },
         { name: t('nav.download', 'Download App'), href: '/download', icon: Download },

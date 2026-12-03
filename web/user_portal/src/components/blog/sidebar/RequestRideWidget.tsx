@@ -26,7 +26,7 @@ export default function RequestRideWidget() {
             params.set('dLng', String(dropoffCoords.lng));
         }
         const query = params.toString();
-        router.push(query ? `/?${query}#booking-section` : '/#booking-section');
+        router.push(query ? `/book?${query}` : '/book');
     };
 
     const sharedInputClass =

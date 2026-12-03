@@ -5,13 +5,6 @@ import Link from 'next/link';
 import { ArrowRight, Car } from 'lucide-react';
 
 export default function ExecutiveHero() {
-    const scrollToBooking = () => {
-        const el = document.getElementById('booking-section');
-        if (el) {
-            el.scrollIntoView({ behavior: 'smooth' });
-        }
-    };
-
     return (
         <section className="relative pt-10 sm:pt-16 lg:pt-20 pb-12 sm:pb-16 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto w-full overflow-hidden">
             {/* Ambient Radial Gold Backlight */}
@@ -36,13 +29,13 @@ export default function ExecutiveHero() {
 
                     {/* CTAs */}
                     <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:gap-4 pt-1">
-                        <button
-                            onClick={scrollToBooking}
+                        <Link
+                            href="/fleet"
                             className="w-full sm:w-auto justify-center px-6 sm:px-7 py-3.5 rounded-xl bg-[#D4AF37] text-black font-extrabold text-sm tracking-wide shadow-lg hover:bg-[#ffe088] transition-all duration-300 flex items-center gap-2 group active:scale-95"
                         >
-                            <span>Book a Ride</span>
+                            <span>Explore Our Fleet</span>
                             <ArrowRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-1" />
-                        </button>
+                        </Link>
                         <Link
                             href="/drivers"
                             className="w-full sm:w-auto justify-center px-6 sm:px-7 py-3.5 rounded-xl bg-white dark:bg-[#1C1C1E] text-slate-900 dark:text-white border border-neutral-300 dark:border-white/10 font-bold text-sm hover:border-[#D4AF37]/50 transition-all duration-300 shadow-md flex items-center gap-2"

@@ -311,7 +311,7 @@ export default function Dashboard() {
                                     </div>
                                 </div>
                                 <Link
-                                    href="/#booking-section"
+                                    href="/book"
                                     className="px-6 py-3 bg-brand-yellow text-black font-extrabold rounded-xl text-xs uppercase tracking-wider shadow-lg hover:brightness-110 active:scale-95 transition-all whitespace-nowrap flex items-center gap-2"
                                 >
                                     <span>Book Precision Ride</span>

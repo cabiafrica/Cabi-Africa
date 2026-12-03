@@ -13,7 +13,7 @@ export default function TripRequestWidget() {
         if (pickup.trim()) params.set('pickup', pickup.trim());
         if (destination.trim()) params.set('destination', destination.trim());
         const query = params.toString();
-        router.push(query ? `/?${query}#booking-section` : '/#booking-section');
+        router.push(query ? `/book?${query}` : '/book');
     };
 
     return (

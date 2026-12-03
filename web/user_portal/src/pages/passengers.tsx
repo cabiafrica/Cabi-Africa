@@ -75,7 +75,7 @@ export default function ForPassengersPage(
 
           <div className="mt-8 flex flex-col sm:flex-row gap-4 justify-center">
             <Link
-              href="/#booking-section"
+              href="/book"
               className="inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-xl bg-[#D4AF37] text-black font-extrabold text-sm tracking-wide shadow-lg hover:bg-[#ffe088] transition-all duration-300 active:scale-95"
             >
               <Navigation className="w-4 h-4" />
@@ -232,7 +232,7 @@ export default function ForPassengersPage(
 
               <div className="flex flex-col sm:flex-row gap-4 justify-center">
                 <Link
-                  href="/#booking-section"
+                  href="/book"
                   className="inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-xl bg-[#D4AF37] text-black font-extrabold text-sm tracking-wide shadow-lg hover:bg-[#ffe088] transition-all duration-300 active:scale-95"
                 >
                   <span>Compute Trajectory</span>

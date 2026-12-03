@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useRouter } from 'next/router';
 import { Shield, Sparkles, Users, Navigation, ArrowRight, Zap, CheckCircle2 } from 'lucide-react';
 
 interface FleetTier {
@@ -65,6 +66,7 @@ const FLEET_TIERS: FleetTier[] = [
 ];
 
 export default function FleetMatrix() {
+    const router = useRouter();
     const [activeTab, setActiveTab] = useState<'all' | 'executive' | 'airport'>('all');
 
     const filteredTiers = activeTab === 'all' 
@@ -72,18 +74,12 @@ export default function FleetMatrix() {
         : FLEET_TIERS.filter(tier => tier.category === activeTab || (activeTab === 'executive' && tier.id === 'xl'));
 
     const handleSelectTier = (tier: FleetTier) => {
-        const bookingSection = document.getElementById('booking-section');
-        if (bookingSection) {
-            bookingSection.scrollIntoView({ behavior: 'smooth' });
-        }
-        if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('tactical-booking', {
-                detail: {
-                    pickup: 'Current Location',
-                    destination: tier.category === 'airport' ? 'JKIA Terminal 1A, Nairobi' : 'Westlands, Nairobi',
-                }
-            }));
-        }
+        const params = new URLSearchParams({
+            pickup: 'Current Location',
+            destination: tier.category === 'airport' ? 'JKIA Terminal 1A, Nairobi' : 'Westlands, Nairobi',
+            tier: tier.id,
+        });
+        router.push(`/book?${params.toString()}`);
     };
 
     return (

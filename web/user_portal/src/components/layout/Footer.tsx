@@ -77,12 +77,7 @@ export default function Footer() {
                         </h4>
                         <ul className="space-y-3">
                             <li>
-                                <Link href="/#booking-section" className="text-sm text-neutral-600 dark:text-neutral-400 hover:text-amber-500 dark:hover:text-amber-400 transition-colors">
-                                    Book a Ride
-                                </Link>
-                            </li>
-                            <li>
-                                <Link href="/#fleet" className="text-sm text-neutral-600 dark:text-neutral-400 hover:text-amber-500 dark:hover:text-amber-400 transition-colors">
+                                <Link href="/fleet" className="text-sm text-neutral-600 dark:text-neutral-400 hover:text-amber-500 dark:hover:text-amber-400 transition-colors">
                                     Our Fleet Tiers
                                 </Link>
                             </li>

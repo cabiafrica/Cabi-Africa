@@ -4,9 +4,7 @@ import Head from 'next/head';
 import Header from '../components/layout/Header';
 import Footer from '../components/layout/Footer';
 import ExecutiveHero from '../components/marketing/ExecutiveHero';
-import FleetMatrix from '../components/marketing/FleetMatrix';
 import FeatureSplit from '../components/marketing/FeatureSplit';
-import BookingSection from '../components/marketing/BookingSection';
 import TestimonialsWidget from '../components/marketing/TestimonialsWidget';
 import ContactSection from '../components/marketing/ContactSection';
 import SocialLinks from '@/components/ui/SocialLinks';
@@ -58,15 +56,7 @@ export default function HomePage({ posts }: HomePageProps) {
         {/* 1. Hero Section */}
         <ExecutiveHero />
 
-        {/* 2. Quick Booking */}
-        <div id="booking-section">
-          <BookingSection />
-        </div>
-
-        {/* 3. Our Fleet */}
-        <FleetMatrix />
-
-        {/* 4. For Driver */}
+        {/* 2. For Driver */}
         <FeatureSplit type="driver" />
 
         {/* 5. For Passengers */}

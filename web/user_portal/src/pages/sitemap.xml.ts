@@ -5,6 +5,7 @@ const CANONICAL_ORIGIN = 'https://www.cabi.africa';
 
 const STATIC_ROUTES: Array<{ path: string; changefreq: string; priority: string }> = [
     { path: '/', changefreq: 'daily', priority: '1.0' },
+    { path: '/fleet', changefreq: 'weekly', priority: '0.9' },
     { path: '/about', changefreq: 'monthly', priority: '0.8' },
     { path: '/services', changefreq: 'weekly', priority: '0.9' },
     { path: '/safety', changefreq: 'monthly', priority: '0.8' },
