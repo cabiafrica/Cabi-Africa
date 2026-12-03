@@ -29,19 +29,27 @@ apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
-      localStorage.removeItem('authToken');
-      localStorage.removeItem('authUser');
-      try {
-        if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
-          const channel = new BroadcastChannel('cabi_admin_auth_channel');
-          channel.postMessage({ type: 'LOGOUT' });
-          channel.close();
+      const currentToken = localStorage.getItem('authToken');
+      const isLocalDevSession =
+        currentToken === 'admin-dev-token' &&
+        typeof window !== 'undefined' &&
+        (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
+      if (!isLocalDevSession) {
+        localStorage.removeItem('authToken');
+        localStorage.removeItem('authUser');
+        try {
+          if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+            const channel = new BroadcastChannel('cabi_admin_auth_channel');
+            channel.postMessage({ type: 'LOGOUT' });
+            channel.close();
+          }
+        } catch (e) {
+          // Ignore broadcast errors
         }
-      } catch (e) {
-        // Ignore broadcast errors
-      }
-      if (window.location.pathname !== '/login') {
-        window.location.href = '/login?reason=expired';
+        if (window.location.pathname !== '/login') {
+          window.location.href = '/login?reason=expired';
+        }
       }
     }
     return Promise.reject(error);
