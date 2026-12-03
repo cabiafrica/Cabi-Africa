@@ -66118,7 +66118,7 @@ s=7
 return A.l(n.FP(),$async$Eu)
 case 7:m=b0
 if(n.e){s=1
-break}l="https://dispatch-service-746659778850.us-central1.run.app/chat"
+break}l="https://www.cabi.africa/chat"
 i=t.N
 h=t.z
 g=A.x(i,h)
