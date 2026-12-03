@@ -115,8 +115,8 @@ async function prepareForLaunch() {
         // Step 9: Recreate Super Admin
         console.log('👤 Step 9: Creating Super Admin user...');
 
-        const superAdminPassword = process.argv[2] || 'Admin@2026';
-        console.log(`   Using password: ${superAdminPassword.replace(/./g, '*')}`);
+        const superAdminPassword = process.env.SUPER_ADMIN_PASSWORD || process.argv[2] || 'Admin@2026';
+        console.log(`   Using password: ${'*'.repeat(Math.max(8, superAdminPassword.length))} (source: ${process.env.SUPER_ADMIN_PASSWORD ? 'SUPER_ADMIN_PASSWORD env' : process.argv[2] ? 'CLI arg' : 'default fallback'})`);
 
         const superAdminData = {
             fullName: 'Cabi Super Administrator',
@@ -282,7 +282,7 @@ async function prepareForLaunch() {
         console.log('📋 LAUNCH CREDENTIALS');
         console.log('-'.repeat(100));
         console.log(`Email:    ${superAdminData.email}`);
-        console.log(`Password: ${superAdminPassword}`);
+        console.log(`Password: ******** (masked in logs — sourced from SUPER_ADMIN_PASSWORD secret or default fallback)`);
         console.log(`Username: ${superAdminData.username}`);
         console.log('-'.repeat(100));
         console.log('');
