@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { useForm, useFieldArray } from 'react-hook-form';
 import { useRouter } from 'next/router';
 import { FaBuilding, FaArrowLeft, FaCheck, FaSearch, FaUser, FaGlobe, FaTwitter, FaFacebook, FaInstagram } from 'react-icons/fa';
-import VideoEmbed from '../../components/VideoEmbed';
 
 // Mock list of registered drivers for demonstration
 const mockDrivers: any[] = [];
@@ -272,14 +271,6 @@ export default function RegisterOrganization() {
                         </div>
                         <h1 className="text-4xl font-bold mb-4">Register Your Organization</h1>
                         <p className="text-gray-400 text-lg mb-8">Scale your operations. Required for Fleets and Wealth Creation Partner Groups.</p>
-
-                        {/* Video Embed */}
-                        <VideoEmbed
-                            videoId="dQw4w9WgXcQ"
-                            title="Organization Registration Guide"
-                            showChannelLink={false}
-                            className="mb-8"
-                        />
                     </div>
 
                     <div

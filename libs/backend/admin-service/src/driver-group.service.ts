@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import * as crypto from 'crypto';
 import { PrismaService } from '@cabi/backend/database';
 
 export interface DriverGroup {
@@ -99,7 +100,7 @@ export class DriverGroupService {
   }
 
   async createGroup(data: Partial<DriverGroup>): Promise<DriverGroup> {
-    const id = `group-${Math.random().toString(36).substr(2, 9)}`;
+    const id = `group-${crypto.randomUUID().slice(0, 12)}`;
     const group = await this.prisma.driver_groups.create({
       data: {
         id,
@@ -131,11 +132,36 @@ export class DriverGroupService {
   }
 
   async assignDriver(groupId: string, driverId: string): Promise<void> {
-    // Note: In case we need to move driver from another group, we just update driverGroupId
-    await this.prisma.driverProfile.update({
-      where: { id: driverId },
+    const group = await this.prisma.driver_groups.findUnique({ where: { id: groupId } });
+    if (!group) {
+      throw new NotFoundException('Driver group not found.');
+    }
+
+    const driver = await this.prisma.driverProfile.findUnique({ where: { id: driverId } });
+    if (!driver) {
+      throw new NotFoundException('Driver profile not found.');
+    }
+
+    // Strict single-group exclusivity: a driver cannot belong to more than 1 group
+    if (driver.driverGroupId && driver.driverGroupId !== groupId) {
+      throw new ConflictException(
+        'Driver already belongs to another group and cannot be assigned to more than one group.'
+      );
+    }
+
+    const updated = await this.prisma.driverProfile.updateMany({
+      where: {
+        id: driverId,
+        OR: [{ driverGroupId: null }, { driverGroupId: groupId }],
+      },
       data: { driverGroupId: groupId },
     });
+
+    if (updated.count === 0) {
+      throw new ConflictException(
+        'Driver already belongs to another group and cannot be assigned to more than one group.'
+      );
+    }
   }
 
   async getGroupMembers(groupId: string): Promise<any[]> {

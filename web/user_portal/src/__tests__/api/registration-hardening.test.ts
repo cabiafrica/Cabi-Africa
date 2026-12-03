@@ -12,6 +12,12 @@ jest.mock('../../lib/prisma', () => ({
         driverProfile: {
             create: jest.fn(),
             upsert: jest.fn(),
+            findMany: jest.fn(),
+            findUnique: jest.fn(),
+            updateMany: jest.fn(),
+        },
+        driver_groups: {
+            create: jest.fn(),
         },
         vehicle: {
             findUnique: jest.fn(),
@@ -21,6 +27,8 @@ jest.mock('../../lib/prisma', () => ({
         },
         setting: {
             upsert: jest.fn(),
+            findUnique: jest.fn(),
+            delete: jest.fn(),
         },
         organizations: {
             findFirst: jest.fn(),
@@ -34,6 +42,7 @@ const mockPrisma = prisma as any;
 
 import { signUserToken, verifyUserToken } from '../../lib/serverAuth';
 import { resetRateLimitsForTest } from '../../lib/registrationSecurity';
+import { resetDriverGroupMemoryForTest } from '../../lib/driverGroupInviteService';
 import { corporateService } from '../../lib/corporateService';
 import authRegisterHandler from '../../pages/api/auth/register';
 import sendOtpHandler from '../../pages/api/auth/send-otp';
@@ -41,6 +50,8 @@ import verifyOtpHandler from '../../pages/api/auth/verify-otp';
 import driverRegisterHandler from '../../pages/api/driver-leads/register';
 import completeAppHandler from '../../pages/api/driver-leads/complete-application';
 import groupRegisterHandler from '../../pages/api/driver-leads/group-register';
+import searchDriversHandler from '../../pages/api/driver-leads/search-drivers';
+import driverGroupInviteHandler from '../../pages/api/driver-groups/invitations/[token]';
 import orgRegisterHandler from '../../pages/api/organizations/register';
 import corporateRegisterHandler from '../../pages/api/corporate/register';
 import corporateInviteHandler from '../../pages/api/corporate/invite/[token]';
@@ -81,6 +92,7 @@ function createMockReq(overrides: Partial<any> = {}) {
 beforeEach(() => {
     jest.clearAllMocks();
     resetRateLimitsForTest();
+    resetDriverGroupMemoryForTest();
 });
 
 describe('1. Passenger & Mobile Registration Hardening (/api/auth/register)', () => {
@@ -236,14 +248,8 @@ describe('2. Driver Registration & Application Hardening', () => {
 });
 
 describe('3. Driver Groups & Organizations Registration Hardening', () => {
-    it('caps driver group size at 50 and rejects duplicate drivers in batch', async () => {
-        const oversizedDrivers = Array.from({ length: 51 }, (_, i) => ({
-            firstName: 'Driver',
-            lastName: `Num${i}`,
-            email: `d${i}@sacco.co.ke`,
-            phone: `+25470000${String(i).padStart(4, '0')}`,
-            vehicleType: 'car',
-        }));
+    it('caps driver group invite batch at 50 and rejects duplicate driverProfileIds', async () => {
+        const oversizedIds = Array.from({ length: 51 }, (_, i) => `drv-prof-${i}`);
 
         const overRes = createMockRes();
         await groupRegisterHandler(
@@ -254,8 +260,7 @@ describe('3. Driver Groups & Organizations Registration Hardening', () => {
                     contactEmail: 'admin@nairobi-sacco.co.ke',
                     contactPhone: '+254712345678',
                     organizationType: 'sacco',
-                    drivers: oversizedDrivers,
-                    recaptchaToken: 'valid_test_token_1234567890',
+                    driverProfileIds: oversizedIds,
                 },
             }),
             overRes
@@ -271,16 +276,162 @@ describe('3. Driver Groups & Organizations Registration Hardening', () => {
                     contactEmail: 'admin@nairobi-sacco.co.ke',
                     contactPhone: '+254712345678',
                     organizationType: 'sacco',
-                    drivers: [
-                        { firstName: 'A', lastName: 'B', email: 'same@sacco.co.ke', phone: '+254711111111', vehicleType: 'car' },
-                        { firstName: 'C', lastName: 'D', email: 'same@sacco.co.ke', phone: '+254722222222', vehicleType: 'car' },
-                    ],
-                    recaptchaToken: 'valid_test_token_1234567890',
+                    driverProfileIds: ['drv-prof-101', 'drv-prof-101'],
                 },
             }),
             dupRes
         );
         expect(dupRes.statusCode).toBe(400);
+    });
+
+    it('masks PII on driver search, blocks inviting drivers already in a group (409), and enforces driver acceptance + single-group exclusivity', async () => {
+        // 1. Search rejects short queries (< 2 chars)
+        const shortRes = createMockRes();
+        await searchDriversHandler(createMockReq({ method: 'GET', query: { q: 'a' } }), shortRes);
+        expect(shortRes.statusCode).toBe(400);
+
+        // 2. Search returns masked PII and alreadyInGroup flag
+        mockPrisma.driverProfile.findMany.mockResolvedValueOnce([
+            {
+                id: 'drv-prof-101',
+                userId: 'usr-drv-101',
+                licenseNumber: 'DL-KE-884101',
+                driverGroupId: null,
+                driver_groups: null,
+                user: { id: 'usr-drv-101', fullName: 'Samuel Kamau', email: 'samuel@cabi.africa', phone: '+254712111222' },
+            },
+            {
+                id: 'drv-prof-103',
+                userId: 'usr-drv-103',
+                licenseNumber: 'DL-KE-884103',
+                driverGroupId: 'grp-existing-1',
+                driver_groups: { id: 'grp-existing-1', name: 'Westlands Fleet' },
+                user: { id: 'usr-drv-103', fullName: 'Peter Otieno', email: 'peter@cabi.africa', phone: '+254733555666' },
+            },
+        ]);
+
+        const searchRes = createMockRes();
+        await searchDriversHandler(createMockReq({ method: 'GET', query: { q: 'drv-prof' } }), searchRes);
+        expect(searchRes.statusCode).toBe(200);
+        expect(searchRes.body.drivers[0].maskedPhone).toBe('+2547****22');
+        expect(searchRes.body.drivers[0].alreadyInGroup).toBe(false);
+        expect(searchRes.body.drivers[1].alreadyInGroup).toBe(true);
+
+        // 3. Inviting a driver already in a group is rejected with 409 Conflict
+        mockPrisma.driverProfile.findUnique.mockResolvedValueOnce({
+            id: 'drv-prof-103',
+            userId: 'usr-drv-103',
+            licenseNumber: 'DL-KE-884103',
+            driverGroupId: 'grp-existing-1',
+            driver_groups: { name: 'Westlands Fleet' },
+            user: { id: 'usr-drv-103', fullName: 'Peter Otieno', email: 'peter@cabi.africa', phone: '+254733555666' },
+        });
+        const conflictInviteRes = createMockRes();
+        await groupRegisterHandler(
+            createMockReq({
+                headers: { 'x-forwarded-for': '198.51.100.61' },
+                body: {
+                    organizationName: 'Kilimani Wealth Group',
+                    contactPerson: 'Mary Njeri',
+                    contactEmail: 'mary@kilimani.co.ke',
+                    contactPhone: '+254722111222',
+                    organizationType: 'wealth_group',
+                    driverProfileIds: ['drv-prof-103'],
+                },
+            }),
+            conflictInviteRes
+        );
+        expect(conflictInviteRes.statusCode).toBe(409);
+
+        // 4. Inviting an eligible driver creates PENDING invite (does NOT write driverGroupId yet)
+        mockPrisma.driverProfile.findUnique.mockResolvedValueOnce({
+            id: 'drv-prof-101',
+            userId: 'usr-drv-101',
+            licenseNumber: 'DL-KE-884101',
+            driverGroupId: null,
+            driver_groups: null,
+            user: { id: 'usr-drv-101', fullName: 'Samuel Kamau', email: 'samuel@cabi.africa', phone: '+254712111222' },
+        });
+        mockPrisma.driver_groups.create.mockResolvedValueOnce({ id: 'grp-new-1', name: 'Kilimani Wealth Group' });
+        let storedInviteJson = '';
+        mockPrisma.setting.upsert.mockImplementation(async (args: any) => {
+            storedInviteJson = args.create.value;
+            return { key: args.where.key, value: storedInviteJson };
+        });
+
+        const inviteRes = createMockRes();
+        await groupRegisterHandler(
+            createMockReq({
+                headers: { 'x-forwarded-for': '198.51.100.62' },
+                body: {
+                    organizationName: 'Kilimani Wealth Group',
+                    contactPerson: 'Mary Njeri',
+                    contactEmail: 'mary@kilimani.co.ke',
+                    contactPhone: '+254722111222',
+                    organizationType: 'wealth_group',
+                    driverProfileIds: ['drv-prof-101'],
+                },
+            }),
+            inviteRes
+        );
+        expect(inviteRes.statusCode).toBe(201);
+        expect(inviteRes.body.invitations[0].status).toBe('PENDING');
+        expect(mockPrisma.driverProfile.updateMany).not.toHaveBeenCalled();
+
+        const inviteToken = inviteRes.body.invitations[0].inviteUrl.split('/').pop();
+        mockPrisma.setting.findUnique.mockImplementation(async () => ({ value: storedInviteJson }));
+
+        // 5. Unauthenticated acceptance blocked (401)
+        const unauthAcceptRes = createMockRes();
+        await driverGroupInviteHandler(
+            createMockReq({ method: 'POST', query: { token: inviteToken }, body: { action: 'accept' } }),
+            unauthAcceptRes
+        );
+        expect(unauthAcceptRes.statusCode).toBe(401);
+
+        // 6. Different driver cannot accept another driver's invite (403)
+        const otherDriverJwt = signUserToken({ sub: 'usr-drv-999', email: 'other@cabi.africa', role: 'DRIVER' });
+        const wrongDriverRes = createMockRes();
+        await driverGroupInviteHandler(
+            createMockReq({
+                method: 'POST',
+                headers: { authorization: `Bearer ${otherDriverJwt}`, 'x-forwarded-for': '198.51.100.63' },
+                query: { token: inviteToken },
+                body: { action: 'accept' },
+            }),
+            wrongDriverRes
+        );
+        expect(wrongDriverRes.statusCode).toBe(403);
+
+        // 7. If driver already joined another group concurrently (updateMany count === 0), return 409
+        const samuelJwt = signUserToken({ sub: 'usr-drv-101', email: 'samuel@cabi.africa', role: 'DRIVER' });
+        mockPrisma.driverProfile.updateMany.mockResolvedValueOnce({ count: 0 });
+        const raceConflictRes = createMockRes();
+        await driverGroupInviteHandler(
+            createMockReq({
+                method: 'POST',
+                headers: { authorization: `Bearer ${samuelJwt}`, 'x-forwarded-for': '198.51.100.64' },
+                query: { token: inviteToken },
+                body: { action: 'accept' },
+            }),
+            raceConflictRes
+        );
+        expect(raceConflictRes.statusCode).toBe(409);
+
+        // 8. Eligible driver accepts successfully (200)
+        mockPrisma.driverProfile.updateMany.mockResolvedValueOnce({ count: 1 });
+        const acceptedRes = createMockRes();
+        await driverGroupInviteHandler(
+            createMockReq({
+                method: 'POST',
+                headers: { authorization: `Bearer ${samuelJwt}`, 'x-forwarded-for': '198.51.100.65' },
+                query: { token: inviteToken },
+                body: { action: 'accept' },
+            }),
+            acceptedRes
+        );
+        expect(acceptedRes.statusCode).toBe(200);
+        expect(acceptedRes.body.data.status).toBe('ACCEPTED');
     });
 
     it('rejects javascript: URLs and creates organization subgroups as UNVERIFIED', async () => {

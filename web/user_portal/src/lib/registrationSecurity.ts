@@ -184,6 +184,15 @@ export function maskPhone(phone?: string): string | undefined {
     return `${clean.slice(0, 5)}****${clean.slice(-2)}`;
 }
 
+export function maskEmail(email?: string): string | undefined {
+    if (!email) return undefined;
+    const clean = email.trim().toLowerCase();
+    const [local, domain] = clean.split('@');
+    if (!local || !domain) return '***';
+    if (local.length <= 2) return `${local[0] || '*'}***@${domain}`;
+    return `${local.slice(0, 2)}***${local.slice(-1)}@${domain}`;
+}
+
 export function generateSecureOtp(): string {
     return String(crypto.randomInt(100000, 1000000));
 }

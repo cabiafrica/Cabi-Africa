@@ -7,47 +7,47 @@ import {
     normalizeEmail,
     normalizePhone,
 } from '@/lib/registrationSecurity';
+import {
+    createDriverGroupInvitation,
+    createDriverGroupRecord,
+    resolveRegisteredDriver,
+    ResolvedDriverRecord,
+} from '@/lib/driverGroupInviteService';
+import { sendEmailMessage, sendSmsMessage } from '@/lib/otpService';
 
-interface DriverEntry {
-    firstName: string;
-    lastName: string;
-    email: string;
-    phone: string;
-    vehicleType: string;
-}
-
-interface GroupRegistrationRequest {
+interface GroupInviteRequest {
     organizationName: string;
     contactPerson: string;
     contactEmail: string;
     contactPhone: string;
     organizationType: string;
     referralCode?: string;
-    drivers: DriverEntry[];
-    recaptchaToken: string;
+    driverProfileIds: string[];
+    recaptchaToken?: string;
 }
 
 interface GroupRegistrationResponse {
     success: boolean;
     organizationId?: string;
-    driverIds?: string[];
-    paymentIntentId?: string;
-    clientSecret?: string;
-    totalAmount?: number;
-    discount?: number;
-    finalAmount?: number;
+    groupName?: string;
+    invitedCount?: number;
+    invitations?: Array<{
+        driverProfileId: string;
+        driverName: string;
+        status: 'PENDING';
+        inviteUrl: string;
+        expiresAt: string;
+    }>;
     message?: string;
     error?: string;
 }
 
 const MAX_DRIVERS_PER_GROUP = 50;
 const ALLOWED_ORG_TYPES = new Set(['wealth_group', 'sacco', 'fleet', 'cooperative', 'other']);
-const ALLOWED_VEHICLE_TYPES = new Set(['car', 'motorcycle', 'tuktuk', 'standard', 'premium', 'xl', 'boda']);
 
 async function verifyRecaptchaToken(token?: string): Promise<boolean> {
     const secret = process.env.RECAPTCHA_SECRET_KEY;
     if (!secret) {
-        // When reCAPTCHA is not configured in the environment, rely on IP rate limiting
         return true;
     }
     if (!token || typeof token !== 'string' || token.trim().length < 10) {
@@ -87,16 +87,22 @@ export default async function handler(
 
     try {
         const rawBody: any = req.body ?? {};
-        // Support both flat payload and nested { organization, drivers } payload cleanly
-        const orgSource = rawBody.organization && typeof rawBody.organization === 'object' ? rawBody.organization : rawBody;
-        const data: GroupRegistrationRequest = {
+        const orgSource =
+            rawBody.organization && typeof rawBody.organization === 'object' ? rawBody.organization : rawBody;
+
+        // Extract driverProfileIds (reject legacy raw driver registration objects)
+        const rawDriverIds: unknown[] = Array.isArray(rawBody.driverProfileIds)
+            ? rawBody.driverProfileIds
+            : [];
+
+        const data: GroupInviteRequest = {
             organizationName: orgSource.organizationName ?? rawBody.organizationName,
             contactPerson: orgSource.contactPerson ?? rawBody.contactPerson,
             contactEmail: orgSource.contactEmail ?? rawBody.contactEmail,
             contactPhone: orgSource.contactPhone ?? rawBody.contactPhone,
             organizationType: orgSource.organizationType ?? rawBody.organizationType,
             referralCode: orgSource.referralCode ?? rawBody.referralCode,
-            drivers: rawBody.drivers,
+            driverProfileIds: rawDriverIds.map((id) => String(id || '').trim()).filter(Boolean),
             recaptchaToken: rawBody.recaptchaToken || '',
         };
 
@@ -106,7 +112,6 @@ export default async function handler(
         const contactPhone = normalizePhone(data.contactPhone);
         const orgType = String(data.organizationType || 'other').trim().toLowerCase();
 
-        // Validation: Check required fields
         if (!orgName || !contactPerson || !contactEmail || !contactPhone) {
             return res.status(400).json({
                 success: false,
@@ -135,69 +140,29 @@ export default async function handler(
             });
         }
 
-        // Validation: Check drivers array & enforce bounded size to prevent DoS
-        if (!Array.isArray(data.drivers) || data.drivers.length === 0) {
+        if (data.driverProfileIds.length === 0) {
             return res.status(400).json({
                 success: false,
-                error: 'At least one driver is required.',
+                error: 'Please search and select at least one existing registered driver to invite.',
             });
         }
 
-        if (data.drivers.length > MAX_DRIVERS_PER_GROUP) {
+        if (data.driverProfileIds.length > MAX_DRIVERS_PER_GROUP) {
             return res.status(400).json({
                 success: false,
-                error: `A single group registration cannot exceed ${MAX_DRIVERS_PER_GROUP} drivers.`,
+                error: `A single group invitation batch cannot exceed ${MAX_DRIVERS_PER_GROUP} drivers.`,
             });
         }
 
-        const seenEmails = new Set<string>();
-        const seenPhones = new Set<string>();
-        const sanitizedDrivers: DriverEntry[] = [];
-
-        for (let i = 0; i < data.drivers.length; i++) {
-            const driver = data.drivers[i];
-            const firstName = typeof driver?.firstName === 'string' ? driver.firstName.trim() : '';
-            const lastName = typeof driver?.lastName === 'string' ? driver.lastName.trim() : '';
-            const email = normalizeEmail(driver?.email);
-            const phone = normalizePhone(driver?.phone);
-            const vehicleType = String(driver?.vehicleType || 'car').trim().toLowerCase();
-
-            if (!firstName || !lastName || !email || !phone) {
-                return res.status(400).json({
-                    success: false,
-                    error: `Driver ${i + 1}: Missing required information.`,
-                });
-            }
-            if (!isValidEmail(email)) {
-                return res.status(400).json({
-                    success: false,
-                    error: `Driver ${i + 1}: Invalid email address.`,
-                });
-            }
-            if (!isValidPhone(phone)) {
-                return res.status(400).json({
-                    success: false,
-                    error: `Driver ${i + 1}: Invalid international phone number.`,
-                });
-            }
-            if (!ALLOWED_VEHICLE_TYPES.has(vehicleType)) {
-                return res.status(400).json({
-                    success: false,
-                    error: `Driver ${i + 1}: Invalid vehicle type.`,
-                });
-            }
-            if (seenEmails.has(email) || seenPhones.has(phone)) {
-                return res.status(400).json({
-                    success: false,
-                    error: `Driver ${i + 1}: Duplicate email or phone within the group submission.`,
-                });
-            }
-            seenEmails.add(email);
-            seenPhones.add(phone);
-            sanitizedDrivers.push({ firstName, lastName, email, phone, vehicleType });
+        // Reject duplicate driver IDs within the submission
+        const uniqueDriverIds = Array.from(new Set(data.driverProfileIds));
+        if (uniqueDriverIds.length !== data.driverProfileIds.length) {
+            return res.status(400).json({
+                success: false,
+                error: 'Duplicate drivers detected in your invitation list.',
+            });
         }
 
-        // Validate reCAPTCHA token when configured
         const recaptchaOk = await verifyRecaptchaToken(data.recaptchaToken);
         if (!recaptchaOk) {
             return res.status(400).json({
@@ -206,115 +171,91 @@ export default async function handler(
             });
         }
 
-        // Call backend API to create driver group
-        const BACKEND_URL =
-            process.env.NEXT_PUBLIC_DRIVER_LEAD_SERVICE_URL ||
-            (process.env.NODE_ENV === 'production'
-                ? 'https://api.cabi.africa'
-                : 'http://localhost:3010');
-        const backendResponse = await fetch(`${BACKEND_URL}/api/v1/driver-groups`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                Authorization: req.headers.authorization || '',
-            },
-            body: JSON.stringify({
-                name: orgName,
-                description: `Group registered by ${contactPerson} (${contactEmail})`,
-                organizationType: orgType,
-            }),
-        });
-
-        if (!backendResponse.ok) {
-            const errorData = await backendResponse.json().catch(() => ({}));
-            return res.status(backendResponse.status >= 400 && backendResponse.status < 500 ? backendResponse.status : 400).json({
-                success: false,
-                error: errorData.message || 'Failed to create driver group',
-            });
-        }
-
-        const groupData = await backendResponse.json();
-
-        const numberOfDrivers = sanitizedDrivers.length;
-        const registrationFeePerDriver = 0; // KES - Free registration
-        const subtotal = 0;
-        const discount = 0;
-        const finalAmount = 0;
-
-        const paymentData = {
-            id: `free-group-${Date.now()}`,
-            paymentIntentId: `free-group-${Date.now()}`,
-            clientSecret: 'FREE_ONBOARDING',
-        };
-
-        // Create drivers with referral relationships
-        const driverIds: string[] = [];
-        let previousDriverId: string | null = null;
-
-        for (let i = 0; i < sanitizedDrivers.length; i++) {
-            const driverData = sanitizedDrivers[i];
-
-            const driverResponse = await fetch(`${BACKEND_URL}/api/v1/driver-leads/register`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: req.headers.authorization || '',
-                },
-                body: JSON.stringify({
-                    ...driverData,
-                    driverGroupId: groupData.id,
-                    referrerId: previousDriverId,
-                    agreeToTerms: true,
-                }),
-            });
-
-            if (!driverResponse.ok) {
-                return res.status(400).json({
+        // Verify every selected driver exists AND is NOT already in a group (max 1 group per driver)
+        const resolvedDrivers: ResolvedDriverRecord[] = [];
+        for (const driverProfileId of uniqueDriverIds) {
+            const driver = await resolveRegisteredDriver(driverProfileId);
+            if (!driver) {
+                return res.status(404).json({
                     success: false,
-                    error: `Failed to register driver ${i + 1}`,
+                    error: `Driver (${driverProfileId}) is not registered on Cabi Africa. Drivers must register individually before being invited to a group.`,
                 });
             }
-
-            const driverResult = await driverResponse.json();
-            driverIds.push(driverResult.userId);
-            previousDriverId = driverResult.userId;
+            if (driver.driverGroupId) {
+                return res.status(409).json({
+                    success: false,
+                    error: `${driver.fullName} already belongs to a driver group${driver.currentGroupName ? ` (${driver.currentGroupName})` : ''}. A driver cannot be in more than 1 group.`,
+                });
+            }
+            resolvedDrivers.push(driver);
         }
 
-        if (previousDriverId) {
-            const referralUrl =
-                process.env.NEXT_PUBLIC_REFERRAL_SERVICE_URL ||
-                (process.env.NODE_ENV === 'production'
-                    ? 'https://api.cabi.africa'
-                    : 'http://localhost:3338');
-            await fetch(`${referralUrl}/api/referral/process-registration`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                    driverId: previousDriverId,
-                    registrationFee: registrationFeePerDriver,
-                }),
-            }).catch(() => undefined);
+        // Create the driver group (drivers are NOT assigned yet — they must accept their invitation!)
+        const group = await createDriverGroupRecord({
+            name: orgName.slice(0, 120),
+            description: `${orgType.replace(/_/g, ' ')} managed by ${contactPerson} (${contactEmail})`,
+        });
+
+        const portalBaseUrl =
+            process.env.NEXT_PUBLIC_PORTAL_URL ||
+            (process.env.NODE_ENV === 'production' ? 'https://cabi.africa' : 'http://localhost:3000');
+
+        const invitations = [];
+        for (const driver of resolvedDrivers) {
+            const invite = await createDriverGroupInvitation({
+                groupId: group.id,
+                groupName: group.name,
+                organizationType: orgType,
+                invitedByName: contactPerson,
+                invitedByEmail: contactEmail,
+                driver,
+            });
+
+            const inviteUrl = `${portalBaseUrl}/drivers/groups/invite/${invite.token}`;
+
+            // Dispatch best-effort invitation notifications so the driver can review & accept
+            if (driver.email) {
+                await sendEmailMessage({
+                    to: driver.email,
+                    subject: `Invitation to join ${group.name} on Cabi Africa`,
+                    text: `${contactPerson} invited you to join ${group.name}. Review and accept your invitation here: ${inviteUrl}. Note: You can only belong to 1 driver group at a time.`,
+                    html: `<div style="font-family:sans-serif;padding:24px;background:#0a0a0c;color:#f8fafc;border-radius:12px;">
+                        <h2 style="color:#d4af37;margin:0 0 12px;">Driver Group Invitation</h2>
+                        <p><strong>${contactPerson}</strong> invited you to join <strong>${group.name}</strong> on Cabi Africa.</p>
+                        <p style="font-size:13px;color:#cbd5e1;">Membership is optional and requires your confirmation. Note that each driver can belong to at most 1 group.</p>
+                        <p style="margin:20px 0;"><a href="${inviteUrl}" style="background:#d4af37;color:#000;padding:12px 24px;border-radius:8px;font-weight:bold;text-decoration:none;">Review &amp; Accept Invitation</a></p>
+                    </div>`,
+                }).catch(() => undefined);
+            }
+            if (driver.phone) {
+                await sendSmsMessage(
+                    driver.phone,
+                    `CABI Africa: ${contactPerson} invited you to join ${group.name}. Review & accept: ${inviteUrl}`
+                ).catch(() => undefined);
+            }
+
+            invitations.push({
+                driverProfileId: driver.driverProfileId,
+                driverName: driver.fullName,
+                status: 'PENDING' as const,
+                inviteUrl,
+                expiresAt: invite.expiresAt,
+            });
         }
 
         return res.status(201).json({
             success: true,
-            organizationId: groupData.id,
-            driverIds,
-            paymentIntentId: paymentData.paymentIntentId,
-            clientSecret: paymentData.clientSecret,
-            totalAmount: subtotal,
-            discount,
-            finalAmount,
-            message: `Successfully registered ${numberOfDrivers} drivers for ${orgName}. Onboarding is pending compliance verification.`,
+            organizationId: group.id,
+            groupName: group.name,
+            invitedCount: invitations.length,
+            invitations,
+            message: `Group "${group.name}" created and ${invitations.length} invitation(s) sent. Drivers will join once they accept.`,
         });
-    } catch (error) {
-        console.error('Group registration error:', error);
-        return res.status(500).json({
+    } catch (error: any) {
+        console.error('Group registration error:', error?.message || error);
+        return res.status(503).json({
             success: false,
-            error: 'An unexpected error occurred. Please try again.',
+            error: 'Group invitation service is temporarily unavailable. Please try again shortly.',
         });
     }
 }
-
