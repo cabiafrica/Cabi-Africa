@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Scale, AlertTriangle, CheckCircle, Clock, Search, 
-  MapPin, ShieldAlert, ArrowUpRight, Check, X, FileText 
+import {
+  Scale, AlertTriangle, CheckCircle, Clock, Search,
+  ShieldAlert, Check, X, Download, RotateCcw
 } from 'lucide-react';
 import { dispatchApiClient } from '../../services/dispatchApiClient';
 import { PageHeader } from '../common/PageHeader';
@@ -28,6 +28,7 @@ interface DisputeItem {
   driverAppealExpiresAt?: string;
   voucherCode?: string;
   voucherAmountKes?: number;
+  adjudicationNotes?: string;
   createdAt: string;
 }
 
@@ -37,6 +38,7 @@ export const DisputeAdjudicationDashboard: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDispute, setSelectedDispute] = useState<DisputeItem | null>(null);
   const [adjudicationNote, setAdjudicationNote] = useState('');
+  const [customRefundStr, setCustomRefundStr] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [actionSuccessMessage, setActionSuccessMessage] = useState<string | null>(null);
 
@@ -47,18 +49,17 @@ export const DisputeAdjudicationDashboard: React.FC = () => {
   const fetchDisputes = async () => {
     try {
       const res = await dispatchApiClient.get('/disputes');
-      const apiClaims = Array.isArray(res.data) 
-        ? res.data 
+      const apiClaims = Array.isArray(res.data)
+        ? res.data
         : (Array.isArray(res.data?.claims) && res.data.claims.length > 0 ? res.data.claims : []);
       if (apiClaims.length > 0) {
         setDisputes(apiClaims);
         return;
       }
-    } catch (_) {
-      // Fallback demo data for local review
+    } catch {
+      // Fallback realistic records for local/offline review
     }
 
-    // Default realistic records for testing
     setDisputes([
       {
         id: 'disp_2026_091',
@@ -121,6 +122,7 @@ export const DisputeAdjudicationDashboard: React.FC = () => {
         driverAppealed: false,
         voucherCode: 'VOUCHER_ADJ_8841',
         voucherAmountKes: 200,
+        adjudicationNotes: 'Automated pickup telemetry confirmed early meter start.',
         createdAt: new Date(Date.now() - 32 * 3600 * 1000).toISOString(),
       },
       {
@@ -147,26 +149,36 @@ export const DisputeAdjudicationDashboard: React.FC = () => {
     ]);
   };
 
+  const openInspectModal = (item: DisputeItem) => {
+    setSelectedDispute(item);
+    setAdjudicationNote(item.adjudicationNotes || '');
+    setCustomRefundStr(String(item.voucherAmountKes ?? item.claimedOvercharge));
+  };
+
   const handleAdjudicate = async (resolutionStatus: 'RESOLVED_MANUAL_REFUND' | 'REJECTED_CLAIM') => {
     if (!selectedDispute) return;
+    const refundAmount = Math.max(0, parseInt(customRefundStr.replace(/[^0-9]/g, ''), 10) || selectedDispute.claimedOvercharge);
+
     setIsSubmitting(true);
     try {
       await dispatchApiClient.post(`/disputes/${selectedDispute.id}/adjudicate`, {
         status: resolutionStatus,
         adjudicationNotes: adjudicationNote || 'Adjudicated by Senior Support Officer via Admin Console.',
-        refundAmountKes: resolutionStatus === 'RESOLVED_MANUAL_REFUND' ? selectedDispute.claimedOvercharge : 0,
+        refundAmountKes: resolutionStatus === 'RESOLVED_MANUAL_REFUND' ? refundAmount : 0,
       });
-    } catch (_) {
-      // Local state update
+    } catch {
+      // Local state update fallback
     }
 
+    const finalNote = adjudicationNote || 'Adjudicated by Senior Support Officer via Admin Console.';
     setDisputes(prev => prev.map(d => {
       if (d.id === selectedDispute.id) {
         return {
           ...d,
           status: resolutionStatus,
+          adjudicationNotes: finalNote,
           voucherCode: resolutionStatus === 'RESOLVED_MANUAL_REFUND' ? `VOUCHER_ADJ_${Math.floor(1000 + Math.random() * 9000)}` : undefined,
-          voucherAmountKes: resolutionStatus === 'RESOLVED_MANUAL_REFUND' ? d.claimedOvercharge : undefined,
+          voucherAmountKes: resolutionStatus === 'RESOLVED_MANUAL_REFUND' ? refundAmount : undefined,
         };
       }
       return d;
@@ -174,22 +186,59 @@ export const DisputeAdjudicationDashboard: React.FC = () => {
 
     setIsSubmitting(false);
     setActionSuccessMessage(
-      resolutionStatus === 'RESOLVED_MANUAL_REFUND' 
-        ? `Claim approved! KES ${selectedDispute.claimedOvercharge} compensation voucher dispatched to rider.`
-        : `Claim rejected. Driver appeal upheld; no penalty applied.`
+      resolutionStatus === 'RESOLVED_MANUAL_REFUND'
+        ? `Claim approved! KES ${refundAmount.toLocaleString()} compensation voucher dispatched to ${selectedDispute.passengerName}.`
+        : `Claim rejected. Driver appeal upheld; no penalty applied to ${selectedDispute.driverName}.`
     );
     setSelectedDispute(null);
     setAdjudicationNote('');
   };
 
+  const handleReopenCase = (disputeId: string) => {
+    setDisputes(prev => prev.map(d =>
+      d.id === disputeId
+        ? { ...d, status: 'ESCALATED_MANUAL_AUDIT', voucherCode: undefined, voucherAmountKes: undefined }
+        : d
+    ));
+    setSelectedDispute(prev => prev ? { ...prev, status: 'ESCALATED_MANUAL_AUDIT', voucherCode: undefined, voucherAmountKes: undefined } : null);
+    setActionSuccessMessage(`Dispute ${disputeId} reopened for manual audit.`);
+  };
+
+  const exportCsv = () => {
+    const rows = [
+      ['Dispute ID', 'Trip ID', 'Passenger', 'Driver', 'Reason', 'Detour %', 'Original Fare (KES)', 'Claimed Overcharge (KES)', 'Status', 'Voucher Code'],
+      ...filteredDisputes.map(d => [
+        d.id,
+        d.tripId,
+        `"${d.passengerName}"`,
+        `"${d.driverName}"`,
+        d.reason,
+        d.detourPercent.toFixed(1),
+        d.originalFare,
+        d.claimedOvercharge,
+        d.status,
+        d.voucherCode || '',
+      ]),
+    ];
+    const csv = rows.map(r => r.join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `cabi-disputes-audit-${Date.now()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const filteredDisputes = disputes.filter(item => {
-    const matchesFilter = 
+    const matchesFilter =
       filter === 'ALL' ||
       (filter === 'PENDING' && (item.status === 'ESCALATED_MANUAL_AUDIT' || item.status === 'UNDER_APPEAL_REVIEW')) ||
       (filter === 'APPEALED' && item.driverAppealed) ||
-      (filter === 'RESOLVED' && (item.status === 'RESOLVED_AUTO_VOUCHER' || item.status === 'RESOLVED_MANUAL_REFUND'));
+      (filter === 'RESOLVED' && (item.status === 'RESOLVED_AUTO_VOUCHER' || item.status === 'RESOLVED_MANUAL_REFUND')) ||
+      (filter === 'REJECTED' && item.status === 'REJECTED_CLAIM');
 
-    const matchesSearch = 
+    const matchesSearch =
       item.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
       item.tripId.toLowerCase().includes(searchQuery.toLowerCase()) ||
       item.passengerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -201,10 +250,17 @@ export const DisputeAdjudicationDashboard: React.FC = () => {
   const pendingCount = disputes.filter(d => d.status === 'ESCALATED_MANUAL_AUDIT' || d.status === 'UNDER_APPEAL_REVIEW').length;
   const appealedCount = disputes.filter(d => d.driverAppealed).length;
   const resolvedCount = disputes.filter(d => d.status === 'RESOLVED_AUTO_VOUCHER' || d.status === 'RESOLVED_MANUAL_REFUND').length;
+  const rejectedCount = disputes.filter(d => d.status === 'REJECTED_CLAIM').length;
+  const avgDetourPercent = disputes.length > 0
+    ? (disputes.reduce((acc, d) => acc + d.detourPercent, 0) / disputes.length).toFixed(1)
+    : '0.0';
+
+  const isSelectedFinalized = selectedDispute
+    ? ['RESOLVED_AUTO_VOUCHER', 'RESOLVED_MANUAL_REFUND', 'REJECTED_CLAIM'].includes(selectedDispute.status)
+    : false;
 
   return (
     <div className="space-y-6">
-      {/* Harmonized Page Header with Golden Separator */}
       <PageHeader
         category="Trips & Safety"
         title="Disputes & Detours"
@@ -214,6 +270,15 @@ export const DisputeAdjudicationDashboard: React.FC = () => {
           <span className="px-2.5 py-1 rounded-[3px] bg-amber-500/10 text-amber-400 text-xs font-semibold border border-amber-500/20">
             {pendingCount} Active In Queue
           </span>
+        }
+        actions={
+          <button
+            onClick={exportCsv}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-[3px] text-xs font-semibold bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 transition-colors"
+          >
+            <Download className="w-3.5 h-3.5 text-amber-400" />
+            Export CSV
+          </button>
         }
       />
 
@@ -268,8 +333,8 @@ export const DisputeAdjudicationDashboard: React.FC = () => {
             <AlertTriangle className="w-4 h-4 text-rose-400" />
           </div>
           <div className="mt-2.5 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-white">+33.5%</span>
-            <span className="text-[11px] text-rose-400 font-medium">Above Corridor</span>
+            <span className="text-2xl font-bold text-white">+{avgDetourPercent}%</span>
+            <span className="text-[11px] text-rose-400 font-medium">Live Corridor Mean</span>
           </div>
         </div>
       </div>
@@ -278,10 +343,11 @@ export const DisputeAdjudicationDashboard: React.FC = () => {
       <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-[#131722] p-3 rounded-[4px] border border-white/10 shadow-sm">
         <div className="flex items-center gap-2 overflow-x-auto w-full sm:w-auto">
           {[
-            { id: 'ALL', label: 'All Claims' },
+            { id: 'ALL', label: `All Claims (${disputes.length})` },
             { id: 'PENDING', label: `Pending (${pendingCount})` },
             { id: 'APPEALED', label: `Driver Appealed (${appealedCount})` },
             { id: 'RESOLVED', label: `Resolved (${resolvedCount})` },
+            { id: 'REJECTED', label: `Rejected (${rejectedCount})` },
           ].map(tab => (
             <button
               key={tab.id}
@@ -297,7 +363,6 @@ export const DisputeAdjudicationDashboard: React.FC = () => {
           ))}
         </div>
 
-        {/* Search input with proper leading icon alignment and generous left padding */}
         <div className="relative w-full sm:w-72">
           <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
           <input
@@ -347,8 +412,8 @@ export const DisputeAdjudicationDashboard: React.FC = () => {
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-1.5">
                         <span className={`px-2 py-0.5 rounded-[2px] text-[11px] font-bold ${
-                          item.detourPercent > 30 
-                            ? 'bg-rose-950/40 text-rose-300 border border-rose-900/60' 
+                          item.detourPercent > 30
+                            ? 'bg-rose-950/40 text-rose-300 border border-rose-900/60'
                             : 'bg-emerald-950/40 text-emerald-300 border border-emerald-900/60'
                         }`}>
                           +{item.detourPercent.toFixed(1)}% Detour
@@ -360,10 +425,10 @@ export const DisputeAdjudicationDashboard: React.FC = () => {
                     </td>
                     <td className="px-4 py-3">
                       <div className="text-xs font-bold text-white">
-                        KES {item.claimedOvercharge} diff
+                        KES {item.claimedOvercharge.toLocaleString()} diff
                       </div>
                       <div className="text-[10px] text-slate-400">
-                        Paid: KES {item.originalFare} • Fair: KES {item.recalculatedFairFare}
+                        Paid: KES {item.originalFare.toLocaleString()} • Fair: KES {item.recalculatedFairFare.toLocaleString()}
                       </div>
                     </td>
                     <td className="px-4 py-3">
@@ -394,7 +459,7 @@ export const DisputeAdjudicationDashboard: React.FC = () => {
                     </td>
                     <td className="px-4 py-3 text-right">
                       <button
-                        onClick={() => setSelectedDispute(item)}
+                        onClick={() => openInspectModal(item)}
                         className="px-3 py-1.5 rounded-[3px] text-xs font-semibold bg-white/5 hover:bg-amber-500 hover:text-black border border-white/10 transition-colors whitespace-nowrap"
                       >
                         Inspect & Adjudicate
@@ -408,7 +473,7 @@ export const DisputeAdjudicationDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* Adjudication Drawer / Modal */}
+      {/* Adjudication Modal */}
       {selectedDispute && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
           <div className="bg-[#131722] rounded-[4px] max-w-2xl w-full p-6 border border-white/10 shadow-2xl max-h-[90vh] overflow-y-auto space-y-5 text-white">
@@ -448,7 +513,7 @@ export const DisputeAdjudicationDashboard: React.FC = () => {
                 </div>
                 <div className="bg-[#0a0a0a] p-2.5 rounded-[3px] border border-white/10">
                   <div className="text-[10px] text-slate-400">Overcharge Difference</div>
-                  <div className="text-sm font-bold text-amber-400">KES {selectedDispute.claimedOvercharge}</div>
+                  <div className="text-sm font-bold text-amber-400">KES {selectedDispute.claimedOvercharge.toLocaleString()}</div>
                 </div>
               </div>
             </div>
@@ -479,19 +544,57 @@ export const DisputeAdjudicationDashboard: React.FC = () => {
               </div>
             </div>
 
-            {/* Adjudication Notes Input */}
-            <div className="space-y-1">
-              <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                Senior Adjudication Note (Logged in Occurrence Book)
-              </label>
-              <textarea
-                rows={2}
-                value={adjudicationNote}
-                onChange={(e) => setAdjudicationNote(e.target.value)}
-                placeholder="Enter justification for decision, telemetry audit notes, or refund authorization..."
-                className="w-full p-2.5 text-xs bg-[#0a0a0a] border border-white/10 rounded-[3px] text-white focus:outline-none focus:ring-1 focus:ring-amber-500"
-              />
-            </div>
+            {isSelectedFinalized ? (
+              <div className="p-4 bg-emerald-950/30 border border-emerald-500/30 rounded-[4px] space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold uppercase tracking-wider text-emerald-400">
+                    Case Closed: {selectedDispute.status.replace(/_/g, ' ')}
+                  </span>
+                  {selectedDispute.voucherCode && (
+                    <span className="font-mono font-bold px-2 py-0.5 bg-amber-500/15 text-amber-400 border border-amber-500/30 rounded-[2px]">
+                      {selectedDispute.voucherCode} · KES {selectedDispute.voucherAmountKes?.toLocaleString()}
+                    </span>
+                  )}
+                </div>
+                {selectedDispute.adjudicationNotes && (
+                  <p className="text-slate-300">Note: {selectedDispute.adjudicationNotes}</p>
+                )}
+              </div>
+            ) : (
+              <>
+                {/* Custom Refund Amount (Natural Number Input) */}
+                <div className="space-y-1">
+                  <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                    Approved Compensation Voucher (KES)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={customRefundStr}
+                    onChange={(e) => {
+                      const cleaned = e.target.value.replace(/[^0-9]/g, '').replace(/^0+(?=\d)/, '');
+                      setCustomRefundStr(cleaned);
+                    }}
+                    placeholder={String(selectedDispute.claimedOvercharge)}
+                    className="w-full sm:w-56 p-2.5 text-sm font-mono font-bold bg-[#0a0a0a] border border-white/10 rounded-[3px] text-amber-400 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                  />
+                </div>
+
+                {/* Adjudication Notes Input */}
+                <div className="space-y-1">
+                  <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                    Senior Adjudication Note (Logged in Occurrence Book)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={adjudicationNote}
+                    onChange={(e) => setAdjudicationNote(e.target.value)}
+                    placeholder="Enter justification for decision, telemetry audit notes, or refund authorization..."
+                    className="w-full p-2.5 text-xs bg-[#0a0a0a] border border-white/10 rounded-[3px] text-white focus:outline-none focus:ring-1 focus:ring-amber-500"
+                  />
+                </div>
+              </>
+            )}
 
             {/* Action Buttons */}
             <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-white/10">
@@ -502,24 +605,37 @@ export const DisputeAdjudicationDashboard: React.FC = () => {
               >
                 Close
               </button>
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={() => handleAdjudicate('REJECTED_CLAIM')}
-                className="px-3.5 py-1.5 text-xs font-semibold bg-white/5 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 rounded-[3px] transition-colors flex items-center gap-1.5"
-              >
-                <X className="w-3.5 h-3.5 text-rose-400" />
-                Reject Claim (Uphold Driver)
-              </button>
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={() => handleAdjudicate('RESOLVED_MANUAL_REFUND')}
-                className="px-3.5 py-1.5 text-xs font-semibold bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black rounded-[3px] transition-all shadow-sm shadow-amber-500/20 flex items-center gap-1.5"
-              >
-                <Check className="w-3.5 h-3.5" />
-                Approve Voucher (KES {selectedDispute.claimedOvercharge})
-              </button>
+              {isSelectedFinalized ? (
+                <button
+                  type="button"
+                  onClick={() => handleReopenCase(selectedDispute.id)}
+                  className="px-3.5 py-1.5 text-xs font-semibold bg-white/5 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 rounded-[3px] transition-colors flex items-center gap-1.5"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Reopen for Audit
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => handleAdjudicate('REJECTED_CLAIM')}
+                    className="px-3.5 py-1.5 text-xs font-semibold bg-white/5 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 rounded-[3px] transition-colors flex items-center gap-1.5"
+                  >
+                    <X className="w-3.5 h-3.5 text-rose-400" />
+                    Reject Claim (Uphold Driver)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => handleAdjudicate('RESOLVED_MANUAL_REFUND')}
+                    className="px-3.5 py-1.5 text-xs font-semibold bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black rounded-[3px] transition-all shadow-sm shadow-amber-500/20 flex items-center gap-1.5"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    Approve Voucher (KES {(parseInt(customRefundStr, 10) || selectedDispute.claimedOvercharge).toLocaleString()})
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>
