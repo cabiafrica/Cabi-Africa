@@ -98,11 +98,20 @@ export default function CorporateJoinPage() {
                                 <AlertCircle className="w-7 h-7" />
                             </div>
                             <h2 className="text-xl font-bold text-slate-900 dark:text-white">Invalid or Expired Invitation</h2>
-                            <p className="text-xs text-gray-400 max-w-sm mx-auto">{errorMessage}</p>
-                            <div className="pt-4">
-                                <Link 
-                                    href="/corporate/login" 
-                                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white"
+                            <p className="text-xs text-slate-600 dark:text-gray-400 max-w-sm mx-auto">{errorMessage}</p>
+                            <p className="text-xs text-slate-500 dark:text-gray-400 max-w-sm mx-auto leading-relaxed">
+                                Ask your company travel administrator to send a fresh invitation link, or sign in with your invited work email to link your Cabi account.
+                            </p>
+                            <div className="pt-4 flex flex-wrap items-center justify-center gap-3">
+                                <Link
+                                    href="/login"
+                                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-brand-yellow hover:bg-brand-yellowHover text-xs font-bold text-black shadow-sm"
+                                >
+                                    Sign In to Passenger Account
+                                </Link>
+                                <Link
+                                    href="/corporate/login"
+                                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white/10 dark:hover:bg-white/20 text-xs font-bold text-white"
                                 >
                                     Go to Corporate Login
                                 </Link>

@@ -81,10 +81,23 @@ export default function DriverRegistrationPage() {
   const validateStep = (step: number): boolean => {
     const newErrors: any = {};
     if (step === 1) {
-      if (!formData.firstName) newErrors.firstName = 'First name is required';
-      if (!formData.lastName) newErrors.lastName = 'Last name is required';
-      if (!formData.email) newErrors.email = 'Email is required';
-      if (!formData.phone) newErrors.phone = 'Phone number is required';
+      if (!formData.firstName?.trim()) newErrors.firstName = 'First name is required';
+      if (!formData.lastName?.trim()) newErrors.lastName = 'Last name is required';
+      if (!formData.email?.trim()) newErrors.email = 'Email is required';
+      else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) newErrors.email = 'Please enter a valid email address';
+      const cleanedPhone = (formData.phone || '').trim().replace(/[\s\-()]/g, '');
+      if (!cleanedPhone) newErrors.phone = 'Phone number is required';
+      else if (!/^(?:\+254|0)[17]\d{8}$/.test(cleanedPhone) && !/^\+\d{9,15}$/.test(cleanedPhone)) {
+        newErrors.phone = 'Enter a valid international phone number (e.g. +254712345678)';
+      }
+      const pw = formData.password || '';
+      if (!pw) newErrors.password = 'Password is required';
+      else if (pw.length < 8) newErrors.password = 'Password must be at least 8 characters long';
+      else if (!/[a-z]/.test(pw) || !/[A-Z]/.test(pw) || !/\d/.test(pw) || !/[^A-Za-z0-9]/.test(pw)) {
+        newErrors.password = 'Password must include uppercase, lowercase, a number, and a special character';
+      }
+      if (!formData.confirmPassword) newErrors.confirmPassword = 'Please confirm your password';
+      else if (formData.password !== formData.confirmPassword) newErrors.confirmPassword = 'Passwords do not match';
       if (!formData.agreeToTerms) newErrors.agreeToTerms = 'You must agree to the Terms & Conditions';
     } else if (step === 2) {
       if (!formData.nationalIdUrl) newErrors.nationalIdUrl = 'National ID is required';

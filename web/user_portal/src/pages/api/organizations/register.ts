@@ -39,6 +39,25 @@ interface OrgRegistrationRequest {
 
 const MAX_ORG_MEMBERS = 25;
 const MAX_ORG_SUBGROUPS = 20;
+const SAFE_SOCIAL_HANDLE = /^@?[a-zA-Z0-9._-]{1,64}$/;
+
+function sanitizeSocialLink(value: unknown, baseUrl: string): { valid: boolean; normalized: string | null } {
+    if (typeof value !== 'string' || !value.trim()) {
+        return { valid: true, normalized: null };
+    }
+    const trimmed = value.trim();
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
+        // Contains a URL scheme — must be safe http(s):// only (blocks javascript:, data:, vbscript:)
+        return isSafeHttpUrl(trimmed)
+            ? { valid: true, normalized: trimmed }
+            : { valid: false, normalized: null };
+    }
+    if (SAFE_SOCIAL_HANDLE.test(trimmed)) {
+        const cleanHandle = trimmed.replace(/^@+/, '');
+        return { valid: true, normalized: `${baseUrl}${cleanHandle}` };
+    }
+    return { valid: false, normalized: null };
+}
 
 export default async function handler(
     req: NextApiRequest,
@@ -78,21 +97,42 @@ export default async function handler(
             return res.status(400).json({ success: false, error: 'Primary color must be a valid 6-digit hex color (e.g. #F59E0B).' });
         }
 
-        // Validate URLs to prevent XSS/javascript:/data: injection
-        const urlChecks: Array<[string, string | undefined]> = [
-            ['website', data.website],
-            ['twitter', data.twitter],
-            ['facebook', data.facebook],
-            ['instagram', data.instagram],
-            ['linkedin', data.linkedin],
-        ];
-        for (const [label, val] of urlChecks) {
-            if (val && !isSafeHttpUrl(val)) {
-                return res.status(400).json({
-                    success: false,
-                    error: `Invalid URL for ${label}. Must start with http:// or https://`,
-                });
-            }
+        // Validate website strictly as http(s):// URL (blocks javascript:/data: XSS)
+        if (data.website && !isSafeHttpUrl(data.website)) {
+            return res.status(400).json({
+                success: false,
+                error: 'Invalid URL for website. Must start with http:// or https://',
+            });
+        }
+
+        // Validate social fields: allow safe @handles or http(s):// URLs, never javascript:/data:
+        const twitterCheck = sanitizeSocialLink(data.twitter, 'https://x.com/');
+        if (!twitterCheck.valid) {
+            return res.status(400).json({
+                success: false,
+                error: 'Invalid Twitter (X) handle or URL. Use @handle or https://x.com/handle.',
+            });
+        }
+        const facebookCheck = sanitizeSocialLink(data.facebook, 'https://facebook.com/');
+        if (!facebookCheck.valid) {
+            return res.status(400).json({
+                success: false,
+                error: 'Invalid Facebook page handle or URL. Use page name or https://facebook.com/page.',
+            });
+        }
+        const instagramCheck = sanitizeSocialLink(data.instagram, 'https://instagram.com/');
+        if (!instagramCheck.valid) {
+            return res.status(400).json({
+                success: false,
+                error: 'Invalid Instagram handle or URL. Use @handle or https://instagram.com/handle.',
+            });
+        }
+        const linkedinCheck = sanitizeSocialLink(data.linkedin, 'https://linkedin.com/company/');
+        if (!linkedinCheck.valid) {
+            return res.status(400).json({
+                success: false,
+                error: 'Invalid LinkedIn handle or URL. Use company slug or https://linkedin.com/company/slug.',
+            });
         }
 
         // Members Validation + bounded array cap
@@ -145,10 +185,10 @@ export default async function handler(
                 registrationNumber: regNumber.slice(0, 64),
                 primaryColor: data.primaryColor?.trim() || '#000000',
                 website: data.website?.trim() || null,
-                twitter: data.twitter?.trim() || null,
-                facebook: data.facebook?.trim() || null,
-                instagram: data.instagram?.trim() || null,
-                linkedin: data.linkedin?.trim() || null,
+                twitter: twitterCheck.normalized,
+                facebook: facebookCheck.normalized,
+                instagram: instagramCheck.normalized,
+                linkedin: linkedinCheck.normalized,
                 status: 'UNVERIFIED',
                 updatedAt: new Date(),
                 organization_members: {

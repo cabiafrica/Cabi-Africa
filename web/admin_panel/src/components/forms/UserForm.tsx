@@ -18,6 +18,7 @@ interface Props {
 
 export const UserForm: React.FC<Props> = ({ user, onSave, onCancel }) => {
   const [email, setEmail] = useState(user?.email || '');
+  const [phone, setPhone] = useState('');
   const [availableRoles, setAvailableRoles] = useState<Role[]>([]);
   const availablePermissions = PERMISSIONS_LIST;
 
@@ -25,6 +26,7 @@ export const UserForm: React.FC<Props> = ({ user, onSave, onCancel }) => {
   const [directGrants, setDirectGrants] = useState<Set<string>>(new Set(user?.directGrants || []));
   const [directRevokes, setDirectRevokes] = useState<Set<string>>(new Set(user?.directRevokes || []));
   const [isLoading, setIsLoading] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   // Filter & Search states for permissions
   const [permSearch, setPermSearch] = useState('');
@@ -116,21 +118,50 @@ export const UserForm: React.FC<Props> = ({ user, onSave, onCancel }) => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsLoading(true);
+    setFormError(null);
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanPhone = phone.trim();
     const roleIds = Array.from(selectedRoles);
+
+    if (!user) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        setFormError('Please enter a valid administrator work email address.');
+        return;
+      }
+      if (cleanPhone && !/^\+\d{9,15}$/.test(cleanPhone.replace(/[\s\-()]/g, ''))) {
+        setFormError('Phone number must be in international E.164 format (e.g. +254712345678).');
+        return;
+      }
+      if (roleIds.length === 0) {
+        setFormError('Please assign at least one administrative role before provisioning.');
+        return;
+      }
+    }
+
+    setIsLoading(true);
     try {
       if (user) {
         await Promise.all([
           adminService.updateUserRoles(user.id, roleIds),
-          adminService.updateUserDirectPermissions(user.id, Array.from(directGrants), Array.from(directRevokes))
+          adminService.updateUserDirectPermissions(user.id, Array.from(directGrants), Array.from(directRevokes)),
         ]);
       } else {
-        await adminService.createAdminUser({ email, roles: roleIds, directGrants: Array.from(directGrants), directRevokes: Array.from(directRevokes) });
+        await adminService.createAdminUser({
+          email: cleanEmail,
+          roles: roleIds,
+          ...(cleanPhone ? { phone: cleanPhone } : {}),
+          directGrants: Array.from(directGrants),
+          directRevokes: Array.from(directRevokes),
+        } as any);
       }
       onSave();
-    } catch (error) {
+    } catch (error: any) {
       console.error('Failed to save user', error);
-      alert('Failed to save user');
+      const msg =
+        error?.response?.data?.message ||
+        error?.message ||
+        'Failed to save administrator account. Verify your permissions and try again.';
+      setFormError(Array.isArray(msg) ? msg.join(', ') : String(msg));
     } finally {
       setIsLoading(false);
     }
@@ -154,24 +185,60 @@ export const UserForm: React.FC<Props> = ({ user, onSave, onCancel }) => {
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-8">
-        {/* Email Section */}
-        <div>
-          <label className="block text-xs uppercase tracking-wider font-bold text-slate-700 dark:text-gray-300 mb-1.5">
-            Work Email Address *
-          </label>
-          <input
-            type="email"
-            value={email}
-            onChange={e => setEmail(e.target.value)}
-            required
-            disabled={!!user}
-            className="w-full px-4 py-3 border border-slate-200 dark:border-white/10 rounded-xl bg-slate-50 dark:bg-black/40 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-brand-yellow focus:border-brand-yellow transition-all duration-300 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed text-sm"
-            placeholder="admin@cabi.africa"
-          />
-          <p className="text-[11px] text-slate-500 dark:text-gray-400 mt-1">
-            {user ? 'Email identifier is locked.' : 'A secure onboarding link and temporary credentials will be sent to this email.'}
-          </p>
+        {formError && (
+          <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm font-medium text-red-500 dark:text-red-400">
+            {formError}
+          </div>
+        )}
+
+        {/* Email & Phone Section */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label htmlFor="admin-user-email" className="block text-xs uppercase tracking-wider font-bold text-slate-700 dark:text-gray-300 mb-1.5">
+              Work Email Address *
+            </label>
+            <input
+              id="admin-user-email"
+              type="email"
+              value={email}
+              onChange={e => setEmail(e.target.value)}
+              required
+              disabled={!!user}
+              className="w-full px-4 py-3 border border-slate-200 dark:border-white/10 rounded-xl bg-slate-50 dark:bg-black/40 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-brand-yellow focus:border-brand-yellow transition-all duration-300 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed text-sm"
+              placeholder="admin@cabi.africa"
+            />
+            <p className="text-[11px] text-slate-500 dark:text-gray-400 mt-1">
+              {user ? 'Email identifier is locked.' : 'Temporary credentials & activation PIN are sent via dual-channel delivery.'}
+            </p>
+          </div>
+          {!user && (
+            <div>
+              <label htmlFor="admin-user-phone" className="block text-xs uppercase tracking-wider font-bold text-slate-700 dark:text-gray-300 mb-1.5">
+                SMS Phone Number (Recommended)
+              </label>
+              <input
+                id="admin-user-phone"
+                type="tel"
+                value={phone}
+                onChange={e => setPhone(e.target.value)}
+                className="w-full px-4 py-3 border border-slate-200 dark:border-white/10 rounded-xl bg-slate-50 dark:bg-black/40 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:ring-1 focus:ring-brand-yellow focus:border-brand-yellow transition-all duration-300 shadow-sm text-sm"
+                placeholder="+254712345678"
+              />
+              <p className="text-[11px] text-slate-500 dark:text-gray-400 mt-1">
+                Used to dispatch the 6-digit activation PIN via SMS.
+              </p>
+            </div>
+          )}
         </div>
+
+        {Array.from(selectedRoles).some((r) => r.toUpperCase() === 'SUPER_ADMIN') && (
+          <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-600 dark:text-amber-300 flex items-center gap-2">
+            <ShieldAlert className="w-4 h-4 flex-shrink-0" />
+            <span>
+              <strong>High-Privilege Role Selected:</strong> Assigning <code>SUPER_ADMIN</code> requires verified Super Administrator authority or dual-authorization approval.
+            </span>
+          </div>
+        )}
 
         {/* Roles Section */}
         <div>

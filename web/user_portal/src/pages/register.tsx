@@ -42,6 +42,7 @@ export default function Register() {
     const [otpLoading, setOtpLoading] = useState(false);
     const [otpMessage, setOtpMessage] = useState<string | null>(null);
     const [otpError, setOtpError] = useState<string | null>(null);
+    const [submitError, setSubmitError] = useState<string | null>(null);
 
     // Validation Helpers
     const validateName = (val: string, fieldName = 'Name') => {
@@ -103,10 +104,18 @@ export default function Register() {
     };
 
     const handleSendOtp = async () => {
-        const phone = watch('phone');
-        const email = watch('email');
+        const phone = (watch('phone') || '').trim();
+        const email = (watch('email') || '').trim();
         if (!phone && !email) {
             setOtpError('Enter your email and phone number first.');
+            return;
+        }
+        if (phone && validatePhone(phone) !== true) {
+            setOtpError('Enter a valid phone number (e.g. +254712345678) before requesting an OTP.');
+            return;
+        }
+        if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            setOtpError('Enter a valid email address before requesting an OTP.');
             return;
         }
         setOtpLoading(true);
@@ -196,10 +205,12 @@ export default function Register() {
                 body: formData, // Send as FormData instead of JSON
             });
 
-            if (!response.ok) throw new Error('Registration failed');
+            if (!response.ok) {
+                const errPayload = await response.json().catch(() => ({}));
+                throw new Error(errPayload.message || 'Registration failed');
+            }
 
             const result = await response.json();
-            console.log("Registration Success:", result);
 
             // Perform login via context (handles storage and redirect)
             if (result.token && result.user) {
@@ -211,9 +222,9 @@ export default function Register() {
                 }
                 router.push('/dashboard');
             }
-        } catch (error) {
+        } catch (error: any) {
             console.error("Registration Error:", error);
-            alert("Failed to register. Please try again.");
+            setSubmitError(error?.message || 'Failed to register. Please verify your details and try again.');
         } finally {
             setIsLoading(false);
         }
@@ -233,13 +244,10 @@ export default function Register() {
                 <div className="absolute bottom-[-10%] left-[-10%] w-[500px] h-[500px] bg-[#D4AF37]/10 rounded-full blur-[120px]" />
             </div>
 
-            <div className="container mx-auto px-6 py-12 relative z-10">
+            <div className="container mx-auto px-4 sm:px-6 pt-24 pb-12 relative z-10">
 
-                {/* Header */}
-                <div className="mb-12 flex justify-between items-center">
-                    <Link href="/" className="inline-flex items-center hover:opacity-90 transition-opacity">
-                        <BrandLogo size="md" />
-                    </Link>
+                {/* Account Switch Bar (avoids duplicating global navbar logo) */}
+                <div className="mb-8 flex justify-end items-center">
                     <div className="text-sm text-slate-600 dark:text-gray-400">
                         Already have an account? <Link href="/login" className="text-brand-yellow hover:underline font-bold">Log In</Link>
                     </div>
@@ -302,10 +310,16 @@ export default function Register() {
                         </div>
                     ) : (
                         // STEP 2: REGISTRATION FORM
-                        <div className="animate-slide-up max-w-xl mx-auto bg-white dark:bg-black/40 backdrop-blur-md p-8 md:p-12 rounded-3xl border border-slate-200 dark:border-white/10 shadow-xl">
-                            <button onClick={() => { setRole(null); setDriverStep(1); }} className="text-slate-500 hover:text-slate-900 dark:text-gray-500 dark:hover:text-white mb-8 flex items-center gap-2 text-sm font-medium transition-colors">
+                        <div className="animate-slide-up w-full max-w-xl mx-auto bg-white dark:bg-black/40 backdrop-blur-md p-5 sm:p-8 md:p-12 rounded-3xl border border-slate-200 dark:border-white/10 shadow-xl">
+                            <button onClick={() => { setRole(null); setDriverStep(1); setSubmitError(null); }} className="text-slate-500 hover:text-slate-900 dark:text-gray-500 dark:hover:text-white mb-6 flex items-center gap-2 text-sm font-medium transition-colors">
                                 ← Back to roles
                             </button>
+
+                            {submitError && (
+                                <div className="mb-6 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm font-medium text-red-600 dark:text-red-400">
+                                    {submitError}
+                                </div>
+                            )}
 
                             <h2 className="text-3xl font-bold mb-2 capitalize text-slate-900 dark:text-white">
                                 Join as {role === 'vehicle_owner' ? 'Vehicle Owner' : role}
@@ -321,7 +335,7 @@ export default function Register() {
                                 {/* Common Fields - Simplified for Passenger & Vehicle Owner */}
                                 {(role === 'passenger' || role === 'vehicle_owner') && (
                                     <div className="space-y-6 animate-fade-in">
-                                        <div className="grid grid-cols-2 gap-4">
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                             <div className="space-y-2">
                                                 <label className="text-xs uppercase tracking-wider text-gray-500 font-bold">First Name</label>
                                                 <input
@@ -565,6 +579,7 @@ export default function Register() {
                                                 />
                                                 <button
                                                     type="button"
+                                                    aria-label={showPassword ? 'Hide password' : 'Show password'}
                                                     className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-500 hover:text-slate-900 dark:hover:text-white"
                                                     onClick={() => setShowPassword(!showPassword)}
                                                 >
@@ -576,6 +591,9 @@ export default function Register() {
                                                 </button>
                                             </div>
                                             {errors.password && <span className="text-red-500 text-xs block">{errors.password.message as string}</span>}
+                                            {!errors.password && passwordVal.length > 0 && !(hasMinLength && hasUppercase && hasLowercase && hasNumber && hasSpecial) && (
+                                                <span className="text-amber-500 text-xs block">Password must meet all 5 security criteria below.</span>
+                                            )}
 
                                             {/* Real-time Password Security Indicators */}
                                             <div className="grid grid-cols-2 gap-2 pt-2 text-[11px]">
@@ -621,6 +639,7 @@ export default function Register() {
                                                 />
                                                 <button
                                                     type="button"
+                                                    aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
                                                     className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-500 hover:text-slate-900 dark:hover:text-white"
                                                     onClick={() => setShowConfirmPassword(!showConfirmPassword)}
                                                 >

@@ -17,7 +17,9 @@ import {
     MapPin, 
     Sparkles, 
     ChevronRight,
-    Briefcase
+    Briefcase,
+    Eye,
+    EyeOff
 } from 'lucide-react';
 import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
@@ -27,6 +29,8 @@ export default function CorporateRegisterPage() {
     const [step, setStep] = useState(1);
     const [isLoading, setIsLoading] = useState(false);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
+    const [showPassword, setShowPassword] = useState(false);
+    const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
     // Form state
     const [formData, setFormData] = useState({
@@ -229,7 +233,7 @@ export default function CorporateRegisterPage() {
                     )}
 
                     {step === 1 && (
-                        <form onSubmit={handleNext} className="space-y-6">
+                        <form onSubmit={handleNext} noValidate className="space-y-6">
                             <div className="border-b border-slate-200 dark:border-white/10 pb-4 mb-6">
                                 <h2 className="text-xl font-bold flex items-center gap-2">
                                     <Building2 className="w-5 h-5 text-brand-yellow" />
@@ -392,7 +396,7 @@ export default function CorporateRegisterPage() {
                     )}
 
                     {step === 2 && (
-                        <form onSubmit={handleNext} className="space-y-6">
+                        <form onSubmit={handleNext} noValidate className="space-y-6">
                             <div className="border-b border-slate-200 dark:border-white/10 pb-4 mb-6">
                                 <h2 className="text-xl font-bold flex items-center gap-2">
                                     <ShieldCheck className="w-5 h-5 text-brand-yellow" />
@@ -426,14 +430,30 @@ export default function CorporateRegisterPage() {
                                     <div className="relative">
                                         <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500 z-10 pointer-events-none" />
                                         <input
-                                            type="password"
+                                            type={showPassword ? 'text' : 'password'}
                                             name="password"
                                             value={formData.password}
                                             onChange={handleChange}
-                                            placeholder="••••••••"
+                                            placeholder="Min. 8 chars (A-Z, a-z, 0-9, symbol)"
+                                            minLength={8}
                                             required
-                                            className="w-full bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/10 rounded-xl !pl-11 pr-4 py-3.5 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-brand-yellow focus:ring-1 focus:ring-brand-yellow transition-all duration-300"
+                                            className="w-full bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/10 rounded-xl !pl-11 pr-11 py-3.5 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-brand-yellow focus:ring-1 focus:ring-brand-yellow transition-all duration-300"
                                         />
+                                        <button
+                                            type="button"
+                                            aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                            onClick={() => setShowPassword((prev) => !prev)}
+                                            className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-900 dark:hover:text-white"
+                                        >
+                                            {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                                        </button>
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-1 pt-2 text-[11px]">
+                                        <span className={formData.password.length >= 8 ? 'text-emerald-500 font-medium' : 'text-slate-500'}>• 8+ characters</span>
+                                        <span className={/[A-Z]/.test(formData.password) ? 'text-emerald-500 font-medium' : 'text-slate-500'}>• Uppercase</span>
+                                        <span className={/[a-z]/.test(formData.password) ? 'text-emerald-500 font-medium' : 'text-slate-500'}>• Lowercase</span>
+                                        <span className={/\d/.test(formData.password) ? 'text-emerald-500 font-medium' : 'text-slate-500'}>• Number</span>
+                                        <span className={`col-span-2 ${/[^A-Za-z0-9]/.test(formData.password) ? 'text-emerald-500 font-medium' : 'text-slate-500'}`}>• Special character (!@#$%^&*)</span>
                                     </div>
                                 </div>
 
@@ -444,14 +464,23 @@ export default function CorporateRegisterPage() {
                                     <div className="relative">
                                         <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500 z-10 pointer-events-none" />
                                         <input
-                                            type="password"
+                                            type={showConfirmPassword ? 'text' : 'password'}
                                             name="confirmPassword"
                                             value={formData.confirmPassword}
                                             onChange={handleChange}
-                                            placeholder="••••••••"
+                                            placeholder="Re-enter your password"
+                                            minLength={8}
                                             required
-                                            className="w-full bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/10 rounded-xl !pl-11 pr-4 py-3.5 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-brand-yellow focus:ring-1 focus:ring-brand-yellow transition-all duration-300"
+                                            className="w-full bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/10 rounded-xl !pl-11 pr-11 py-3.5 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-brand-yellow focus:ring-1 focus:ring-brand-yellow transition-all duration-300"
                                         />
+                                        <button
+                                            type="button"
+                                            aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                                            onClick={() => setShowConfirmPassword((prev) => !prev)}
+                                            className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-900 dark:hover:text-white"
+                                        >
+                                            {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                                        </button>
                                     </div>
                                 </div>
                             </div>
@@ -488,8 +517,12 @@ export default function CorporateRegisterPage() {
                                     onChange={handleChange}
                                     className="w-4 h-4 rounded border-gray-600 text-brand-yellow focus:ring-brand-yellow bg-brand-black"
                                 />
-                                <label htmlFor="agreeTerms" className="text-xs text-gray-300">
-                                    I agree to the <Link href="/terms-of-service" className="text-brand-yellow underline">Cabi for Business Terms</Link> and authorize corporate travel billing.
+                                <label htmlFor="agreeTerms" className="text-xs text-slate-700 dark:text-gray-300">
+                                    I agree to the{' '}
+                                    <Link href="/terms-of-service" target="_blank" className="text-brand-yellow underline font-semibold">
+                                        Cabi for Business Terms
+                                    </Link>{' '}
+                                    and authorize corporate travel billing.
                                 </label>
                             </div>
 

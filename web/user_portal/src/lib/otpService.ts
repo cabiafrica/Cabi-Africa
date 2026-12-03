@@ -1,8 +1,10 @@
 import nodemailer from 'nodemailer';
 import * as jwt from 'jsonwebtoken';
+import crypto from 'crypto';
 import { prisma } from '@/lib/prisma';
 
 const OTP_TTL_MS = 10 * 60 * 1000;
+const memoryOtpStore = new Map<string, { code: string; expiresAt: number }>();
 
 function getJwtSecret(): string {
     return (
@@ -121,19 +123,31 @@ export async function sendSmsMessage(
     return { delivered: true, mode: 'africastalking' };
 }
 
-export async function generateAndStoreOtp(identifier: string, purpose: string): Promise<string> {
-    const code = String(Math.floor(100000 + Math.random() * 900000));
-    const key = `otp:${purpose}:${identifier.trim().toLowerCase()}`;
-    const value = JSON.stringify({
-        code,
-        expiresAt: Date.now() + OTP_TTL_MS,
-    });
+function safeCompareOtp(expected: string, provided: string): boolean {
+    const a = Buffer.from(expected.trim());
+    const b = Buffer.from(provided.trim());
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
 
-    await prisma.setting.upsert({
-        where: { key },
-        update: { value },
-        create: { key, value },
-    });
+export async function generateAndStoreOtp(identifier: string, purpose: string): Promise<string> {
+    const code = String(crypto.randomInt(100000, 1000000));
+    const key = `otp:${purpose}:${identifier.trim().toLowerCase()}`;
+    const expiresAt = Date.now() + OTP_TTL_MS;
+    const value = JSON.stringify({ code, expiresAt });
+
+    try {
+        await prisma.setting.upsert({
+            where: { key },
+            update: { value },
+            create: { key, value },
+        });
+    } catch (err) {
+        if (process.env.NODE_ENV !== 'production' || process.env.ALLOW_MEMORY_OTP_FALLBACK === 'true') {
+            memoryOtpStore.set(key, { code, expiresAt });
+        } else {
+            throw err;
+        }
+    }
 
     return code;
 }
@@ -145,17 +159,41 @@ export async function verifyStoredOtp(
     consume = true
 ): Promise<boolean> {
     const key = `otp:${purpose}:${identifier.trim().toLowerCase()}`;
-    const record = await prisma.setting.findUnique({ where: { key } });
-    if (!record) return false;
+    let parsed: { code: string; expiresAt: number } | null = null;
 
     try {
-        const parsed = (typeof record.value === 'string' ? JSON.parse(record.value) : record.value) as { code: string; expiresAt: number };
+        const record = await prisma.setting.findUnique({ where: { key } });
+        if (record) {
+            parsed = (typeof record.value === 'string' ? JSON.parse(record.value) : record.value) as {
+                code: string;
+                expiresAt: number;
+            };
+        }
+    } catch {
+        // Fallback to memory store only if populated in non-prod/fallback mode
+        parsed = null;
+    }
+
+    if (!parsed && (process.env.NODE_ENV !== 'production' || process.env.ALLOW_MEMORY_OTP_FALLBACK === 'true')) {
+        const mem = memoryOtpStore.get(key);
+        if (mem) {
+            parsed = mem;
+        }
+    }
+
+    if (!parsed) return false;
+
+    try {
         if (Date.now() > parsed.expiresAt) {
-            if (consume) await prisma.setting.delete({ where: { key } }).catch(() => undefined);
+            if (consume) {
+                memoryOtpStore.delete(key);
+                await prisma.setting.delete({ where: { key } }).catch(() => undefined);
+            }
             return false;
         }
-        const match = parsed.code === code.trim();
+        const match = safeCompareOtp(parsed.code, code);
         if (match && consume) {
+            memoryOtpStore.delete(key);
             await prisma.setting.delete({ where: { key } }).catch(() => undefined);
         }
         return match;

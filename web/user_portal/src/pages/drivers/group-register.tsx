@@ -44,9 +44,23 @@ export default function GroupRegistrationPage() {
     ]);
 
     const [errors, setErrors] = useState<any>({});
+    const [submitError, setSubmitError] = useState<string | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
 
     const totalSteps = 3;
+
+    const ORG_TYPE_LABELS: Record<string, string> = {
+        wealth_group: 'Wealth Creation Group',
+        sacco: 'SACCO',
+        fleet: 'Fleet Operator',
+        cooperative: 'Cooperative',
+        other: 'Other Organization',
+    };
+
+    const isValidPhoneInput = (val: string): boolean => {
+        const cleaned = val.trim().replace(/[\s\-().]/g, '');
+        return /^(?:\+254|0)[17]\d{8}$/.test(cleaned) || /^\+\d{9,15}$/.test(cleaned);
+    };
 
     const calculateTotalCost = () => {
         const baseTotal = drivers.length * REGISTRATION_FEE_PER_DRIVER;
@@ -99,16 +113,28 @@ export default function GroupRegistrationPage() {
             if (!organizationData.organizationName.trim()) newErrors.organizationName = 'Organization name is required';
             if (!organizationData.contactPerson.trim()) newErrors.contactPerson = 'Contact person is required';
             if (!organizationData.contactEmail.trim()) newErrors.contactEmail = 'Contact email is required';
-            else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(organizationData.contactEmail)) newErrors.contactEmail = 'Invalid email format';
+            else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(organizationData.contactEmail.trim())) newErrors.contactEmail = 'Invalid email format';
             if (!organizationData.contactPhone.trim()) newErrors.contactPhone = 'Contact phone is required';
+            else if (!isValidPhoneInput(organizationData.contactPhone)) newErrors.contactPhone = 'Enter a valid phone number (e.g. +254712345678)';
             if (!organizationData.organizationType) newErrors.organizationType = 'Organization type is required';
         } else if (step === 2) {
+            const seenEmails = new Set<string>();
+            const seenPhones = new Set<string>();
             drivers.forEach((driver, index) => {
                 if (!driver.firstName.trim()) newErrors[`driver_${index}_firstName`] = 'Required';
                 if (!driver.lastName.trim()) newErrors[`driver_${index}_lastName`] = 'Required';
-                if (!driver.email.trim()) newErrors[`driver_${index}_email`] = 'Required';
-                else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(driver.email)) newErrors[`driver_${index}_email`] = 'Invalid email';
-                if (!driver.phone.trim()) newErrors[`driver_${index}_phone`] = 'Required';
+                const cleanEmail = driver.email.trim().toLowerCase();
+                if (!cleanEmail) newErrors[`driver_${index}_email`] = 'Required';
+                else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) newErrors[`driver_${index}_email`] = 'Invalid email';
+                else if (seenEmails.has(cleanEmail)) newErrors[`driver_${index}_email`] = 'Duplicate email in batch';
+                else seenEmails.add(cleanEmail);
+
+                const cleanPhone = driver.phone.trim().replace(/[\s\-().]/g, '');
+                if (!cleanPhone) newErrors[`driver_${index}_phone`] = 'Required';
+                else if (!isValidPhoneInput(driver.phone)) newErrors[`driver_${index}_phone`] = 'Invalid phone (e.g. +254712345678)';
+                else if (seenPhones.has(cleanPhone)) newErrors[`driver_${index}_phone`] = 'Duplicate phone in batch';
+                else seenPhones.add(cleanPhone);
+
                 if (!driver.vehicleType) newErrors[`driver_${index}_vehicleType`] = 'Required';
             });
         }
@@ -117,40 +143,52 @@ export default function GroupRegistrationPage() {
         return Object.keys(newErrors).length === 0;
     };
 
-    const handleNext = () => {
+    const handleNext = (e: React.MouseEvent<HTMLButtonElement>) => {
+        e.preventDefault();
+        setSubmitError(null);
         if (validateStep(currentStep)) {
             setCurrentStep(prev => Math.min(prev + 1, totalSteps));
         }
     };
 
     const handlePrevious = () => {
+        setSubmitError(null);
         setCurrentStep(prev => Math.max(prev - 1, 1));
     };
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-
-        if (!validateStep(currentStep)) {
+        if (currentStep !== totalSteps) {
+            return;
+        }
+        if (!validateStep(1) || !validateStep(2)) {
             return;
         }
 
         setIsSubmitting(true);
+        setSubmitError(null);
 
         try {
             const response = await fetch('/api/driver-leads/group-register', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ organization: organizationData, drivers }),
+                body: JSON.stringify({
+                    organizationName: organizationData.organizationName.trim(),
+                    contactPerson: organizationData.contactPerson.trim(),
+                    contactEmail: organizationData.contactEmail.trim(),
+                    contactPhone: organizationData.contactPhone.trim(),
+                    organizationType: organizationData.organizationType,
+                    referralCode: organizationData.referralCode?.trim() || undefined,
+                    drivers,
+                }),
             });
 
+            const result = await response.json().catch(() => ({}));
             if (!response.ok) {
-                const errorData = await response.json();
-                throw new Error(errorData.message || 'Failed to register group');
+                throw new Error(result.error || result.message || 'Failed to register driver group');
             }
 
-            const result = await response.json();
-
-            // Redirect to payment page with registration data
+            // Redirect to onboarding confirmation / payment summary page
             router.push({
                 pathname: '/drivers/register/payment',
                 query: {
@@ -161,9 +199,9 @@ export default function GroupRegistrationPage() {
                     finalAmount: result.finalAmount,
                 },
             });
-        } catch (error) {
+        } catch (error: any) {
             console.error('Registration error:', error);
-            alert('An error occurred during registration. Please try again.');
+            setSubmitError(error?.message || 'An error occurred during registration. Please try again.');
         } finally {
             setIsSubmitting(false);
         }
@@ -455,7 +493,9 @@ export default function GroupRegistrationPage() {
                     </div>
                     <div className="flex justify-between">
                         <span className="text-neutral-600 dark:text-neutral-400">Type:</span>
-                        <span className="font-semibold text-slate-900 dark:text-white capitalize">{organizationData.organizationType}</span>
+                        <span className="font-semibold text-slate-900 dark:text-white">
+                            {ORG_TYPE_LABELS[organizationData.organizationType] || organizationData.organizationType}
+                        </span>
                     </div>
                     <div className="flex justify-between">
                         <span className="text-neutral-600 dark:text-neutral-400">Contact:</span>
@@ -534,6 +574,12 @@ export default function GroupRegistrationPage() {
                     <div className="bg-white dark:bg-card-dark border border-slate-200 dark:border-[#D4AF37]/25 rounded-3xl shadow-2xl p-6 sm:p-8">
                         {renderStepIndicator()}
 
+                        {submitError && (
+                            <div className="mb-6 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm font-medium text-red-600 dark:text-red-400">
+                                {submitError}
+                            </div>
+                        )}
+
                         <form onSubmit={handleSubmit}>
                             {currentStep === 1 && renderStep1()}
                             {currentStep === 2 && renderStep2()}
@@ -542,6 +588,7 @@ export default function GroupRegistrationPage() {
                             <div className="mt-8 flex justify-between">
                                 {currentStep > 1 && (
                                     <button
+                                        key="group-prev-btn"
                                         type="button"
                                         onClick={handlePrevious}
                                         className="px-6 py-3 border border-slate-300 dark:border-white/15 rounded-xl text-neutral-700 dark:text-neutral-300 font-bold hover:border-[#D4AF37]/50 transition-colors"
@@ -552,6 +599,7 @@ export default function GroupRegistrationPage() {
 
                                 {currentStep < totalSteps ? (
                                     <button
+                                        key="group-next-btn"
                                         type="button"
                                         onClick={handleNext}
                                         className="ml-auto px-7 py-3 bg-[#D4AF37] hover:bg-[#ffe088] text-black font-extrabold rounded-xl transition-colors shadow-lg"
@@ -560,6 +608,7 @@ export default function GroupRegistrationPage() {
                                     </button>
                                 ) : (
                                     <button
+                                        key="group-submit-btn"
                                         type="submit"
                                         disabled={isSubmitting}
                                         className="ml-auto px-8 py-3 bg-[#D4AF37] hover:bg-[#ffe088] disabled:bg-neutral-500 text-black font-extrabold rounded-xl transition-colors flex items-center shadow-lg"
@@ -573,7 +622,7 @@ export default function GroupRegistrationPage() {
                                                 Processing...
                                             </>
                                         ) : (
-                                            'Proceed to Payment'
+                                            'Complete Group Registration'
                                         )}
                                     </button>
                                 )}

@@ -41,14 +41,17 @@ interface GroupRegistrationResponse {
 }
 
 const MAX_DRIVERS_PER_GROUP = 50;
-const ALLOWED_ORG_TYPES = new Set(['sacco', 'fleet', 'cooperative', 'other']);
+const ALLOWED_ORG_TYPES = new Set(['wealth_group', 'sacco', 'fleet', 'cooperative', 'other']);
 const ALLOWED_VEHICLE_TYPES = new Set(['car', 'motorcycle', 'tuktuk', 'standard', 'premium', 'xl', 'boda']);
 
-async function verifyRecaptchaToken(token: string): Promise<boolean> {
+async function verifyRecaptchaToken(token?: string): Promise<boolean> {
     const secret = process.env.RECAPTCHA_SECRET_KEY;
     if (!secret) {
-        // Only allow non-production bypass when secret key is not configured
-        return process.env.NODE_ENV !== 'production' ? token.trim().length >= 6 : token.trim().length >= 20;
+        // When reCAPTCHA is not configured in the environment, rely on IP rate limiting
+        return true;
+    }
+    if (!token || typeof token !== 'string' || token.trim().length < 10) {
+        return false;
     }
     try {
         const res = await fetch('https://www.google.com/recaptcha/api/siteverify', {
@@ -83,7 +86,20 @@ export default async function handler(
     }
 
     try {
-        const data: GroupRegistrationRequest = req.body ?? {};
+        const rawBody: any = req.body ?? {};
+        // Support both flat payload and nested { organization, drivers } payload cleanly
+        const orgSource = rawBody.organization && typeof rawBody.organization === 'object' ? rawBody.organization : rawBody;
+        const data: GroupRegistrationRequest = {
+            organizationName: orgSource.organizationName ?? rawBody.organizationName,
+            contactPerson: orgSource.contactPerson ?? rawBody.contactPerson,
+            contactEmail: orgSource.contactEmail ?? rawBody.contactEmail,
+            contactPhone: orgSource.contactPhone ?? rawBody.contactPhone,
+            organizationType: orgSource.organizationType ?? rawBody.organizationType,
+            referralCode: orgSource.referralCode ?? rawBody.referralCode,
+            drivers: rawBody.drivers,
+            recaptchaToken: rawBody.recaptchaToken || '',
+        };
+
         const orgName = typeof data.organizationName === 'string' ? data.organizationName.trim() : '';
         const contactPerson = typeof data.contactPerson === 'string' ? data.contactPerson.trim() : '';
         const contactEmail = normalizeEmail(data.contactEmail);
@@ -115,7 +131,7 @@ export default async function handler(
         if (!ALLOWED_ORG_TYPES.has(orgType)) {
             return res.status(400).json({
                 success: false,
-                error: 'Invalid organization type. Allowed: sacco, fleet, cooperative, other.',
+                error: 'Invalid organization type. Allowed: wealth_group, sacco, fleet, cooperative, other.',
             });
         }
 
@@ -181,14 +197,7 @@ export default async function handler(
             sanitizedDrivers.push({ firstName, lastName, email, phone, vehicleType });
         }
 
-        // Validate reCAPTCHA token
-        if (!data.recaptchaToken || typeof data.recaptchaToken !== 'string') {
-            return res.status(400).json({
-                success: false,
-                error: 'reCAPTCHA verification is required.',
-            });
-        }
-
+        // Validate reCAPTCHA token when configured
         const recaptchaOk = await verifyRecaptchaToken(data.recaptchaToken);
         if (!recaptchaOk) {
             return res.status(400).json({

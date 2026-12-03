@@ -583,6 +583,7 @@ export const LoginPage = () => {
                   />
                   <button
                     type="button"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
                     onClick={() => setShowPassword(!showPassword)}
                     className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-500 hover:text-white transition-colors focus:outline-none"
                   >
@@ -608,7 +609,7 @@ export const LoginPage = () => {
                 {loading ? 'Authenticating...' : 'Sign In'}
               </button>
 
-              {typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && (
+              {import.meta.env.DEV && typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && (
                 <button
                   type="button"
                   onClick={() => {

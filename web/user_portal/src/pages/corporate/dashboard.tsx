@@ -137,9 +137,36 @@ export default function CorporateDashboardPage() {
     const [memberSearch, setMemberSearch] = useState('');
     const [tripFilter, setTripFilter] = useState<'ALL' | 'FLAGGED' | 'APPROVED'>('ALL');
 
+    const getCorpToken = (): string | null => {
+        if (typeof window === 'undefined') return null;
+        return (
+            localStorage.getItem('cabi_corp_token') ||
+            localStorage.getItem('authToken') ||
+            localStorage.getItem('token')
+        );
+    };
+
+    const getCorpAuthHeaders = (includeJson = false): Record<string, string> => {
+        const token = getCorpToken();
+        return {
+            ...(includeJson ? { 'Content-Type': 'application/json' } : {}),
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        };
+    };
+
     const fetchDashboardData = async () => {
+        const token = getCorpToken();
+        if (!token) {
+            router.replace('/corporate/login');
+            return;
+        }
+        const headers = getCorpAuthHeaders(false);
         try {
-            const res = await fetch(`/api/corporate/overview?orgId=${targetOrgId}`);
+            const res = await fetch(`/api/corporate/overview?orgId=${targetOrgId}`, { headers });
+            if (res.status === 401 || res.status === 403) {
+                router.replace('/corporate/login');
+                return;
+            }
             const json = await res.json();
             if (json.success) {
                 setAccount(json.data.account);
@@ -166,21 +193,21 @@ export default function CorporateDashboardPage() {
             }
 
             // Fetch full members
-            const memRes = await fetch(`/api/corporate/members?orgId=${targetOrgId}`);
+            const memRes = await fetch(`/api/corporate/members?orgId=${targetOrgId}`, { headers });
             const memJson = await memRes.json();
             if (memJson.success) {
                 setMembers(memJson.data);
             }
 
             // Fetch full trips
-            const tripRes = await fetch(`/api/corporate/rides?orgId=${targetOrgId}`);
+            const tripRes = await fetch(`/api/corporate/rides?orgId=${targetOrgId}`, { headers });
             const tripJson = await tripRes.json();
             if (tripJson.success) {
                 setTrips(tripJson.data);
             }
 
             // Fetch transactions
-            const walRes = await fetch(`/api/corporate/wallet?orgId=${targetOrgId}`);
+            const walRes = await fetch(`/api/corporate/wallet?orgId=${targetOrgId}`, { headers });
             const walJson = await walRes.json();
             if (walJson.success) {
                 setTransactions(walJson.data.transactions);
@@ -194,8 +221,9 @@ export default function CorporateDashboardPage() {
     };
 
     useEffect(() => {
+        if (!router.isReady) return;
         fetchDashboardData();
-    }, [targetOrgId]);
+    }, [router.isReady, targetOrgId]);
 
     const handleInviteSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -203,7 +231,7 @@ export default function CorporateDashboardPage() {
         try {
             const res = await fetch(`/api/corporate/members?orgId=${targetOrgId}`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: getCorpAuthHeaders(true),
                 body: JSON.stringify(inviteForm)
             });
             const data = await res.json();
@@ -234,7 +262,7 @@ export default function CorporateDashboardPage() {
         try {
             const res = await fetch(`/api/corporate/wallet?orgId=${targetOrgId}`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: getCorpAuthHeaders(true),
                 body: JSON.stringify({
                     amount: topUpAmount,
                     paymentMethod: topUpMethod,
@@ -265,7 +293,7 @@ export default function CorporateDashboardPage() {
         try {
             const res = await fetch(`/api/corporate/policy?orgId=${targetOrgId}`, {
                 method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
+                headers: getCorpAuthHeaders(true),
                 body: JSON.stringify(policyForm)
             });
             const data = await res.json();
@@ -285,7 +313,7 @@ export default function CorporateDashboardPage() {
         try {
             const res = await fetch(`/api/corporate/rides?orgId=${targetOrgId}`, {
                 method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
+                headers: getCorpAuthHeaders(true),
                 body: JSON.stringify({ tripId, status, reviewedBy: account?.companyName || 'Admin' })
             });
             const data = await res.json();
@@ -304,7 +332,7 @@ export default function CorporateDashboardPage() {
         try {
             const res = await fetch(`/api/corporate/account?orgId=${targetOrgId}`, {
                 method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
+                headers: getCorpAuthHeaders(true),
                 body: JSON.stringify(settingsForm)
             });
             const data = await res.json();
@@ -382,7 +410,7 @@ export default function CorporateDashboardPage() {
 
             const res = await fetch(`/api/corporate/members?orgId=${targetOrgId}`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: getCorpAuthHeaders(true),
                 body: JSON.stringify({
                     bulk: true,
                     members: payload,

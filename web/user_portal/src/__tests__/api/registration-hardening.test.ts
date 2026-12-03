@@ -36,6 +36,8 @@ import { signUserToken, verifyUserToken } from '../../lib/serverAuth';
 import { resetRateLimitsForTest } from '../../lib/registrationSecurity';
 import { corporateService } from '../../lib/corporateService';
 import authRegisterHandler from '../../pages/api/auth/register';
+import sendOtpHandler from '../../pages/api/auth/send-otp';
+import verifyOtpHandler from '../../pages/api/auth/verify-otp';
 import driverRegisterHandler from '../../pages/api/driver-leads/register';
 import completeAppHandler from '../../pages/api/driver-leads/complete-application';
 import groupRegisterHandler from '../../pages/api/driver-leads/group-register';
@@ -419,5 +421,70 @@ describe('4. Corporate Registration & Invites Hardening', () => {
         expect(acceptRes.statusCode).toBe(200);
         expect(acceptRes.body.data.userId).toBe('u-mercy');
         expect(acceptRes.body.data.status).toBe('ACTIVE');
+    });
+});
+
+describe('5. OTP & Social Handle Validation Hardening', () => {
+    it('rejects malformed email/phone on /api/auth/send-otp and never leaks Prisma internals on DB outage', async () => {
+        const badRes = createMockRes();
+        await sendOtpHandler(
+            createMockReq({ body: { email: 'not-an-email', phone: 'badphone' } }),
+            badRes
+        );
+        expect(badRes.statusCode).toBe(400);
+
+        const prevEnv = process.env.NODE_ENV;
+        (process.env as any).NODE_ENV = 'production';
+        mockPrisma.setting.upsert.mockRejectedValueOnce(new Error('FATAL: tenant postgres.secret-host not found'));
+        try {
+            const dbFailRes = createMockRes();
+            await sendOtpHandler(
+                createMockReq({
+                    headers: { 'x-forwarded-for': '198.51.100.77' },
+                    body: { email: 'valid@example.com', phone: '+254712345678' },
+                }),
+                dbFailRes
+            );
+            expect(dbFailRes.statusCode).toBe(503);
+            expect(JSON.stringify(dbFailRes.body)).not.toContain('postgres');
+            expect(JSON.stringify(dbFailRes.body)).not.toContain('prisma');
+        } finally {
+            (process.env as any).NODE_ENV = prevEnv;
+        }
+    });
+
+    it('enforces 6-digit numeric format on /api/auth/verify-otp', async () => {
+        const res = createMockRes();
+        await verifyOtpHandler(
+            createMockReq({ body: { identifier: '+254712345678', code: 'abc' } }),
+            res
+        );
+        expect(res.statusCode).toBe(400);
+    });
+
+    it('normalizes safe @handles on /api/organizations/register while still blocking javascript: URLs', async () => {
+        mockPrisma.organizations.findFirst.mockResolvedValue(null);
+        mockPrisma.organizations.create.mockResolvedValue({ id: 'org-02', name: 'Handle Org' });
+
+        const okRes = createMockRes();
+        await orgRegisterHandler(
+            createMockReq({
+                headers: { 'x-forwarded-for': '198.51.100.88' },
+                body: {
+                    orgName: 'Handle Org',
+                    email: 'ops@handleorg.co.ke',
+                    regNumber: 'REG-2026-002',
+                    website: 'https://handleorg.co.ke',
+                    twitter: '@handleorg',
+                    instagram: '@handleorg_ke',
+                    members: [{ name: 'Founder', contact: '+254712345678', position: 'Chair' }],
+                },
+            }),
+            okRes
+        );
+        expect(okRes.statusCode).toBe(201);
+        const createArg = mockPrisma.organizations.create.mock.calls[0][0];
+        expect(createArg.data.twitter).toBe('https://x.com/handleorg');
+        expect(createArg.data.instagram).toBe('https://instagram.com/handleorg_ke');
     });
 });

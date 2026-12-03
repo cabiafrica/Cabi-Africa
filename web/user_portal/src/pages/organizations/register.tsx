@@ -162,7 +162,7 @@ export default function RegisterOrganization() {
         }
     });
 
-    const { fields } = useFieldArray({
+    const { fields, append: appendMember, remove: removeMember } = useFieldArray({
         control,
         name: "members"
     });
@@ -173,7 +173,9 @@ export default function RegisterOrganization() {
     });
 
     const [isLoading, setIsLoading] = useState(false);
-    const [brandColor, setBrandColor] = useState<string>('');
+    const [brandColor, setBrandColor] = useState<string>('#D4AF37');
+    const [submitError, setSubmitError] = useState<string | null>(null);
+    const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
     // OrgType removed
 
     // Helper to extract color from image
@@ -201,6 +203,8 @@ export default function RegisterOrganization() {
 
     const onSubmit = async (data: any) => {
         setIsLoading(true);
+        setSubmitError(null);
+        setSubmitSuccess(null);
 
         try {
             const payload = {
@@ -212,7 +216,7 @@ export default function RegisterOrganization() {
                 twitter: data.twitter,
                 facebook: data.facebook,
                 instagram: data.instagram,
-                primaryColor: brandColor,
+                primaryColor: brandColor || '#D4AF37',
                 members: data.members,
                 subgroups: data.subgroups
             };
@@ -229,13 +233,13 @@ export default function RegisterOrganization() {
                 throw new Error(result.error || 'Registration failed');
             }
 
-            console.log("Organization Registration Success:", result);
-            alert('Organization registered successfully! You can now access your dashboard.');
-            router.push('/dashboard');
-
+            setSubmitSuccess('Organization registered successfully! Redirecting to dashboard...');
+            setTimeout(() => {
+                router.push('/dashboard');
+            }, 1500);
         } catch (error: any) {
             console.error("Registration failed:", error);
-            alert(`Error: ${error.message}`);
+            setSubmitError(error?.message || 'Registration failed. Please verify your details and try again.');
         } finally {
             setIsLoading(false);
         }
@@ -288,16 +292,28 @@ export default function RegisterOrganization() {
                         ></div>
 
                         <form onSubmit={handleSubmit(onSubmit)} className="space-y-8">
+                            {submitError && (
+                                <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm font-medium text-red-400">
+                                    {submitError}
+                                </div>
+                            )}
+                            {submitSuccess && (
+                                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm font-medium text-emerald-400">
+                                    {submitSuccess}
+                                </div>
+                            )}
 
                             {/* Basic Details & Branding */}
                             <div className="space-y-6">
                                 <h3 className="text-xl font-bold border-b border-white/10 pb-2">Organization Details</h3>
 
                                 {/* Branding */}
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 bg-white/5 p-4 rounded-xl border border-white/5">
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-6 bg-white/5 p-4 rounded-xl border border-white/5">
                                     <div className="space-y-2">
-                                        <label className="text-xs uppercase tracking-wider text-gray-500 font-bold">Profile Photo (Logo)</label>
+                                        <label htmlFor="org-logo-input" className="text-xs uppercase tracking-wider text-gray-400 font-bold">Profile Photo (Logo)</label>
                                         <input
+                                            id="org-logo-input"
+                                            aria-label="Upload Organization Profile Photo Logo"
                                             type="file"
                                             accept="image/*"
                                             {...register('logo', {
@@ -308,22 +324,34 @@ export default function RegisterOrganization() {
                                                 }
                                             })}
                                             className="block w-full text-xs text-gray-400 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-[#D4AF37]/20 file:text-[#FACC15] hover:file:bg-[#D4AF37]/30"
-                                            style={brandColor ? {
-                                                // We can't easily style the file input pseudo-element directly with inline styles, 
-                                                // so we'll leave it or user global CSS, but for now standard class is fine.
-                                            } : {}}
                                         />
-                                        <p className="text-[10px] text-gray-600">Square image, min 200x200px (PNG/JPG)</p>
+                                        <p className="text-[10px] text-gray-500">Square image, min 200x200px (PNG/JPG)</p>
                                     </div>
                                     <div className="space-y-2">
-                                        <label className="text-xs uppercase tracking-wider text-gray-500 font-bold">Cover Image (Banner)</label>
+                                        <label htmlFor="org-banner-input" className="text-xs uppercase tracking-wider text-gray-400 font-bold">Cover Image (Banner)</label>
                                         <input
+                                            id="org-banner-input"
+                                            aria-label="Upload Organization Cover Image Banner"
                                             type="file"
                                             accept="image/*"
                                             {...register('banner')}
                                             className="block w-full text-xs text-gray-400 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-[#D4AF37]/20 file:text-[#FACC15] hover:file:bg-[#D4AF37]/30"
                                         />
-                                        <p className="text-[10px] text-gray-600">Wide image, min 1200x400px (PNG/JPG)</p>
+                                        <p className="text-[10px] text-gray-500">Wide image, min 1200x400px (PNG/JPG)</p>
+                                    </div>
+                                    <div className="space-y-2">
+                                        <label htmlFor="org-primary-color" className="text-xs uppercase tracking-wider text-gray-400 font-bold">Primary Brand Color</label>
+                                        <div className="flex items-center gap-3">
+                                            <input
+                                                id="org-primary-color"
+                                                aria-label="Organization Primary Brand Color"
+                                                type="color"
+                                                value={brandColor || '#D4AF37'}
+                                                onChange={(e) => setBrandColor(e.target.value)}
+                                                className="h-10 w-14 rounded-lg border border-white/15 bg-transparent cursor-pointer"
+                                            />
+                                            <span className="text-xs font-mono text-gray-300">{brandColor || '#D4AF37'}</span>
+                                        </div>
                                     </div>
                                 </div>
 
@@ -411,7 +439,10 @@ export default function RegisterOrganization() {
                                     <p className="text-sm text-brand-yellow mb-2">Government Registration Certificate</p>
                                     <p className="text-xs text-gray-400 mb-4">Please upload your official registration document. If not provided, your organization will be marked as <span className="text-red-400 font-bold">Unverified</span> until submitted.</p>
                                     <input
+                                        id="org-reg-certificate"
+                                        aria-label="Upload Government Registration Certificate"
                                         type="file"
+                                        accept="image/*,application/pdf"
                                         {...register('regCertificate')}
                                         className="block w-full text-sm text-gray-400
                                           file:mr-4 file:py-2 file:px-4
@@ -433,10 +464,31 @@ export default function RegisterOrganization() {
 
                             {/* Founding Members */}
                             <div className="space-y-6">
-                                <h3 className="text-xl font-bold border-b border-white/10 pb-2">Founding Members (Min. 3)</h3>
+                                <div className="flex justify-between items-center border-b border-white/10 pb-2">
+                                    <h3 className="text-xl font-bold">Founding Members (Min. 3)</h3>
+                                    <button
+                                        type="button"
+                                        onClick={() => appendMember({ name: '', contact: '', position: 'Member', isDistressResponder: false })}
+                                        disabled={fields.length >= 25}
+                                        className="text-sm bg-white/10 hover:bg-white/20 disabled:opacity-50 px-3 py-1.5 rounded-lg transition-colors"
+                                    >
+                                        + Add Member
+                                    </button>
+                                </div>
                                 <div className="grid gap-4">
                                     {fields.map((field, index) => (
-                                        <MemberRow key={field.id} index={index} register={register} setValue={setValue} />
+                                        <div key={field.id} className="relative">
+                                            {index >= 3 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => removeMember(index)}
+                                                    className="absolute top-3 right-3 z-30 text-xs text-red-400 hover:text-red-300 bg-red-500/10 px-2 py-1 rounded"
+                                                >
+                                                    Remove
+                                                </button>
+                                            )}
+                                            <MemberRow index={index} register={register} setValue={setValue} />
+                                        </div>
                                     ))}
                                 </div>
                             </div>

@@ -75,29 +75,37 @@ export class UserService {
         return cached;
     }
 
-    async createAdminUser(userData: Omit<AdminUser, 'id'>): Promise<AdminUser> {
+    async createAdminUser(userData: Omit<AdminUser, 'id'> & { phone?: string }): Promise<AdminUser> {
         let created: AdminUser;
         try {
-            const res = await apiClient.post('/admin/users', { 
-                email: userData.email, 
+            const res = await apiClient.post('/admin/users', {
+                email: userData.email,
                 roles: userData.roles,
+                ...(userData.phone ? { phone: userData.phone } : {}),
                 directGrants: userData.directGrants || [],
-                directRevokes: userData.directRevokes || []
+                directRevokes: userData.directRevokes || [],
             });
             created = res.data;
-        } catch (err) {
-            console.warn('[UserService] Upstream user creation failed, caching locally');
+        } catch (err: any) {
+            // Never swallow HTTP 4xx RBAC/validation/conflict rejections from backend
+            if (err?.response && err.response.status >= 400 && err.response.status < 500) {
+                throw err;
+            }
+            if (!import.meta.env.DEV) {
+                throw err;
+            }
+            console.warn('[UserService] Local dev fallback: upstream /admin/users unreachable');
             created = {
                 id: 'admin-' + Math.random().toString(36).substring(2, 9),
                 email: userData.email,
                 roles: userData.roles || [],
                 directGrants: userData.directGrants || [],
-                directRevokes: userData.directRevokes || []
+                directRevokes: userData.directRevokes || [],
             };
         }
 
         const users = this.getCachedUsers();
-        const existingIdx = users.findIndex(u => u.email.toLowerCase() === created.email.toLowerCase());
+        const existingIdx = users.findIndex((u) => u.email.toLowerCase() === created.email.toLowerCase());
         if (existingIdx !== -1) {
             users[existingIdx] = { ...users[existingIdx], ...created };
         } else {
@@ -110,11 +118,13 @@ export class UserService {
     async updateUserRoles(userId: string, roleIds: string[]): Promise<void> {
         try {
             await apiClient.put(`/admin/users/${userId}/roles`, { roles: roleIds });
-        } catch {
-            // fallback
+        } catch (err: any) {
+            if ((err?.response && err.response.status >= 400 && err.response.status < 500) || !import.meta.env.DEV) {
+                throw err;
+            }
         }
         const users = this.getCachedUsers();
-        const target = users.find(u => u.id === userId);
+        const target = users.find((u) => u.id === userId);
         if (target) {
             target.roles = roleIds;
             this.saveCachedUsers(users);
@@ -124,11 +134,13 @@ export class UserService {
     async updateUserDirectPermissions(userId: string, grants: string[], revokes: string[]): Promise<void> {
         try {
             await apiClient.put(`/admin/users/${userId}/permissions`, { grants, revokes });
-        } catch {
-            // fallback
+        } catch (err: any) {
+            if ((err?.response && err.response.status >= 400 && err.response.status < 500) || !import.meta.env.DEV) {
+                throw err;
+            }
         }
         const users = this.getCachedUsers();
-        const target = users.find(u => u.id === userId);
+        const target = users.find((u) => u.id === userId);
         if (target) {
             target.directGrants = grants;
             target.directRevokes = revokes;
@@ -139,8 +151,11 @@ export class UserService {
     async resendAdminActivation(email: string): Promise<void> {
         try {
             await apiClient.post(`/admin/users/${encodeURIComponent(email)}/resend-activation`);
-        } catch (err) {
-            console.warn('[UserService] Upstream resend activation failed or fallback handled');
+        } catch (err: any) {
+            if ((err?.response && err.response.status >= 400 && err.response.status < 500) || !import.meta.env.DEV) {
+                throw err;
+            }
+            console.warn('[UserService] Local dev fallback: upstream resend activation unreachable');
         }
     }
 

@@ -1,22 +1,49 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { generateAndStoreOtp, sendEmailMessage, sendSmsMessage } from '@/lib/otpService';
+import { applyCorsHeaders } from '@/lib/serverAuth';
+import {
+    enforceRateLimit,
+    isValidEmail,
+    isValidPhone,
+    normalizeEmail,
+    normalizePhone,
+} from '@/lib/registrationSecurity';
+
+const ALLOWED_PURPOSES = new Set(['registration', 'login', 'password_reset', 'verification']);
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+    if (applyCorsHeaders(req, res, 'POST, OPTIONS')) {
+        return;
+    }
+
     if (req.method !== 'POST') {
         return res.status(405).json({ message: 'Method not allowed' });
     }
 
+    if (!enforceRateLimit(req, res, 'auth-send-otp', 5, 15 * 60 * 1000)) {
+        return;
+    }
+
     const { email, phone, purpose = 'registration' } = req.body ?? {};
-    const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
-    const normalizedPhone = typeof phone === 'string' ? phone.trim() : '';
+    const normalizedEmail = normalizeEmail(email);
+    const normalizedPhone = normalizePhone(phone);
+    const cleanPurpose = ALLOWED_PURPOSES.has(String(purpose)) ? String(purpose) : 'registration';
 
     if (!normalizedEmail && !normalizedPhone) {
-        return res.status(400).json({ message: 'Email or phone number is required to send OTP.' });
+        return res.status(400).json({ message: 'A valid email or phone number is required to send OTP.' });
+    }
+
+    if (normalizedEmail && !isValidEmail(normalizedEmail)) {
+        return res.status(400).json({ message: 'Please enter a valid email address.' });
+    }
+
+    if (normalizedPhone && !isValidPhone(normalizedPhone)) {
+        return res.status(400).json({ message: 'Please enter a valid international phone number (e.g. +2547XXXXXXXX).' });
     }
 
     try {
         const primaryIdentifier = normalizedPhone || normalizedEmail;
-        const code = await generateAndStoreOtp(primaryIdentifier, purpose);
+        const code = await generateAndStoreOtp(primaryIdentifier, cleanPurpose);
         const channels: string[] = [];
 
         if (normalizedPhone) {
@@ -49,7 +76,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             ...(process.env.NODE_ENV !== 'production' ? { devOtp: code } : {}),
         });
     } catch (error: any) {
-        console.error('send-otp error:', error);
-        return res.status(500).json({ message: error?.message || 'Failed to send verification code.' });
+        console.error('send-otp error:', error?.message || error);
+        // Never leak internal database or infrastructure details to clients
+        return res.status(503).json({
+            message: 'Verification service is temporarily unavailable. Please try again shortly.',
+        });
     }
 }
