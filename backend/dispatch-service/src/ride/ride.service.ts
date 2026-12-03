@@ -986,7 +986,7 @@ export class RideService implements OnModuleInit {
         const referralServiceUrl =
           process.env.REFERRAL_SERVICE_URL ||
           (process.env.NODE_ENV === 'production'
-            ? 'https://referral-service-746659778850.us-central1.run.app'
+            ? 'http://referral-service:3337'
             : 'http://localhost:3337');
 
         fetch(`${referralServiceUrl}/api/admin/referral/trip-completed`, {
@@ -1018,9 +1018,10 @@ export class RideService implements OnModuleInit {
         // The sacco-service handles the split computation (mandatory% + incentive%),
         // records the ledger entry, and forwards funds to the partner via REST/CSV.
         const saccoServiceUrl =
+          process.env.SACCO_SERVICE_URL ||
           process.env.Sacco_SERVICE_URL ||
           (process.env.NODE_ENV === 'production'
-            ? 'https://sacco-service-746659778850.us-central1.run.app'
+            ? 'http://sacco-service:3338'
             : 'http://localhost:3338');
 
         fetch(`${saccoServiceUrl}/api/sacco/transactions`, {

@@ -2,22 +2,24 @@
 
 ## 🌍 Production Environment Overview
 
-### **Frontends (GCP Cloud Run)**
-| Application | Custom Domain | Cloud Run Service |
-|:---|:---|:---|
-| **User Portal** | [app.cabi.africa](https://app.cabi.africa) | `user-portal` (us-central1) |
-| **Admin Panel** | [admin.cabi.africa](https://admin.cabi.africa) | `admin-panel` (us-central1) |
-| **Dispatch Panel** | [dispatch.cabi.africa](https://dispatch.cabi.africa) | `dispatch-panel` (us-central1) |
+> **Infrastructure Note:** Cabi Africa runs **100% on a DigitalOcean Ubuntu Droplet (`104.248.168.68`, London LON1)** using **Docker Compose + Caddy 2** + **Supabase PostgreSQL (`eu-west-1`)** + **GitHub Actions CI/CD**. Cabi Africa does **not** use Google Cloud Platform (GCP Cloud Run / Cloud Build / Secret Manager) for compute hosting; only standalone Google APIs (**Google Maps Platform** and **Firebase FCM**) and **Google Play Console** are used.
 
-### **Backends (GCP Cloud Run)**
-| Service | Production API URL |
-|:---|:---|
-| **Auth Gateway** | `https://auth-gateway-746659778850.us-central1.run.app/api` |
-| **Dispatch Service** | `https://dispatch-service-746659778850.us-central1.run.app/api` |
-| **Referral Service** | `https://referral-service-746659778850.us-central1.run.app/api` |
-| **Verification Service** | `https://verification-service-746659778850.us-central1.run.app/api/v1/verification` |
-| **Sacco Service** | `https://sacco-service-746659778850.us-central1.run.app/api` |
-| **Driver Lead Service** | `https://driver-lead-service-746659778850.us-central1.run.app/api` |
+### **Frontends (DigitalOcean Droplet via Caddy 2 Auto-SSL)**
+| Application | Custom Domain | Docker Container (Internal Port) |
+|:---|:---|:---|
+| **User Portal** | [cabi.africa](https://cabi.africa) / [app.cabi.africa](https://app.cabi.africa) | `cabi_user_portal` (`8080`) |
+| **Admin Panel** | [admin.cabi.africa](https://admin.cabi.africa) | `cabi_admin_panel` (`8081` → `8080`) |
+| **Dispatch Panel** | [dispatch.cabi.africa](https://dispatch.cabi.africa) | `cabi_dispatch_panel` (`8082` → `8080`) |
+
+### **Backends (DigitalOcean Docker Network `cabi_network` via Caddy 2)**
+| Service | Production Route / Internal Endpoint | Docker Container |
+|:---|:---|:---|
+| **Auth Gateway** | `https://api.cabi.africa/api` (`http://auth-gateway:3030`) | `cabi_auth_gateway` |
+| **Dispatch Service** | `https://api.cabi.africa/api/dispatch*` & `wss://cabi.africa/socket.io` (`http://dispatch-service:3334`) | `cabi_dispatch` |
+| **Verification Service** | `https://api.cabi.africa/api/v1/verification*` (`http://verification-service:3003`) | `cabi_verification` |
+| **Referral Service** | Internal IPC (`http://referral-service:3337`) | `cabi_referral` |
+| **Sacco Service** | Internal IPC (`http://sacco-service:3338`) | `cabi_sacco` |
+| **Redis Cache** | Internal (`redis://redis:6379`) | `cabi_redis` |
 
 ---
 
@@ -51,11 +53,11 @@
     *   Schedule: Daily at 02:00 AM UTC via cron, with 7-day automated retention rotation.
 
 ### **CORS Policy**
-*   **Allowed Origins**: `*.cabi.africa`, `*.cabi-africa.com`, `*.run.app`.
+*   **Allowed Origins**: `https://cabi.africa`, `https://www.cabi.africa`, `https://app.cabi.africa`, `https://admin.cabi.africa`, `https://dispatch.cabi.africa`, `*.cabi-africa.com`.
 *   **Security**: WebSocket gateways are locked down to production domains in `NODE_ENV=production`.
 
 ### **Database & Storage (Supabase)**
-*   **Access**: Through GCP Secret Manager (Secrets: `DATABASE_URL`, `DIRECT_URL`).
+*   **Access**: Managed via GitHub Actions Secrets & production `.env` on the DigitalOcean Droplet (`/opt/cabi-africa/.env` — `DATABASE_URL`, `DIRECT_URL`).
 *   **Pooler**: PgBouncer session pooling on `aws-1-eu-west-1.pooler.supabase.com:6543` with `DIRECT_URL` on port `5432`.
 *   **Storage**: Dedicated `driver-documents` bucket for driver KYC and licenses.
 *   **Hardening**: RLS is enabled on all business-critical tables with `service_role` full access for the backends.
@@ -82,7 +84,7 @@
 *   **Google Play App ID**: `4975500425821662088`
 *   **Active Release**: `1.2.0 (5)`
 *   **Google Play Internal Testing Link**: [https://play.google.com/apps/internaltest/4701264692996746126](https://play.google.com/apps/internaltest/4701264692996746126)
-*   **Base API URL**: `https://www.cabi.africa/api` (with automatic Cloud Run proxy + Supabase Prisma fallback)
+*   **Base API URL**: `https://www.cabi.africa/api` (routed by Caddy 2 on DigitalOcean to `auth-gateway` & `dispatch-service`)
 *   **Android Direct APK (Verified 48.47 MB)**: `https://www.cabi.africa/downloads/Cabi-Drive-Official.apk`
 *   **iOS / iPhone PWA**: `https://www.cabi.africa/apps/driver/index.html` (Safari → Share → Add to Home Screen)
 *   **Sockets**: Use `wss://` for secure production WebSocket communication.
@@ -101,7 +103,7 @@
 *   **Google Play App ID**: `4975837026656133898`
 *   **Active Release**: `1.2.0 (6)`
 *   **Google Play Internal Testing Link**: [https://play.google.com/apps/internaltest/4699590138026876820](https://play.google.com/apps/internaltest/4699590138026876820)
-*   **Base API URL**: `https://www.cabi.africa/api` (with automatic Cloud Run proxy + Supabase Prisma fallback)
+*   **Base API URL**: `https://www.cabi.africa/api` (routed by Caddy 2 on DigitalOcean to `auth-gateway` & `dispatch-service`)
 *   **Android Direct APK (Verified 56.76 MB)**: `https://www.cabi.africa/downloads/Cabi-Go-Official.apk`
 *   **iOS / iPhone PWA**: `https://www.cabi.africa/apps/passenger/index.html` (Safari → Share → Add to Home Screen)
 *   **Cabi Legacy Social Impact Badge**:
@@ -112,22 +114,17 @@
 
 ## 🚀 Post-Launch Maintenance
 
-### **Adding Environment Variables**
-*   **All Services**: Update using `gcloud run services update <service> --set-env-vars=KEY=VALUE --region=us-central1` or the GCP Console.
-*   **Secrets**: Manage via GCP Secret Manager (`gcloud secrets`).
-*   **Frontend Build-time**: For `VITE_*` or `NEXT_PUBLIC_*` variables, update the `--build-arg` values in `cloudbuild.yaml` and redeploy.
+### **Updating Environment Variables & Secrets**
+*   **CI/CD Secrets**: Update via GitHub Repository → `Settings → Secrets and variables → Actions` (`DATABASE_URL`, `DIRECT_URL`, `DROPLET_HOST`, `DROPLET_USER`, `DROPLET_SSH_KEY`).
+*   **Droplet Runtime Env**: Update `/opt/cabi-africa/.env` on `104.248.168.68` and restart containers via `docker compose up -d`.
+*   **Frontend Build-time**: Update build args in `docker-compose.yml` (`VITE_*` / `NEXT_PUBLIC_*`) and push to `main`.
 
 ### **Triggering Builds**
-*   **Web + Backend**: Push to the `main` branch triggers Cloud Build via GitHub Actions.
-*   **Mobile**: Run `npm run mobile:build:prod` (or `flutter build apk --release --dart-define=IS_PRODUCTION=true` / `flutter build appbundle --release --dart-define=IS_PRODUCTION=true` from the app directory). Outputs are saved to `dist/mobile/`.
+*   **Web + Backend**: Push to the `main` branch triggers `.github/workflows/deploy-production.yml` (runs lint/tests, Prisma migrations, SSH Docker rebuild on DigitalOcean, and live `/health` checks).
+*   **Mobile**: Run `npm run mobile:build:prod` (or `flutter build apk --release --dart-define=IS_PRODUCTION=true` / `flutter build appbundle --release --dart-define=IS_PRODUCTION=true` from the app directory). OTA patches ship via Shorebird workflows.
 
-### **Custom Domain Mapping** (One-time setup)
-```bash
-# Map custom domains to Cloud Run services
-gcloud run domain-mappings create --service=admin-panel --domain=admin.cabi.africa --region=us-central1
-gcloud run domain-mappings create --service=dispatch-panel --domain=dispatch.cabi.africa --region=us-central1
-gcloud run domain-mappings create --service=user-portal --domain=app.cabi.africa --region=us-central1
-```
+### **Custom Domains & Auto-SSL**
+*   Managed automatically by **Caddy 2** (`Caddyfile`) with Let's Encrypt certificates for `cabi.africa`, `www.cabi.africa`, `app.cabi.africa`, `admin.cabi.africa`, `dispatch.cabi.africa`, and `api.cabi.africa` (DNS A-records pointing to `104.248.168.68`).
 
 ---
 
@@ -138,10 +135,10 @@ gcloud run domain-mappings create --service=user-portal --domain=app.cabi.africa
 *   **Future Development**: All future front-end iterations and implementations **must** gracefully handle empty API responses without relying on statically injected mock data or fallbacks.
 
 ### **CI/CD Pipeline Details**
-*   **Platform**: All services (backends + frontends) deploy to **GCP Cloud Run** via **Cloud Build**, triggered by GitHub Actions on push to `main`.
-*   **Dependency Sync**: The monorepo uses `npm install --legacy-peer-deps` within the GitHub Action to account for package incompatibilities.
-*   **Quality Checks**: Target linting configurations (`@nx/eslint:lint`) are attached across web components (`admin-panel`, `dispatch-panel`, `user-portal`) to block deployments on failing code.
-*   **Frontend Builds**: Admin & Dispatch panels build as Vite SPAs served via Nginx. User Portal builds as a Next.js standalone Node.js server.
+*   **Platform**: All services (backends + frontends + Caddy + Redis) deploy to the **DigitalOcean Ubuntu Droplet (`104.248.168.68`)** via **GitHub Actions (`deploy-production.yml`)** over SSH using Docker BuildKit.
+*   **Dependency Sync**: The monorepo uses `npm install --legacy-peer-deps` in CI and `npm ci` inside Dockerfiles for deterministic builds.
+*   **Quality Checks**: Strict ESLint on changed TypeScript files, Nx affected unit tests, and nightly Gitleaks/security audits gate production.
+*   **Frontend Builds**: Admin & Dispatch panels build as Vite SPAs served via Nginx behind Caddy. User Portal builds as a Next.js standalone Node.js server.
 
 ---
 **Status**: 🟢 PRODUCTION-READY

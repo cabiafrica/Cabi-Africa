@@ -33,14 +33,13 @@ async function bootstrap() {
         forbidNonWhitelisted: true,
     }));
 
-    // Dynamic CORS for Cloud Run
+    // Production CORS configuration (DigitalOcean + Caddy)
     const isProd = process.env.NODE_ENV === 'production';
     app.enableCors({
-        origin: isProd 
+        origin: isProd
             ? [
-                /https:\/\/.*\.cabi-africa\.com$/,
-                /https:\/\/.*\.run\.app$/,
-                /https:\/\/.*\.vercel\.app$/,
+                /^https:\/\/([^/]+\.)?cabi\.africa$/,
+                /^https:\/\/([^/]+\.)?cabi-africa\.com$/,
               ]
             : true,
         credentials: true,

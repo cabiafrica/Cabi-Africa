@@ -49,7 +49,7 @@ class AppConfig {
 
   // WebSocket
   static String get socketUrl => isProduction && customHost.isEmpty
-      ? 'https://dispatch-service-746659778850.us-central1.run.app'
+      ? 'https://www.cabi.africa'
       : '$protocol://$host:3334';
 
   // Shared Constants

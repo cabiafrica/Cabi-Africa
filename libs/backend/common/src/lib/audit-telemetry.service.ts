@@ -75,7 +75,7 @@ export class AuditTelemetryService {
   }
 
   /**
-   * Emits an immutable, structured audit event to stdout (GCP Cloud Logging) and persistent JSONL stream
+   * Emits an immutable, structured audit event to stdout (Docker JSON Logs) and persistent JSONL stream
    */
   public async logEvent(params: {
     category: AuditCategory;
@@ -121,7 +121,7 @@ export class AuditTelemetryService {
     // Forward chain
     this.lastHash = currentHash;
 
-    // 1. Google Cloud Logging Structured Log Output (stdout)
+    // 1. Structured JSON Audit Log Output (stdout / Docker Container Logs)
     const gcpStructuredLog = {
       severity: params.severity,
       message: `[AUDIT ${params.severity}] ${params.action} by ${params.actor.email || params.actor.userId || 'system'} on ${params.resource.type}`,

@@ -8,7 +8,7 @@
 **/.vercel
 **/.next
 
-# Environment files (secrets injected via Cloud Build args / GCP Secret Manager)
+# Environment files (secrets injected via GitHub Actions / DigitalOcean Docker Compose env)
 **/.env
 **/.env.local
 **/.env.production.local

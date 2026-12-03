@@ -217,26 +217,32 @@ Username: superadmin
 
 ---
 
-## ☁️ Production Architecture (GCP)
+## ☁️ Production Architecture (DigitalOcean + Docker + Supabase)
 
-The platform is architected for **Google Cloud Platform (GCP)** using a serverless microservices pattern:
+The platform runs in production on a hardened **DigitalOcean Ubuntu Droplet** (`104.248.168.68`, London LON1) using **Docker Compose** behind a **Caddy 2** reverse proxy (automated Let's Encrypt SSL):
 
-### 🏗️ Service Ecosystem
-- **Backends (6):** `auth-gateway`, `verification`, `referral`, `sacco`, `dispatch`, `driver-leads` (Cloud Run)
-- **Frontends (3):** `admin-panel`, `dispatch-panel`, `user-portal` (Next.js/Vite on Cloud Run)
-- **Database:** Supabase PostgreSQL (Managed)
-- **CI/CD:** Google Cloud Build (Multistage Pipeline)
+### 🏗️ Live Service Ecosystem
+- **Backends (5 active containers):** `auth-gateway` (`3030`), `dispatch-service` (`3334`), `verification-service` (`3003`), `referral-service` (`3337`), `sacco-service` (`3338`) on internal Docker network `cabi_network`
+- **Frontends (3 containers):** `user-portal` (`cabi.africa` / `app.cabi.africa`), `admin-panel` (`admin.cabi.africa`), `dispatch-panel` (`dispatch.cabi.africa`)
+- **Edge & Cache:** `cabi_caddy` (auto-TLS + WebSockets) and `cabi_redis` (`6379`)
+- **Database & Storage:** Supabase PostgreSQL (`eu-west-1`) + Supabase Storage (`driver-documents`)
+- **CI/CD:** GitHub Actions (`.github/workflows/deploy-production.yml` via SSH to Droplet) + Shorebird (Flutter OTA)
+- **Standalone External APIs:** Safaricom Daraja (M-Pesa), Africa's Talking (SMS), Google Maps Platform API, Firebase Cloud Messaging (FCM)
 
-### 🚀 Deployment Command
-The entire stack can be launched via our master CI/CD pipeline:
+### 🚀 Production Deployment
+Pushing to `main` automatically runs tests, Prisma migrations, and deploys to the DigitalOcean Droplet via GitHub Actions. For manual deployment on the Droplet:
 ```bash
-# Deploys Backend -> Discovers URLs -> Bakes URL to Frontend -> Deploys Frontend
-gcloud builds submit --config cloudbuild.yaml .
+ssh root@104.248.168.68
+cd /opt/cabi-africa
+git pull origin main
+docker compose up -d --build --remove-orphans
 ```
 
 ### 📚 Production Documentation
+- **[PRODUCTION_RELEASE_COMPLETE.md](PRODUCTION_RELEASE_COMPLETE.md)** - Live DigitalOcean & Caddy runbook
+- **[PRODUCTION_HANDOFF.md](PRODUCTION_HANDOFF.md)** - Security, domains, mobile apps & vendor accounts
 - **[ARCHITECTURE.md](ARCHITECTURE.md)** - System design & internal data flow
-- **[DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md)** - Environment variables & GCP setup
+- **[DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md)** - Environment variables & deployment reference
 - **[_docs_archive/](_docs_archive/)** - Historic test results & optimization logs
 
 ---

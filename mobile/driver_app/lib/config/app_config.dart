@@ -31,7 +31,7 @@ class AppConfig {
       : '$protocol://$host:3334/api';
 
   static String get dispatchSocketUrl => isProduction && customHost.isEmpty
-      ? 'https://dispatch-service-746659778850.us-central1.run.app'
+      ? 'https://www.cabi.africa'
       : '$protocol://$host:3334';
 
   static String get authApiUrl => isProduction && customHost.isEmpty
@@ -61,7 +61,7 @@ class AppConfig {
   static String getSosSocketUrl(String tripId) {
     const wsProtocol = AppConfig.isProduction ? 'wss' : 'ws';
     final socketHost = AppConfig.isProduction
-        ? 'auth-gateway-746659778850.us-central1.run.app'
+        ? 'api.cabi.africa'
         : '${AppConfig.host}:3333';
     return '$wsProtocol://$socketHost/sos/audio/$tripId';
   }

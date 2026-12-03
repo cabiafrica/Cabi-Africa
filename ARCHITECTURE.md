@@ -16,10 +16,10 @@ Cabi Africa is a high-scale, multi-platform ride-hailing ecosystem built specifi
 
 Based on modern enterprise standards, the Cabi Africa infrastructure handles four distinct layers:
 
-1.  **Access Layer (Users & Networking)**: Traffic is routed through **DNS** and **Load Balancers** to ensure high availability across Web (Marketing, Admin, Dispatch) and Mobile (Passenger, Driver) clients.
-2.  **App & Logic Layer**:
-    *   **Frontend**: Hosted on **Vercel** for optimal Next.js performance and localized CDN caching.
-    *   **Backend**: **20+ NestJS Microservices** (Ride, Dispatch, Payment, etc.) running as containers on **GCP Cloud Run**.
+1.  **Access Layer (Users & Networking)**: Traffic is routed through **DNS** into our **Caddy 2 Reverse Proxy** on the DigitalOcean production Droplet (`104.248.168.68`, London LON1) with automated Let's Encrypt TLS, OWASP headers, and WebSocket upgrades across Web and Mobile clients.
+2.  **App & Logic Layer (Docker Compose on DigitalOcean)**:
+    *   **Frontends**: `user-portal` (Next.js), `admin-panel` (Vite/React), and `dispatch-panel` (Vite/React) running as isolated containers behind Caddy.
+    *   **Backend**: **NestJS Microservices** (`auth-gateway`, `dispatch-service`, `verification-service`, `referral-service`, `sacco-service`) running on the internal Docker network `cabi_network`.
 3.  **Persistence & Resource Layer**:
     *   **Data Hub**: **Supabase (PostgreSQL)** for transactional data (trips, users, ledger).
     *   **Live Reflex (Cache)**: **Redis** for driver geolocations (near-instant search) and **Bull Queues** for background tasks (payouts, emails).
@@ -74,8 +74,8 @@ graph TD;
         DS_PANEL["📡 Dispatch Center"]
     end
 
-    subgraph "Zone 2: Middleware & Logic (The API Gateway)"
-        GATEWAY["🚀 API Gateway (Vercel/Cloud Run)"]
+    subgraph "Zone 2: Middleware & Logic (DigitalOcean Droplet + Caddy 2)"
+        GATEWAY["🚀 Caddy 2 Proxy & API Gateway (api.cabi.africa)"]
         
         subgraph "Backend Services (NestJS Microservices)"
             direction LR
@@ -142,21 +142,22 @@ graph TD;
 
 ---
 
-## 🚀 5. Deployment Zones (Hosting Recommendations)
+## 🚀 5. Deployment Zones (Live Production Infrastructure)
 
-| App Type | Recommended Host | Rationale |
+| App Type | Live Production Host | Rationale |
 | :--- | :--- | :--- |
-| **Web Apps** | **Vercel** | Best Next.js optimization & global edge network. |
-| **Backend APIs** | **GCP Cloud Run** | Best for scale-to-zero microservices and monorepos. |
-| **Mobile Updates** | **Shorebird** | Instant "over-the-air" updates for the Flutter apps. |
-| **Push Notifications** | **Firebase (FCM)**| Native reliability for waking up sleeping devices. |
+| **Web Apps & Backend APIs** | **DigitalOcean Droplet (`104.248.168.68`) + Docker Compose + Caddy 2** | Predictable flat monthly cost, zero cold-start WebSockets, automated Let's Encrypt TLS, and internal `cabi_network` service-to-service speed. |
+| **Database & KYC Storage** | **Supabase (PostgreSQL `eu-west-1` + Storage)** | Managed PgBouncer pooling, RLS security, and encrypted document storage. |
+| **CI/CD Pipeline** | **GitHub Actions (`deploy-production.yml`)** | Automated lint/test, Prisma migration, SSH Docker rebuild, and health checks on push to `main`. |
+| **Mobile Updates** | **Shorebird + Google Play + GitHub Releases** | Instant over-the-air Flutter patches and high-speed APK downloads. |
+| **Push Notifications & Maps** | **Firebase (FCM) & Google Maps Platform API** | Standalone APIs for waking mobile devices and real-time Nairobi routing/ETA. |
 
 ---
 
 ## 🛡️ 6. Reliability & Security
-*   **Data Integrity**: Managed via Prisma Transactions and PostgreSQL ACID properties.
-*   **Availability**: Multi-region data replication (via Supabase) and stateless service redundancy (Google Cloud Run).
-*   **Security**: JWT tokens for all API calls, Rate Limiting on the Gateway, and Encrypted PII storage.
+*   **Data Integrity**: Managed via Prisma Transactions, PostgreSQL ACID properties, and automated daily 02:00 UTC backups (`/opt/cabi-africa/backup-db.sh`, 7-day rotation).
+*   **Availability**: Automated Docker container restarts (`unless-stopped`), Caddy auto-TLS, UFW + `fail2ban` hardening, and 4GB Droplet swap protection.
+*   **Security**: JWT tokens for all API calls, Rate Limiting on all gateways, strict OWASP/CSP headers in `Caddyfile`, and Encrypted PII storage.
 
 ---
 
