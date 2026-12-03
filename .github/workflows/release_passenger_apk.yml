@@ -12,8 +12,8 @@ on:
       - 'v*'
   workflow_dispatch:
     inputs:
-      use_prestaged:
-        description: 'Reuse pre-staged APKs from user_portal/public/downloads instead of compiling from source'
+      force_ci_compile:
+        description: 'Force re-compiling APKs on Ubuntu CI runner instead of publishing verified staged APKs'
         required: false
         type: boolean
         default: false
@@ -50,8 +50,8 @@ jobs:
 
       - name: 🚖 Build CABI Drive (Driver App) Production APK
         run: |
-          if [ "${{ github.event.inputs.use_prestaged }}" = "true" ] && [ -f "web/user_portal/public/downloads/Cabi-Drive-Official.apk" ]; then
-            echo "✅ Using pre-staged verified production Cabi-Drive-Official.apk"
+          if [ "${{ github.event.inputs.force_ci_compile }}" != "true" ] && [ -f "web/user_portal/public/downloads/Cabi-Drive-Official.apk" ]; then
+            echo "✅ Using verified staged production Cabi-Drive-Official.apk"
             cp web/user_portal/public/downloads/Cabi-Drive-Official.apk Cabi-Drive-Official.apk
           else
             echo "🔨 Compiling fresh production Cabi-Drive-Official.apk from mobile/driver_app..."
@@ -64,8 +64,8 @@ jobs:
 
       - name: 📱 Build CABI Go (Passenger App) Production APK
         run: |
-          if [ "${{ github.event.inputs.use_prestaged }}" = "true" ] && [ -f "web/user_portal/public/downloads/Cabi-Go-Official.apk" ]; then
-            echo "✅ Using pre-staged verified production Cabi-Go-Official.apk"
+          if [ "${{ github.event.inputs.force_ci_compile }}" != "true" ] && [ -f "web/user_portal/public/downloads/Cabi-Go-Official.apk" ]; then
+            echo "✅ Using verified staged production Cabi-Go-Official.apk"
             cp web/user_portal/public/downloads/Cabi-Go-Official.apk Cabi-Go-Official.apk
           else
             echo "🔨 Compiling fresh production Cabi-Go-Official.apk from mobile/passenger_app..."
