@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { adminService, DriverApplicationDetails } from '../../services/adminService';
 import { EditDriverProfileModal } from '../../components/admin/EditDriverProfileModal';
 import { DocumentHistoryModal } from './DocumentHistoryModal';
+import { openAuthenticatedDocument } from '../../utils/documentViewer';
 
 interface Props {
   applicationId: string;
@@ -178,14 +179,17 @@ export const DriverApplicationDetail: React.FC<Props> = ({ applicationId, onBack
                     <div>
                       <h4 className="font-semibold text-gray-900 capitalize">{doc.type.replace(/_/g, ' ').toLowerCase()}</h4>
                       <div className="flex gap-2 text-sm">
-                        <a
-                          href={doc.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                        <button
+                          type="button"
+                          onClick={() => {
+                            openAuthenticatedDocument(doc.url).catch((err) => {
+                              alert(err?.message || 'Unable to open document.');
+                            });
+                          }}
                           className="text-amber-600 hover:text-amber-800 hover:underline"
                         >
                           View Document &rarr;
-                        </a>
+                        </button>
                         <span className="text-gray-300">|</span>
                         {/* Story 79.6: View History Button */}
                         <button

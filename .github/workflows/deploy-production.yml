@@ -140,11 +140,41 @@ jobs:
             exec 9>/tmp/cabi-deploy.lock
             flock -x -w 300 9
             cd /opt/cabi-africa
+            PREV_SHA=$(git rev-parse HEAD 2>/dev/null || echo "")
             git fetch origin main
             git reset --hard origin/main
             chmod -R 755 /opt/cabi-africa/web/user_portal/public/downloads
-            # Build auth-gateway first so all backend services share the cached npm ci + prisma layer
-            for svc in auth-gateway dispatch-service verification-service referral-service sacco-service user-portal admin-panel dispatch-panel; do
+            CHANGED_FILES=""
+            if [ -n "$PREV_SHA" ] && [ "$PREV_SHA" != "$(git rev-parse HEAD)" ]; then
+              CHANGED_FILES=$(git diff --name-only "$PREV_SHA" HEAD 2>/dev/null || true)
+            fi
+            echo "Changed files since last deploy:"
+            echo "${CHANGED_FILES:-<full-build-fallback>}"
+
+            BUILD_SERVICES=()
+            SHARED_BACKEND=false
+            if [ -z "$CHANGED_FILES" ] || echo "$CHANGED_FILES" | grep -Eq '^(package\.json|package-lock\.json|tsconfig\.base\.json|Dockerfile\.backend|libs/)'; then
+              SHARED_BACKEND=true
+            fi
+
+            # Build auth-gateway first when needed so backend services share cached npm ci + prisma layers
+            for svc in auth-gateway dispatch-service verification-service referral-service sacco-service; do
+              if [ "$SHARED_BACKEND" = "true" ] || echo "$CHANGED_FILES" | grep -Eq "^apps/(backend/)?${svc}/"; then
+                BUILD_SERVICES+=("$svc")
+              fi
+            done
+            if [ -z "$CHANGED_FILES" ] || echo "$CHANGED_FILES" | grep -Eq '^(web/user_portal/|libs/|package\.json|package-lock\.json|tsconfig\.base\.json)'; then
+              BUILD_SERVICES+=("user-portal")
+            fi
+            if [ -z "$CHANGED_FILES" ] || echo "$CHANGED_FILES" | grep -Eq '^(web/admin_panel/|libs/|package\.json|package-lock\.json|tsconfig\.base\.json)'; then
+              BUILD_SERVICES+=("admin-panel")
+            fi
+            if [ -z "$CHANGED_FILES" ] || echo "$CHANGED_FILES" | grep -Eq '^(web/dispatch_panel/|libs/|package\.json|package-lock\.json|tsconfig\.base\.json)'; then
+              BUILD_SERVICES+=("dispatch-panel")
+            fi
+
+            echo "Services selected for Docker build: ${BUILD_SERVICES[*]:-none}"
+            for svc in ${BUILD_SERVICES[@]+"${BUILD_SERVICES[@]}"}; do
               echo "=== Building $svc ==="
               docker compose build "$svc"
             done

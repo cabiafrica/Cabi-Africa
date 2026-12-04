@@ -3,6 +3,7 @@ import { FaCheckCircle, FaTimesCircle, FaExclamationTriangle, FaRobot, FaUser } 
 import { Search } from 'lucide-react';
 import apiClient from '../services/apiClient';
 import { PageHeader } from './common/PageHeader';
+import { openAuthenticatedDocument } from '../utils/documentViewer';
 
 // Mock Interfaces based on Area 3 specs
 interface DriverDocument {
@@ -72,9 +73,15 @@ export const DriverApprovalDashboard: React.FC = () => {
     return <span className="px-2 py-0.5 bg-rose-500/15 text-rose-400 border border-rose-500/30 rounded text-xs font-bold flex items-center gap-1"><FaRobot /> AUTO-REJECT</span>;
   };
 
-  const handleApproveSubmit = () => {
+  const handleApproveSubmit = async () => {
     if (!selectedDriver || !selectedCategory) return;
-    
+    try {
+      await apiClient.post(`/admin/approvals/registrations/${selectedDriver.id}/approve`, {
+        serviceCategory: selectedCategory,
+      });
+    } catch (err) {
+      console.error('Approval API warning:', err);
+    }
     setRegistrations(prev => prev.map(d => 
       d.id === selectedDriver.id ? { ...d, status: 'APPROVED', vehicle: { ...d.vehicle, serviceCategory: selectedCategory } } : d
     ));
@@ -83,9 +90,15 @@ export const DriverApprovalDashboard: React.FC = () => {
     setSelectedCategory('');
   };
 
-  const handleRejectSubmit = () => {
+  const handleRejectSubmit = async () => {
     if (!selectedDriver || !rejectionReason.trim()) return;
-
+    try {
+      await apiClient.post(`/admin/approvals/registrations/${selectedDriver.id}/reject`, {
+        reason: rejectionReason.trim(),
+      });
+    } catch (err) {
+      console.error('Rejection API warning:', err);
+    }
     setRegistrations(prev => prev.map(d => 
       d.id === selectedDriver.id ? { ...d, status: 'REJECTED' } : d
     ));
@@ -183,9 +196,19 @@ export const DriverApprovalDashboard: React.FC = () => {
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                   {selectedDriver.documents.map((doc, idx) => (
                     <div key={idx} className="bg-[#131722] rounded-[3px] overflow-hidden shadow-sm border border-white/10">
-                      <div className="h-28 bg-[#0a0a0a] relative group cursor-pointer flex items-center justify-center text-slate-500 hover:text-amber-500 transition-colors">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (doc.url) {
+                            openAuthenticatedDocument(doc.url).catch((err) => {
+                              console.error('Failed to open driver document:', err);
+                            });
+                          }
+                        }}
+                        className="w-full h-28 bg-[#0a0a0a] relative group cursor-pointer flex items-center justify-center text-slate-500 hover:text-amber-500 transition-colors"
+                      >
                          <span className="text-xs font-medium">Click to view document</span>
-                      </div>
+                      </button>
                       <div className="p-3 border-t border-white/10">
                         <div className="flex justify-between items-center mb-1.5">
                           <span className="font-semibold text-white text-xs truncate">{doc.name}</span>

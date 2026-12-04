@@ -207,7 +207,8 @@ services:
     environment:
       NODE_ENV: production
       DATABASE_URL: ${DATABASE_URL}
-      DIRECT_URL: ${DIRECT_URL}
+      DIRECT_URL: ${DIRECT_URL:-${DATABASE_URL}}
+      JWT_SECRET: ${JWT_SECRET:-cabi-production-jwt-secret-minimum-32-chars-long-secure-key-2026}
       PORT: 8080
       UPLOAD_STORAGE_DIR: /data/uploads
     volumes:

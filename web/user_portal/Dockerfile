@@ -5,7 +5,7 @@
 # Stage 1: Install dependencies
 FROM node:20-alpine AS deps
 WORKDIR /app
-RUN apk add --no-cache libc6-compat
+RUN apk add --no-cache libc6-compat openssl
 
 COPY package.json package-lock.json ./
 COPY web/user_portal/package.json ./web/user_portal/
@@ -16,6 +16,7 @@ RUN --mount=type=cache,target=/root/.npm npm ci --legacy-peer-deps --ignore-scri
 # Stage 2: Build the application
 FROM node:20-alpine AS builder
 WORKDIR /app
+RUN apk add --no-cache libc6-compat openssl
 
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=deps /app/web/user_portal/node_modules ./web/user_portal/node_modules
@@ -61,7 +62,7 @@ ENV PORT=8080
 ENV HOSTNAME="0.0.0.0"
 ENV NEXT_TELEMETRY_DISABLED=1
 
-RUN apk add --no-cache libc6-compat
+RUN apk add --no-cache libc6-compat openssl
 RUN addgroup --system --gid 1001 nodejs && adduser --system --uid 1001 nextjs
 
 # In monorepos, standalone tracing often misses hoisted dependencies (like 'next' itself).

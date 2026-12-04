@@ -33,8 +33,13 @@ import {
 } from '@mui/icons-material';
 import axios from 'axios';
 import { useAuth } from '../hooks/useAuth';
+import {
+  getAdminAuthToken,
+  getUserPortalApiUrl,
+  openAuthenticatedDocument,
+} from '../utils/documentViewer';
 
-const USER_PORTAL_API = 'http://localhost:3000/api';
+const USER_PORTAL_API = getUserPortalApiUrl();
 
 const GOLD_GRADIENT = 'linear-gradient(135deg, #FFD700 0%, #B8860B 100%)';
 const GLASS_BG = 'rgba(15, 23, 42, 0.7)';
@@ -76,10 +81,13 @@ export const BenefitClaimsPage: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
+      const token = getAdminAuthToken();
       const url = statusFilter === 'ALL' 
         ? `${USER_PORTAL_API}/admin/vehicles/claims` 
         : `${USER_PORTAL_API}/admin/vehicles/claims?status=${statusFilter}`;
-      const res = await axios.get(url);
+      const res = await axios.get(url, {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
       setClaims(res.data.claims || []);
     } catch (err: any) {
       console.error('Error fetching claims queue:', err);
@@ -117,11 +125,18 @@ export const BenefitClaimsPage: React.FC = () => {
     setSuccessMessage(null);
 
     try {
-      const res = await axios.post(`${USER_PORTAL_API}/admin/vehicles/claims/${selectedClaim.id}/review`, {
-        status: reviewAction,
-        rejectionReason: reviewAction === 'REJECTED' ? rejectionReason : undefined,
-        adminId: user?.id || 'admin-dashboard'
-      });
+      const token = getAdminAuthToken();
+      const res = await axios.post(
+        `${USER_PORTAL_API}/admin/vehicles/claims/${selectedClaim.id}/review`,
+        {
+          status: reviewAction,
+          rejectionReason: reviewAction === 'REJECTED' ? rejectionReason : undefined,
+          adminId: user?.id || 'admin-dashboard'
+        },
+        {
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        }
+      );
 
       setSuccessMessage(`Claim successfully ${reviewAction.toLowerCase()}.`);
       if (res.data.unlockedQualifications && res.data.unlockedQualifications.length > 0) {
@@ -290,8 +305,11 @@ export const BenefitClaimsPage: React.FC = () => {
                             variant="text"
                             size="small"
                             startIcon={<ViewIcon />}
-                            href={c.evidenceFileUrl}
-                            target="_blank"
+                            onClick={() => {
+                              openAuthenticatedDocument(c.evidenceFileUrl).catch((err) => {
+                                setError(err?.message || 'Unable to open evidence document.');
+                              });
+                            }}
                             sx={{ color: '#FFD700', textTransform: 'none', fontWeight: 700 }}
                           >
                             View Evidence File

@@ -70,6 +70,30 @@ export default function VehicleAccountPage() {
         );
     }
 
+    const handleOpenEvidence = async (evidenceUrl: string) => {
+        try {
+            const isPrivateDoc = evidenceUrl.startsWith('/api/documents/');
+            if (!isPrivateDoc) {
+                window.open(evidenceUrl, '_blank', 'noopener,noreferrer');
+                return;
+            }
+            const token = typeof window !== 'undefined' ? localStorage.getItem('authToken') || localStorage.getItem('token') : null;
+            const res = await fetch(evidenceUrl, {
+                headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+            });
+            if (!res.ok) {
+                setError(`Unable to load evidence document (HTTP ${res.status}).`);
+                return;
+            }
+            const blob = await res.blob();
+            const blobUrl = URL.createObjectURL(blob);
+            window.open(blobUrl, '_blank', 'noopener,noreferrer');
+            window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+        } catch {
+            setError('Failed to open evidence document.');
+        }
+    };
+
     const hasActiveShift = vehicle.vehicleShifts?.some((s: any) => s.status === 'ACTIVE');
 
     return (
@@ -244,9 +268,13 @@ export default function VehicleAccountPage() {
                                                 <div className="flex items-center justify-between text-[10px] font-bold text-slate-500 uppercase tracking-widest pt-2 border-t border-white/5">
                                                     <span>{new Date(claim.reportedAt).toLocaleDateString()}</span>
                                                     {claim.evidenceUrl && (
-                                                        <a href={claim.evidenceUrl} target="_blank" rel="noopener noreferrer" className="text-yellow-400 hover:underline flex items-center gap-1">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleOpenEvidence(claim.evidenceUrl)}
+                                                            className="text-yellow-400 hover:underline flex items-center gap-1"
+                                                        >
                                                             View Evidence <ExternalLink className="w-3 h-3" />
-                                                        </a>
+                                                        </button>
                                                     )}
                                                 </div>
                                             </div>

@@ -1,10 +1,14 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { prisma } from '@/lib/prisma';
-import { requireAdmin } from '@/lib/serverAuth';
+import { applyCorsHeaders, requireAdmin } from '@/lib/serverAuth';
 
 const ALLOWED_CLAIM_STATUSES = new Set(['PENDING', 'APPROVED', 'REJECTED']);
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+    if (applyCorsHeaders(req, res, 'GET, OPTIONS')) {
+        return;
+    }
+
     if (req.method !== 'GET') {
         return res.status(405).json({ message: 'Method not allowed' });
     }

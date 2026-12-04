@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { adminService, UserDocument } from '../../services/adminService';
+import { openAuthenticatedDocument } from '../../utils/documentViewer';
 
 interface Props {
     userId: string;
@@ -36,7 +37,17 @@ export const UserDocuments: React.FC<Props> = ({ userId }) => {
                                 }`}>
                                 {doc.status}
                             </span>
-                            <a href={doc.url} className="text-amber-600 text-sm hover:underline">View</a>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    openAuthenticatedDocument(doc.url).catch((err) => {
+                                        console.error('Failed to open document:', err);
+                                    });
+                                }}
+                                className="text-amber-600 text-sm hover:underline"
+                            >
+                                View
+                            </button>
                         </div>
                     </div>
                 ))}
