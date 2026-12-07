@@ -427,11 +427,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     ).listen((pos) {
       if (mounted) {
         final newLoc = LatLng(pos.latitude, pos.longitude);
-        final movedMeters = Geolocator.distanceBetween(
-          _driverLocation.latitude,
-          _driverLocation.longitude,
-          newLoc.latitude,
-          newLoc.longitude,
+        final movedMeters = const Distance().as(
+          LengthUnit.Meter,
+          _driverLocation,
+          newLoc,
         );
         double nextHeading = _driverHeading;
         if (pos.heading.isFinite && pos.heading >= 0 && pos.speed > 0.5) {
