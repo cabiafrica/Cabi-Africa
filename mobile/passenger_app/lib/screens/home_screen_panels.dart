@@ -1251,34 +1251,6 @@ extension _HomeScreenPanels on _HomeScreenState {
                       ),
                       const SizedBox(height: 14),
 
-                      // E2E Simulation Action Bar
-                      Container(
-                        margin: const EdgeInsets.only(bottom: 14),
-                        width: double.infinity,
-                        height: 46,
-                        child: ElevatedButton.icon(
-                          onPressed: () => startAutoE2ESimulation(),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: isDark ? AppTheme.primaryColor : const Color(0xFFD4AF37),
-                            foregroundColor: const Color(0xFF1E1602),
-                            elevation: 3,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          icon: const Icon(Icons.play_circle_fill_rounded, size: 22, color: Color(0xFF1E1602)),
-                          label: Text(
-                            "Simulate End-to-End Trip Process",
-                            style: AppTheme.inter(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.5,
-                              color: const Color(0xFF1E1602),
-                            ),
-                          ),
-                        ),
-                      ),
-
                       // 1. Lustre Platinum Location Pickers (Pickup, Swap, Optional Stop, Destination)
                       Container(
                         padding: const EdgeInsets.all(14),

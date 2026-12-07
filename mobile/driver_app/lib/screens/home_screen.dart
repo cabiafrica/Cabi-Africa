@@ -623,40 +623,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     }
   }
 
-  void _triggerSimulatedRideRequest() {
-    AudioNotificationService.instance.play('ride_request');
-    setState(() {
-      _isOnline = true;
-    });
-
-    final mockRequest = {
-      'rideId': 'sim-trip-${DateTime.now().millisecondsSinceEpoch}',
-      'tripCode': 'CABI-982',
-      'passengerName': 'Sarah Jenkins',
-      'pickupAddress': 'Westlands Commercial Centre, Nairobi',
-      'destination': 'KICC, Harambee Avenue, Nairobi',
-      'dropoffAddress': 'KICC, Harambee Avenue, Nairobi',
-      'fare': 350.0,
-      'amount': 350.0,
-      'estimatedFare': 350.0,
-      'distanceKm': 4.2,
-      'vehicleType': 'EXECUTIVE',
-      'serviceCategory': 'EXECUTIVE',
-      'paymentMethod': 'CASH',
-      'isExtendedPickup': false,
-      'passenger': {
-        'fullName': 'Sarah Jenkins',
-        'nickname': 'Sarah',
-        'rating': 4.95,
-        'passportPhotoUrl': 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150',
-      },
-    };
-
-    FloatingBubbleService.instance.bringToForeground();
-    legacy_provider.Provider.of<RideRequestProvider>(context, listen: false)
-        .setRideRequest(mockRequest);
-  }
-
   Future<void> _showFaceVerificationModal() async {
     final authState = ref.read(authProvider);
     final driverId = (authState is Authenticated) ? authState.userId : 'unknown';
@@ -1604,34 +1570,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                         tooltip: 'Expand Map',
                       ),
                     ],
-                  ),
-
-                  // Simulation Quick Action Bar
-                  Container(
-                    margin: const EdgeInsets.only(top: 12),
-                    width: double.infinity,
-                    height: 44,
-                    child: ElevatedButton.icon(
-                      onPressed: _triggerSimulatedRideRequest,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: isDark ? AppTheme.primaryColor : const Color(0xFFD4AF37),
-                        foregroundColor: const Color(0xFF1E1602),
-                        elevation: 2,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      icon: const Icon(Icons.flash_on_rounded, size: 20, color: Color(0xFF1E1602)),
-                      label: Text(
-                        "Simulate Incoming Ride Dispatch",
-                        style: GoogleFonts.inter(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.4,
-                          color: const Color(0xFF1E1602),
-                        ),
-                      ),
-                    ),
                   ),
 
                   // Expandable Radius Range Controller
