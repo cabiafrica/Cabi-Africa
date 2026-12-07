@@ -175,7 +175,7 @@ export class DispatchController {
         @Query('role') role: 'PASSENGER' | 'DRIVER',
         @Req() req: any,
     ) {
-        this.assertSelfOrAdmin(req, userId);
+        await this.assertSelfOrAdmin(req, userId);
         return this.dispatchService.getCurrentRide(userId, role);
     }
 
@@ -199,7 +199,7 @@ export class DispatchController {
         @Body() body: { benefitId: string; driverProfileId: string; notes?: string; evidenceUrl?: string },
         @Req() req: any,
     ) {
-        this.assertSelfOrAdmin(req, body.driverProfileId);
+        await this.assertSelfOrAdmin(req, body.driverProfileId);
         return this.dispatchService.claimVehicleIncentive(vehicleId, body);
     }
 }

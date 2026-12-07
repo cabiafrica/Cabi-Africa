@@ -56,10 +56,12 @@ export class UserService {
   }
 
   async generateToken(user: any, options?: { identityVerified?: boolean }) {
+    const driverProfileId = user.driverProfile?.id || user.driverProfileId || undefined;
     const payload = {
       sub: user.id,
       email: user.email,
       role: user.role,
+      ...(driverProfileId ? { driverProfileId } : {}),
       permissions: user.permissions || [],
       identityVerified: options?.identityVerified ?? false,
     };
@@ -193,6 +195,9 @@ export class UserService {
           { email: cleanIdentifier.toLowerCase() },
         ],
       },
+      include: {
+        driverProfile: { select: { id: true } },
+      },
     });
 
     if (!user) {
@@ -229,7 +234,13 @@ export class UserService {
     });
 
     // Generate JWT token
-    const payload = { sub: user.id, email: user.email, role: user.role };
+    const driverProfileId = (user as any).driverProfile?.id || undefined;
+    const payload = {
+      sub: user.id,
+      email: user.email,
+      role: user.role,
+      ...(driverProfileId ? { driverProfileId } : {}),
+    };
     const token = await this.jwtService.signAsync(payload);
 
     return {

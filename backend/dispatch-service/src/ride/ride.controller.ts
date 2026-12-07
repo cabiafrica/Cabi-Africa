@@ -224,7 +224,8 @@ export class RideController {
     if (isAdmin) return;
 
     const callerId = user.id || user.userId || user.sub;
-    if (targetUserId && callerId !== targetUserId) {
+    const callerDriverId = user.driverProfileId || user.driverProfile?.id;
+    if (targetUserId && callerId !== targetUserId && callerDriverId !== targetUserId) {
       throw new ForbiddenException('Access denied: Cannot act on behalf of another user');
     }
   }

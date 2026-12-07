@@ -63,9 +63,11 @@ class RideService {
   Future<Map<String, dynamic>?> getCurrentRide(
       String userId, String role) async {
     try {
+      final headers = await _getAuthHeaders();
       final response = await _client.get(
         Uri.parse(
             '$_dispatchBaseUrl/rides/current?userId=$userId&role=$role'),
+        headers: headers,
       );
       if (response.statusCode == 200 && response.body.isNotEmpty && response.body.trim() != 'null') {
         final decoded = jsonDecode(response.body);
@@ -90,9 +92,10 @@ class RideService {
         body['durationMinutes'] = durationMinutes;
       }
 
+      final headers = await _getAuthHeaders();
       final response = await _client.post(
         Uri.parse('$_dispatchBaseUrl/rides/$tripId/complete'),
-        headers: {'Content-Type': 'application/json'},
+        headers: headers,
         body: jsonEncode(body),
       );
 
@@ -182,9 +185,10 @@ class RideService {
 
   Future<void> acceptRide(String rideId, String driverId) async {
     try {
+      final headers = await _getAuthHeaders();
       final response = await _client.post(
         Uri.parse('$_dispatchBaseUrl/rides/$rideId/accept'),
-        headers: {'Content-Type': 'application/json'},
+        headers: headers,
         body: jsonEncode({'driverId': driverId}),
       );
 
@@ -207,18 +211,11 @@ class RideService {
     bool bypassGeofence = false,
   }) async {
     try {
-      final token = await const FlutterSecureStorage().read(key: 'jwt_token');
-      final headers = {
-        'Content-Type': 'application/json',
-        if (token != null) 'Authorization': 'Bearer $token',
-      };
+      final headers = await _getAuthHeaders();
       final body = <String, dynamic>{
         if (lat != null) 'lat': lat,
         if (lng != null) 'lng': lng,
-        if (accuracyMeters != null)
-          'accuracyMeters': bypassGeofence ? 150.0 : accuracyMeters
-        else if (bypassGeofence)
-          'accuracyMeters': 150.0,
+        if (accuracyMeters != null) 'accuracyMeters': accuracyMeters,
       };
 
       final response = await _client.post(
@@ -243,9 +240,10 @@ class RideService {
 
   Future<void> startTrip(String rideId) async {
     try {
+      final headers = await _getAuthHeaders();
       final response = await _client.post(
         Uri.parse('$_dispatchBaseUrl/rides/$rideId/start'),
-        headers: {'Content-Type': 'application/json'},
+        headers: headers,
       );
 
       if (response.statusCode == 200 || response.statusCode == 201) {
@@ -262,10 +260,11 @@ class RideService {
   Future<void> rejectRide(String rideId, String driverId,
       [String? reason]) async {
     try {
+      final headers = await _getAuthHeaders();
       final body = jsonEncode({'driverId': driverId, 'reason': reason});
       await _client.post(
         Uri.parse('$_dispatchBaseUrl/rides/$rideId/reject'),
-        headers: {'Content-Type': 'application/json'},
+        headers: headers,
         body: body,
       );
       debugPrint(
@@ -283,9 +282,10 @@ class RideService {
   Future<void> submitRating(
       {required String tripId, required double rating, String? comment}) async {
     try {
+      final headers = await _getAuthHeaders();
       await _client.post(
         Uri.parse('$_dispatchBaseUrl/rides/$tripId/rate'),
-        headers: {'Content-Type': 'application/json'},
+        headers: headers,
         body: jsonEncode({
           'rating': rating.round(),
           'comment': comment,
@@ -309,9 +309,10 @@ class RideService {
     final double saccoWelfare = afterArrival ? 15.0 : 0.0;
 
     try {
+      final headers = await _getAuthHeaders();
       final response = await _client.post(
         Uri.parse('$_dispatchBaseUrl/rides/$tripId/cancel-by-passenger'),
-        headers: {'Content-Type': 'application/json'},
+        headers: headers,
         body: jsonEncode({
           'afterArrival': afterArrival,
           'waitSeconds': waitSeconds ?? 0,
@@ -344,9 +345,10 @@ class RideService {
 
   Future<void> confirmCashPayment(String tripId, double amount) async {
     try {
+      final headers = await _getAuthHeaders();
       await _client.post(
         Uri.parse('$_dispatchBaseUrl/rides/$tripId/confirm-cash'),
-        headers: {'Content-Type': 'application/json'},
+        headers: headers,
         body: jsonEncode({'amount': amount}),
       );
       debugPrint('Cash payment confirmed for trip $tripId.');
@@ -371,10 +373,11 @@ class RideService {
 
   Future<void> passRide(String rideId, String driverId, [String? reason]) async {
     try {
+      final headers = await _getAuthHeaders();
       final body = jsonEncode({'driverId': driverId, 'reason': reason ?? 'Driver passed'});
       await _client.post(
         Uri.parse('$_dispatchBaseUrl/rides/$rideId/pass'),
-        headers: {'Content-Type': 'application/json'},
+        headers: headers,
         body: body,
       );
       debugPrint('Ride $rideId passed via backend. Reason: ${reason ?? "Driver passed"}');
@@ -396,9 +399,10 @@ class RideService {
       if (excludedZones != null) {
         body['excludedZones'] = excludedZones;
       }
+      final headers = await _getAuthHeaders();
       final response = await _client.post(
         Uri.parse('$_dispatchBaseUrl/rides/drivers/$driverId/preferences'),
-        headers: {'Content-Type': 'application/json'},
+        headers: headers,
         body: jsonEncode(body),
       );
       return response.statusCode == 200 || response.statusCode == 201;
@@ -410,8 +414,10 @@ class RideService {
 
   Future<List<Map<String, dynamic>>> getDemandHotspots() async {
     try {
+      final headers = await _getAuthHeaders();
       final response = await _client.get(
         Uri.parse('$_dispatchBaseUrl/rides/demand-hotspots'),
+        headers: headers,
       );
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
