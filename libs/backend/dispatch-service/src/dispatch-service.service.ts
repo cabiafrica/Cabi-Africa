@@ -350,7 +350,7 @@ export class DispatchService {
         return ride;
     }
 
-    async getAllRides(limit: number = 100) {
+    async getAllRides(limit = 100) {
         return await this.prisma.ride.findMany({
             take: limit,
             orderBy: { createdAt: 'desc' },
@@ -390,8 +390,17 @@ export class DispatchService {
     }
 
     async updateDriverLocation(driverId: string, location: { lat: number; lng: number }) {
+        const driver = await this.prisma.driverProfile.findFirst({
+            where: {
+                OR: [{ id: driverId }, { userId: driverId }]
+            },
+            select: { id: true }
+        });
+        if (!driver) {
+            return null;
+        }
         return this.prisma.driverProfile.update({
-            where: { id: driverId },
+            where: { id: driver.id },
             data: { currentLocation: location }
         });
     }

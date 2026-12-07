@@ -333,10 +333,42 @@ extension _HomeScreenLogic on _HomeScreenState {
 
     final rideService = ref.read(rideServiceProvider);
     final ride = await rideService.getCurrentRide(userId, 'PASSENGER');
-    if (ride != null && mounted) {
+    if (!mounted) return;
+    if (ride != null) {
       _updateState(() {
         _updateTripStatusFromBackend(ride);
       });
+    } else if (_currentRideId != null && _tripStatus != TripStatus.idle) {
+      // Backend /rides/current only returns active rides; null means COMPLETED or CANCELLED
+      if (_tripStatus == TripStatus.onTrip || _tripStatus == TripStatus.arrived) {
+        double? resolvedFare = (_currentRideData?['fare'] as num?)?.toDouble();
+        try {
+          final history = await rideService.getRideHistory(userId);
+          for (final item in history) {
+            if (item.id == _currentRideId) {
+              if (item.price > 0) resolvedFare = item.price;
+              break;
+            }
+          }
+        } catch (_) {}
+        if (!mounted) return;
+        _updateState(() {
+          _updateTripStatusFromBackend({
+            ...(_currentRideData ?? {}),
+            'id': _currentRideId,
+            'status': 'COMPLETED',
+            if (resolvedFare != null && resolvedFare > 0) 'fare': resolvedFare,
+          });
+        });
+      } else if (_tripStatus == TripStatus.searching || _tripStatus == TripStatus.driverFound) {
+        _updateState(() {
+          _updateTripStatusFromBackend({
+            ...(_currentRideData ?? {}),
+            'id': _currentRideId,
+            'status': 'CANCELLED',
+          });
+        });
+      }
     }
   }
 
@@ -393,12 +425,13 @@ extension _HomeScreenLogic on _HomeScreenState {
   void _updateTripStatusFromBackend(Map<String, dynamic> ride) {
     _currentRideData = ride;
     final status = ride['status']?.toString().toUpperCase();
-    if (status == 'REQUESTED') {
+    final hasAssignedDriver = ride['driverId'] != null || ride['driver'] != null;
+    if (status == 'REQUESTED' || status == 'MATCHING') {
       if (_tripStatus != TripStatus.searching) {
         _tripStatus = TripStatus.searching;
         _startSearchCountdown();
       }
-    } else if (status == 'DRIVER_ASSIGNED' || status == 'ACCEPTED') {
+    } else if ((status == 'DRIVER_ASSIGNED' || status == 'ACCEPTED') && hasAssignedDriver) {
       _searchCountdownTimer?.cancel();
       if (_tripStatus != TripStatus.driverFound) {
         _tripStatus = TripStatus.driverFound;

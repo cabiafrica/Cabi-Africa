@@ -5,7 +5,10 @@ import 'package:driver_app/theme/app_theme.dart';
 class RatePassengerScreen extends StatefulWidget {
   final String rideId;
   final String passengerName;
+  final String dropoffAddress;
   final double finalFare;
+  final double distanceKm;
+  final int durationSeconds;
   final bool isCashConfirmed;
   final double tipAmount;
 
@@ -13,9 +16,12 @@ class RatePassengerScreen extends StatefulWidget {
     super.key,
     required this.rideId,
     required this.passengerName,
+    this.dropoffAddress = 'Trip Drop-off',
     this.finalFare = 0.0,
+    this.distanceKm = 0.0,
+    this.durationSeconds = 0,
     this.isCashConfirmed = false,
-    this.tipAmount = 100.0,
+    this.tipAmount = 0.0,
   });
 
   @override
@@ -335,7 +341,7 @@ class _RatePassengerScreenState extends State<RatePassengerScreen>
                             ),
                           ),
                           Text(
-                            'Westlands Mall Gate B',
+                            widget.dropoffAddress,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: AppTheme.plusJakartaSans(
@@ -374,9 +380,17 @@ class _RatePassengerScreenState extends State<RatePassengerScreen>
           const SizedBox(height: 10),
           Row(
             children: [
-              _buildTripMeta(Icons.schedule_rounded, '18 mins'),
+              _buildTripMeta(
+                Icons.schedule_rounded,
+                widget.durationSeconds >= 60
+                    ? '${(widget.durationSeconds / 60).ceil()} mins'
+                    : '${widget.durationSeconds}s',
+              ),
               const SizedBox(width: 14),
-              _buildTripMeta(Icons.straighten_rounded, '6.8 km'),
+              _buildTripMeta(
+                Icons.straighten_rounded,
+                '${widget.distanceKm.toStringAsFixed(1)} km',
+              ),
               const SizedBox(width: 14),
               Expanded(
                 child: Row(
@@ -988,14 +1002,21 @@ class _RatePassengerScreenState extends State<RatePassengerScreen>
             padding: const EdgeInsets.only(left: 14),
             child: Column(
               children: [
-                _buildFareRow('Base Fare', 'KES 250/-', textSecondary, false),
-                _buildFareRow('Distance & Time', 'KES ${(widget.finalFare - 250 - _platformCommission - _saccoLevy).toStringAsFixed(0)}/-', textSecondary, false),
                 _buildFareRow(
-                  'Kilimani Surge (1.3x)',
-                  '+KES ${(widget.finalFare * 0.138).toStringAsFixed(0)}/-',
-                  accent,
+                  'Distance (${widget.distanceKm.toStringAsFixed(1)} km)',
+                  widget.durationSeconds >= 60
+                      ? '${(widget.durationSeconds / 60).ceil()} mins'
+                      : '${widget.durationSeconds}s',
+                  textSecondary,
                   false,
                 ),
+                if (widget.tipAmount > 0)
+                  _buildFareRow(
+                    'Passenger Tip',
+                    '+KES ${widget.tipAmount.toStringAsFixed(0)}/-',
+                    accent,
+                    false,
+                  ),
               ],
             ),
           ),

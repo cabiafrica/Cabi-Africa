@@ -1,7 +1,7 @@
 name: driver_app
 description: CABI Drive - The professional driver app by CABI Africa.
 publish_to: 'none'
-version: 1.2.0+5
+version: 1.2.2+7
 
 environment:
   sdk: '>=3.0.0 <4.0.0'

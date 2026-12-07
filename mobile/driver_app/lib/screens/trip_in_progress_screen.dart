@@ -20,6 +20,7 @@ class TripInProgressScreen extends StatefulWidget {
   final String? rideId;
   final String? driverId;
   final String? passengerName;
+  final String? dropoffAddress;
   final String? tripCode;
   final RideService? rideService; 
   final bool isExtendedPickup;
@@ -31,6 +32,7 @@ class TripInProgressScreen extends StatefulWidget {
     this.rideId,
     this.driverId,
     this.passengerName,
+    this.dropoffAddress,
     this.tripCode,
     this.rideService,
     this.isExtendedPickup = false,
@@ -636,8 +638,11 @@ class _TripInProgressScreenState extends State<TripInProgressScreen> {
                           builder: (_) => RatePassengerScreen(
                             rideId: widget.rideId!,
                             passengerName: widget.passengerName ?? 'Passenger',
+                            dropoffAddress: widget.dropoffAddress ?? 'Trip Drop-off',
                             finalFare: _currentFare,
-                            tipAmount: 100.0,
+                            distanceKm: _distanceKm,
+                            durationSeconds: _durationSeconds,
+                            tipAmount: 0.0,
                           ),
                         ),
                       );

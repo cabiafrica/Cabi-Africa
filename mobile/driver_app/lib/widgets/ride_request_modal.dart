@@ -82,6 +82,7 @@ class RideRequestModal extends StatelessWidget {
                 rideId: requestData['rideId'],
                 driverId: driverId,
                 passengerName: passengerName,
+                dropoffAddress: destination,
                 tripCode: requestData['tripCode'] as String?,
                 isExtendedPickup: requestData['isExtendedPickup'] == true,
                 subsidyAmount:
