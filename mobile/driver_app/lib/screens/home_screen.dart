@@ -44,6 +44,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   bool _allowBackToBack = true; // Back-to-back trip requests toggle
   LatLng _driverLocation =
       const LatLng(-1.286389, 36.817223); // Nairobi default
+  double _driverHeading = 0.0;
+  bool _isDriverMoving = false;
   CabiMapController? _mapController;
   StreamSubscription<Position>? _locationSubscription;
   Timer? _ridePollingTimer;
@@ -186,7 +188,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     }
   }
 
-  void _updateDriverLocationOnServer(LatLng loc) {
+  void _updateDriverLocationOnServer(LatLng loc, {double? heading}) {
     if (!_isOnline) return;
     final authState = ref.read(authProvider);
     if (authState is! Authenticated) return;
@@ -195,7 +197,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final driverId = driverProfile['id'];
     if (driverId == null) return;
     final rideService = ref.read(rideServiceProvider);
-    rideService.updateDriverLocation(driverId, loc.latitude, loc.longitude);
+    rideService.updateDriverLocation(
+      driverId,
+      loc.latitude,
+      loc.longitude,
+      heading: heading ?? _driverHeading,
+    );
   }
 
   void _startRidePolling() {
@@ -395,11 +402,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     try {
       final pos = await Geolocator.getCurrentPosition();
       if (mounted) {
+        final newLoc = LatLng(pos.latitude, pos.longitude);
+        final hasGpsHeading = pos.heading.isFinite && pos.heading >= 0 && pos.speed > 0.5;
         setState(() {
-          _driverLocation = LatLng(pos.latitude, pos.longitude);
+          if (hasGpsHeading) {
+            _driverHeading = pos.heading;
+          }
+          _driverLocation = newLoc;
         });
         if (_isOnline) {
-          _updateDriverLocationOnServer(_driverLocation);
+          _updateDriverLocationOnServer(_driverLocation, heading: _driverHeading);
         }
         // Offset slightly so driver vehicle marker sits in upper open area above selection sheet
         final cameraFocus = LatLng(_driverLocation.latitude - 0.006, _driverLocation.longitude);
@@ -410,16 +422,30 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _locationSubscription = Geolocator.getPositionStream(
       locationSettings: const LocationSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: 10,
+        distanceFilter: 5,
       ),
     ).listen((pos) {
       if (mounted) {
         final newLoc = LatLng(pos.latitude, pos.longitude);
+        final movedMeters = Geolocator.distanceBetween(
+          _driverLocation.latitude,
+          _driverLocation.longitude,
+          newLoc.latitude,
+          newLoc.longitude,
+        );
+        double nextHeading = _driverHeading;
+        if (pos.heading.isFinite && pos.heading >= 0 && pos.speed > 0.5) {
+          nextHeading = pos.heading;
+        } else if (movedMeters >= 2.0) {
+          nextHeading = calculateBearingDegrees(_driverLocation, newLoc);
+        }
         setState(() {
+          _driverHeading = nextHeading;
+          _isDriverMoving = pos.speed > 0.5 || movedMeters >= 2.0;
           _driverLocation = newLoc;
         });
         if (_isOnline) {
-          _updateDriverLocationOnServer(newLoc);
+          _updateDriverLocationOnServer(newLoc, heading: _driverHeading);
           _mapController?.moveCamera(
             _driverLocation,
             zoom: _mapController?.zoom ?? _calculateZoomForRadius(_tripRadiusKm),
@@ -917,6 +943,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final isDark = theme.brightness == Brightness.dark;
     final mapType = ref.watch(mapProvider);
 
+    final authStateForMap = ref.watch(authProvider);
+    final mapUser = (authStateForMap is Authenticated) ? authStateForMap.user : null;
+    final mapDriverProfile = mapUser?['driverProfile'];
+    final mapRawVehicle = mapDriverProfile?['vehicle'] ?? mapDriverProfile?['vehicles'];
+    final String driverVehicleCategory = (mapRawVehicle is Map
+            ? mapRawVehicle['type']?.toString()
+            : (mapRawVehicle is List && mapRawVehicle.isNotEmpty && mapRawVehicle.first is Map
+                ? (mapRawVehicle.first as Map)['type']?.toString()
+                : null)) ??
+        'STANDARD';
+
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       body: Stack(
@@ -936,6 +973,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 isOnline: _isOnline,
                 showRadar: _isOnline,
                 radiusKm: _tripRadiusKm,
+                bearing: _driverHeading,
+                isMoving: _isDriverMoving,
+                category: driverVehicleCategory,
               ),
               if (_isDestinationModeActive && _preferredDestinationLatLng != null)
                 CabiMapMarker.dropoff(

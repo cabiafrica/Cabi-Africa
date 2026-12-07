@@ -186,19 +186,27 @@ export class DispatchService {
         });
     }
 
-    async updateDriverLocation(driverId: string, location: { lat: number; lng: number }) {
+    async updateDriverLocation(driverId: string, location: { lat: number; lng: number; heading?: number }) {
         const driver = await this.prisma.driverProfile.findFirst({
             where: {
                 OR: [{ id: driverId }, { userId: driverId }]
             },
-            select: { id: true }
+            select: { id: true, currentLocation: true }
         });
         if (!driver) {
             return null;
         }
+        const prevLoc = (driver.currentLocation as any) || {};
+        const nextLocation: { lat: number; lng: number; heading?: number } = {
+            lat: location.lat,
+            lng: location.lng,
+            ...(typeof location.heading === 'number' && Number.isFinite(location.heading)
+                ? { heading: ((location.heading % 360) + 360) % 360 }
+                : (typeof prevLoc.heading === 'number' ? { heading: prevLoc.heading } : {})),
+        };
         return this.prisma.driverProfile.update({
             where: { id: driver.id },
-            data: { currentLocation: location }
+            data: { currentLocation: nextLocation }
         });
     }
 

@@ -489,9 +489,26 @@ extension _HomeScreenLogic on _HomeScreenState {
     }
   }
 
+  void _selectVehicleCategory(String vehicleId, String vehicleType) {
+    final targetCat = normalizeVehicleCategory(vehicleType);
+    _updateState(() {
+      _selectedVehicleId = vehicleId;
+      _selectedVehicleType = vehicleType;
+      // Immediately drop non-matching cached vehicles so the map only renders the selected service
+      _nearbyDrivers = _nearbyDrivers.where((d) {
+        final cat = normalizeVehicleCategory(
+          (d['category'] ?? d['vehicleType'])?.toString(),
+        );
+        return cat == targetCat;
+      }).toList();
+    });
+    _updateNearbyDrivers();
+  }
+
   List<CabiMapMarker> _getMarkers() {
     final markers = <CabiMapMarker>[];
     final isSearching = _tripStatus == TripStatus.searching;
+    final selectedCat = normalizeVehicleCategory(_selectedVehicleType);
 
     // Show radar on pickup if specified, otherwise on passenger live position
     final showPassengerRadar = isSearching && _pickupLocation == null;
@@ -504,47 +521,90 @@ extension _HomeScreenLogic on _HomeScreenState {
       radarLabel: 'FINDING NEARBY DRIVERS',
     ));
 
-    for (var driver in _nearbyDrivers) {
-      final bearing = (driver['bearing'] as num?)?.toDouble() ?? 45.0;
-      final category = (driver['category'] as String?) ?? 'STANDARD';
-      markers.add(CabiMapMarker.driver(
-        position: driver['location'] as LatLng,
-        driverId: driver['id']?.toString() ?? 'driver',
-        isOnline: true,
-        bearing: bearing,
-        isMoving: true,
-        category: category,
-      ));
+    // Only render nearby available vehicles matching the passenger's selected service
+    final showNearbyPool = _tripStatus == TripStatus.idle ||
+        _tripStatus == TripStatus.selectingService ||
+        _tripStatus == TripStatus.searching;
+    if (showNearbyPool) {
+      for (var driver in _nearbyDrivers) {
+        final rawCat = (driver['category'] ?? driver['vehicleType'])?.toString();
+        final category = normalizeVehicleCategory(rawCat);
+        if (category != selectedCat) continue;
+        final bearing = (driver['bearing'] as num?)?.toDouble() ?? 0.0;
+        markers.add(CabiMapMarker.driver(
+          position: driver['location'] as LatLng,
+          driverId: driver['id']?.toString() ?? 'driver',
+          isOnline: true,
+          bearing: bearing,
+          isMoving: true,
+          category: category,
+        ));
+      }
     }
 
-    // Add specific assigned counterpart driver marker if driver found or on trip
-    if (_tripStatus == TripStatus.onTrip && _roadRoute != null && _roadRoute!.isNotEmpty) {
-      final int splitIdx = (_roadRoute!.length * _tripProgressRatio).floor().clamp(0, _roadRoute!.length - 1);
-      final LatLng livePos = _roadRoute![splitIdx];
-      double bearing = 38.0;
-      if (splitIdx < _roadRoute!.length - 1) {
-        final p1 = livePos;
-        final p2 = _roadRoute![splitIdx + 1];
-        final dy = p2.latitude - p1.latitude;
-        final dx = (p2.longitude - p1.longitude) * math.cos(p1.latitude * math.pi / 180);
-        bearing = math.atan2(dx, dy) * 180 / math.pi;
+    // Add specific assigned counterpart driver marker facing real heading/direction of travel
+    if (_tripStatus == TripStatus.driverFound ||
+        _tripStatus == TripStatus.arrived ||
+        _tripStatus == TripStatus.onTrip) {
+      final assignedCat = normalizeVehicleCategory(
+        (_currentRideData?['driver']?['vehicles']?['type'] ??
+                _currentRideData?['driver']?['vehicle']?['type'] ??
+                _selectedVehicleType)
+            ?.toString(),
+      );
+      final liveDriverLocMap = _currentRideData?['driver']?['currentLocation'];
+      LatLng? livePos;
+      double? backendHeading;
+      if (liveDriverLocMap is Map &&
+          liveDriverLocMap['lat'] is num &&
+          liveDriverLocMap['lng'] is num) {
+        livePos = LatLng(
+          (liveDriverLocMap['lat'] as num).toDouble(),
+          (liveDriverLocMap['lng'] as num).toDouble(),
+        );
+        if (liveDriverLocMap['heading'] is num) {
+          backendHeading = (liveDriverLocMap['heading'] as num).toDouble();
+        }
       }
+
+      double bearing = _assignedDriverHeading;
+      if (livePos != null) {
+        if (backendHeading != null && backendHeading.isFinite) {
+          bearing = backendHeading;
+        } else if (_prevAssignedDriverLocation != null &&
+            (_prevAssignedDriverLocation!.latitude != livePos.latitude ||
+                _prevAssignedDriverLocation!.longitude != livePos.longitude)) {
+          bearing = calculateBearingDegrees(_prevAssignedDriverLocation!, livePos);
+        } else {
+          final target = _tripStatus == TripStatus.onTrip
+              ? (_dropoffLocation ?? _passengerLocation)
+              : (_pickupLocation ?? _passengerLocation);
+          if (livePos.latitude != target.latitude || livePos.longitude != target.longitude) {
+            bearing = calculateBearingDegrees(livePos, target);
+          }
+        }
+        _prevAssignedDriverLocation = livePos;
+        _assignedDriverHeading = bearing;
+      } else if (_tripStatus == TripStatus.onTrip && _roadRoute != null && _roadRoute!.isNotEmpty) {
+        final int splitIdx = (_roadRoute!.length * _tripProgressRatio).floor().clamp(0, _roadRoute!.length - 1);
+        livePos = _roadRoute![splitIdx];
+        if (splitIdx < _roadRoute!.length - 1) {
+          bearing = calculateBearingDegrees(livePos, _roadRoute![splitIdx + 1]);
+          _assignedDriverHeading = bearing;
+        }
+      } else {
+        livePos = const LatLng(-1.287000, 36.816000);
+        final target = _pickupLocation ?? _passengerLocation;
+        bearing = calculateBearingDegrees(livePos, target);
+      }
+
       markers.add(CabiMapMarker.driver(
         position: livePos,
         driverId: 'assigned-driver',
         isOnline: true,
         bearing: bearing,
-        isMoving: true,
-        category: _selectedVehicleType ?? 'STANDARD',
-      ));
-    } else if (_tripStatus == TripStatus.driverFound || _tripStatus == TripStatus.onTrip) {
-      markers.add(CabiMapMarker.driver(
-        position: const LatLng(-1.287000, 36.816000), // Live counterpart driver pos
-        driverId: 'assigned-driver',
-        isOnline: true,
-        bearing: 38.0,
-        isMoving: true,
-        category: _selectedVehicleType ?? 'STANDARD',
+        isMoving: _tripStatus != TripStatus.arrived,
+        category: assignedCat,
       ));
     }
 
@@ -690,20 +750,26 @@ extension _HomeScreenLogic on _HomeScreenState {
 
   void _updateNearbyDrivers() async {
     final rideService = ref.read(rideServiceProvider);
+    final requestedType = normalizeVehicleCategory(_selectedVehicleType);
     try {
       final drivers = await rideService.getNearbyDrivers(
         lat: _passengerLocation.latitude,
         lng: _passengerLocation.longitude,
-        vehicleType: _selectedVehicleType,
+        vehicleType: requestedType,
         maxDistanceKm: 5.0,
       );
 
       if (mounted) {
+        // Discard stale response if user switched service category while request was in flight
+        if (normalizeVehicleCategory(_selectedVehicleType) != requestedType) {
+          return;
+        }
         _updateState(() {
           _nearbyDrivers = drivers.map((d) {
-            // Handle location from backend (Map) vs Mock (LatLng)
+            final id = (d['driverId'] ?? d['id'] ?? '').toString();
             final loc = d['location'];
             LatLng position;
+            double? locHeading;
             if (loc is LatLng) {
               position = loc;
             } else if (loc is Map) {
@@ -711,16 +777,41 @@ extension _HomeScreenLogic on _HomeScreenState {
                 (loc['lat'] as num).toDouble(),
                 (loc['lng'] as num).toDouble(),
               );
+              if (loc['heading'] is num) {
+                locHeading = (loc['heading'] as num).toDouble();
+              }
             } else {
-              position = const LatLng(0, 0); // Fallback
+              position = const LatLng(0, 0);
             }
 
+            final rawHeading = d['heading'] ?? d['bearing'] ?? locHeading;
+            double bearing = _nearbyDriverBearings[id] ?? 0.0;
+            if (rawHeading is num && rawHeading.isFinite) {
+              bearing = rawHeading.toDouble();
+            } else {
+              final prev = _prevNearbyDriverLocations[id];
+              if (prev != null &&
+                  (prev.latitude != position.latitude || prev.longitude != position.longitude)) {
+                bearing = calculateBearingDegrees(prev, position);
+              }
+            }
+            if (id.isNotEmpty) {
+              _prevNearbyDriverLocations[id] = position;
+              _nearbyDriverBearings[id] = bearing;
+            }
+
+            final cat = normalizeVehicleCategory(
+              (d['vehicleType'] ?? requestedType)?.toString(),
+            );
+
             return {
-              'id': d['driverId'] ?? d['id'], // Backend uses driverId
+              'id': id,
               'location': position,
-              'vehicleType': d['vehicleType'],
+              'vehicleType': cat,
+              'category': cat,
+              'bearing': bearing,
             };
-          }).toList();
+          }).where((d) => d['category'] == requestedType).toList();
         });
       }
     } catch (e) {

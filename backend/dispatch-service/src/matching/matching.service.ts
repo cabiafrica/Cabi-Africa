@@ -9,7 +9,8 @@ export interface DriverMatch {
     estimatedArrivalMinutes: number;
     rating: number | null;
     vehicleType: VehicleType;
-    location: { lat: number; lng: number };
+    location: { lat: number; lng: number; heading?: number };
+    heading?: number;
     badgePriority?: number; // Priority weight for matching
     badgeTier?: BadgeTier | null;
     isExtendedPickup?: boolean;
@@ -183,17 +184,17 @@ export class MatchingService {
             `Finding drivers near (${pickupLat}, ${pickupLng}) within ${maxDistanceKm}km (badgePriority: ${useBadgePriority})`
         );
 
-        // Normalize and resolve vehicle type (case-insensitive and map LITE to STANDARD)
+        // Normalize and resolve vehicle type across all UI/API category aliases
         let resolvedVehicleType: VehicleType | undefined = undefined;
         if (vehicleType) {
             const normalized = String(vehicleType).toUpperCase().trim();
-            if (normalized === 'LITE' || normalized === 'STANDARD') {
+            if (['LITE', 'STANDARD', 'BASIC', 'CABIGO', 'ECONOMY'].includes(normalized)) {
                 resolvedVehicleType = VehicleType.STANDARD;
-            } else if (normalized === 'PREMIUM') {
+            } else if (['COMFORT', 'PREMIUM', 'LUX', 'EXECUTIVE', 'VIP'].includes(normalized)) {
                 resolvedVehicleType = VehicleType.PREMIUM;
-            } else if (normalized === 'XL') {
+            } else if (['XL', 'SUV', 'VAN'].includes(normalized)) {
                 resolvedVehicleType = VehicleType.XL;
-            } else if (normalized === 'BODA') {
+            } else if (['BODA', 'BIKE', 'BIKES', 'MOTO', 'MOTORCYCLE'].includes(normalized)) {
                 resolvedVehicleType = VehicleType.BODA;
             }
         }
@@ -303,13 +304,23 @@ export class MatchingService {
                     badgePriority
                 );
 
+                const driverHeading =
+                    typeof location.heading === 'number' && Number.isFinite(location.heading)
+                        ? location.heading
+                        : undefined;
+
                 driversWithDistance.push({
                     driverId: driver.id,
                     distance,
                     estimatedArrivalMinutes,
                     rating: driver.averageRating,
                     vehicleType: activeVehicleType,
-                    location: { lat: location.lat, lng: location.lng },
+                    location: {
+                        lat: location.lat,
+                        lng: location.lng,
+                        ...(driverHeading !== undefined ? { heading: driverHeading } : {}),
+                    },
+                    ...(driverHeading !== undefined ? { heading: driverHeading } : {}),
                     badgePriority,
                     badgeTier,
                     isExtendedPickup,

@@ -3,24 +3,59 @@ import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart' hide Path;
 import 'widgets/radar_animation.dart';
 
-/// Helper for moderate, executive category colors (never aggressive, strictly no purple)
-Color resolveVehicleCategoryColor(String? category, {Color? customColor}) {
-  if (customColor != null) return customColor;
+/// Compute true geographic bearing in degrees [0, 360) from [from] toward [to]
+/// where 0 = North, 90 = East, 180 = South, 270 = West.
+double calculateBearingDegrees(LatLng from, LatLng to) {
+  final lat1 = from.latitude * math.pi / 180.0;
+  final lat2 = to.latitude * math.pi / 180.0;
+  final dLon = (to.longitude - from.longitude) * math.pi / 180.0;
+  final y = math.sin(dLon) * math.cos(lat2);
+  final x = math.cos(lat1) * math.sin(lat2) -
+      math.sin(lat1) * math.cos(lat2) * math.cos(dLon);
+  final bearing = math.atan2(y, x) * 180.0 / math.pi;
+  return (bearing + 360.0) % 360.0;
+}
+
+/// Normalize any UI/API vehicle category label into canonical map icon category.
+String normalizeVehicleCategory(String? category) {
   final cat = (category ?? 'STANDARD').trim().toUpperCase();
   switch (cat) {
     case 'BODA':
+    case 'BIKE':
+    case 'BIKES':
     case 'MOTO':
-      return const Color(0xFFD97706); // Warm Terracotta Amber
-    case 'BASIC':
-    case 'CABIGO':
-    case 'STANDARD':
-      return const Color(0xFF0D9488); // Subtle Petrol Teal / Sage
+    case 'MOTORCYCLE':
+      return 'BODA';
+    case 'COMFORT':
     case 'PREMIUM':
+    case 'LUX':
     case 'EXECUTIVE':
-      return const Color(0xFFD4AF37); // Presidential Champagne Gold
+    case 'VIP':
+      return 'PREMIUM';
     case 'XL':
     case 'SUV':
     case 'VAN':
+      return 'XL';
+    case 'LITE':
+    case 'BASIC':
+    case 'CABIGO':
+    case 'STANDARD':
+    default:
+      return 'STANDARD';
+  }
+}
+
+/// Helper for moderate, executive category colors (never aggressive, strictly no purple)
+Color resolveVehicleCategoryColor(String? category, {Color? customColor}) {
+  if (customColor != null) return customColor;
+  switch (normalizeVehicleCategory(category)) {
+    case 'BODA':
+      return const Color(0xFFD97706); // Warm Terracotta Amber
+    case 'STANDARD':
+      return const Color(0xFF0D9488); // Subtle Petrol Teal / Sage
+    case 'PREMIUM':
+      return const Color(0xFFD4AF37); // Presidential Champagne Gold
+    case 'XL':
       return const Color(0xFF2563EB); // Executive Steel Navy
     default:
       return const Color(0xFF0D9488);
@@ -254,7 +289,7 @@ class CabiMapMarker {
     );
   }
 
-  /// Create a high-demand heatmap hotspot marker
+  /// Create a clean surge heatmap shading + intensity dot marker
   factory CabiMapMarker.hotspot({
     required LatLng position,
     required String name,
@@ -262,149 +297,155 @@ class CabiMapMarker {
     required int activeRequests,
     VoidCallback? onTap,
   }) {
+    final multFactor = ((multiplier - 1.0) / 1.2).clamp(0.0, 1.0);
+    final reqFactor = (activeRequests / 25.0).clamp(0.0, 1.0);
+    final intensity = (multFactor * 0.75 + reqFactor * 0.25).clamp(0.0, 1.0);
+    final double shadeSize = 72.0 + (intensity * 56.0);
+
     return CabiMapMarker(
       position: position,
       onTap: onTap,
-      width: 160,
-      height: 76,
+      width: shadeSize,
+      height: shadeSize,
       child: _HotspotMarkerWidget(
         name: name,
         multiplier: multiplier,
         activeRequests: activeRequests,
+        intensity: intensity,
       ),
     );
   }
 }
 
-/// High Demand Zone Hotspot Marker Widget
+/// Uncluttered radial color shading + small core dot indicating surge probability/intensity.
+/// Higher surge multiplier / demand yields deeper, richer warm color intensity (amber -> orange -> red).
 class _HotspotMarkerWidget extends StatelessWidget {
   final String name;
   final double multiplier;
   final int activeRequests;
+  final double intensity;
 
   const _HotspotMarkerWidget({
     required this.name,
     required this.multiplier,
     required this.activeRequests,
+    required this.intensity,
   });
+
+  Color _resolveHeatColor(double t) {
+    const lowAmber = Color(0xFFF59E0B);
+    const midOrange = Color(0xFFF97316);
+    const highCrimson = Color(0xFFEF4444);
+    if (t < 0.5) {
+      return Color.lerp(lowAmber, midOrange, t * 2.0)!;
+    }
+    return Color.lerp(midOrange, highCrimson, (t - 0.5) * 2.0)!;
+  }
 
   @override
   Widget build(BuildContext context) {
-    const flameColor = Color(0xFFFF5722);
-    const orangeGold = Color(0xFFFFA000);
+    final heatColor = _resolveHeatColor(intensity);
+    final double coreDotSize = 10.0 + (intensity * 6.0);
+    final double innerPeakAlpha = 0.22 + (intensity * 0.38);
+    final double midAlpha = 0.11 + (intensity * 0.22);
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFF1E1B18), Color(0xFF2D150B)],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
+    return Tooltip(
+      message: '$name • ${multiplier.toStringAsFixed(1)}x surge',
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          // Soft translucent radial heat shading (no overlapping text cards)
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    heatColor.withValues(alpha: innerPeakAlpha),
+                    heatColor.withValues(alpha: midAlpha),
+                    heatColor.withValues(alpha: 0.0),
+                  ],
+                  stops: const [0.0, 0.52, 1.0],
+                ),
+              ),
             ),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: multiplier >= 1.5 ? flameColor : orangeGold,
-              width: 1.5,
+          ),
+          // Small intensity core dot
+          Container(
+            width: coreDotSize,
+            height: coreDotSize,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: heatColor.withValues(alpha: 0.85 + (intensity * 0.15)),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.75),
+                width: 1.4,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: heatColor.withValues(alpha: 0.45 + (intensity * 0.35)),
+                  blurRadius: 6 + (intensity * 8),
+                  spreadRadius: 1 + (intensity * 2),
+                ),
+              ],
             ),
-            boxShadow: [
-              BoxShadow(
-                color: (multiplier >= 1.5 ? flameColor : orangeGold).withValues(alpha: 0.4),
-                blurRadius: 12,
-                spreadRadius: 2,
-              ),
-            ],
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.local_fire_department, color: flameColor, size: 14),
-                  const SizedBox(width: 4),
-                  Flexible(
-                    child: Text(
-                      name,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 11,
-                        letterSpacing: 0.2,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 2),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                    decoration: BoxDecoration(
-                      color: flameColor.withValues(alpha: 0.25),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      '${multiplier.toStringAsFixed(1)}x',
-                      style: const TextStyle(
-                        color: Color(0xFFFFAB91),
-                        fontWeight: FontWeight.w800,
-                        fontSize: 10,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    '$activeRequests requests',
-                    style: const TextStyle(
-                      color: Color(0xFFD4AF37),
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        // Downward pointer arrow
-        CustomPaint(
-          size: const Size(10, 6),
-          painter: _TriangleArrowPainter(
-            color: multiplier >= 1.5 ? flameColor : orangeGold,
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
 
-class _TriangleArrowPainter extends CustomPainter {
-  final Color color;
-  const _TriangleArrowPainter({required this.color});
+/// Shortest-arc smooth rotation wrapper so vehicle markers turn fluidly across 0°/360° North
+class _SmoothBearingRotation extends StatefulWidget {
+  final double bearing;
+  final Widget child;
+
+  const _SmoothBearingRotation({
+    required this.bearing,
+    required this.child,
+  });
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.fill;
-    final path = Path()
-      ..moveTo(0, 0)
-      ..lineTo(size.width / 2, size.height)
-      ..lineTo(size.width, 0)
-      ..close();
-    canvas.drawPath(path, paint);
+  State<_SmoothBearingRotation> createState() => _SmoothBearingRotationState();
+}
+
+class _SmoothBearingRotationState extends State<_SmoothBearingRotation> {
+  late double _continuousDegrees;
+
+  @override
+  void initState() {
+    super.initState();
+    _continuousDegrees = widget.bearing.isFinite ? widget.bearing : 0.0;
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  void didUpdateWidget(covariant _SmoothBearingRotation oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.bearing.isFinite) return;
+    final currentMod = ((_continuousDegrees % 360.0) + 360.0) % 360.0;
+    final targetMod = ((widget.bearing % 360.0) + 360.0) % 360.0;
+    double delta = targetMod - currentMod;
+    if (delta > 180.0) delta -= 360.0;
+    if (delta < -180.0) delta += 360.0;
+    _continuousDegrees += delta;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(end: _continuousDegrees),
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOutCubic,
+      builder: (context, angleDeg, child) {
+        return Transform.rotate(
+          angle: angleDeg * math.pi / 180.0,
+          child: child,
+        );
+      },
+      child: widget.child,
+    );
+  }
 }
 
 /// Modern 3D Isometric Vehicle Marker with Category Color Accent & Moving Beam
@@ -425,12 +466,12 @@ class _Vehicle3DMarker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final catUpper = category.trim().toUpperCase();
-    final isBoda = catUpper == 'BODA' || catUpper == 'MOTO';
-    final isXl = catUpper == 'XL' || catUpper == 'SUV' || catUpper == 'VAN';
+    final normalizedCat = normalizeVehicleCategory(category);
+    final isBoda = normalizedCat == 'BODA';
+    final isXl = normalizedCat == 'XL';
 
-    return Transform.rotate(
-      angle: bearing * math.pi / 180,
+    return _SmoothBearingRotation(
+      bearing: bearing,
       child: SizedBox(
         width: 52,
         height: 52,

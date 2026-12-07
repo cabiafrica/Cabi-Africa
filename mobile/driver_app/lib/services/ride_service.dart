@@ -369,13 +369,17 @@ class RideService {
   }
 
   Future<void> updateDriverLocation(
-      String driverId, double lat, double lng) async {
+      String driverId, double lat, double lng, {double? heading}) async {
     try {
       final headers = await _getAuthHeaders();
+      final Map<String, dynamic> payload = {'lat': lat, 'lng': lng};
+      if (heading != null && heading.isFinite) {
+        payload['heading'] = ((heading % 360.0) + 360.0) % 360.0;
+      }
       await _client.post(
         Uri.parse('$_dispatchBaseUrl/dispatch/drivers/$driverId/location'),
         headers: headers,
-        body: jsonEncode({'lat': lat, 'lng': lng}),
+        body: jsonEncode(payload),
       );
     } catch (e) {
       debugPrint('Error updating location: $e');

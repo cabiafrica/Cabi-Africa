@@ -1,7 +1,7 @@
 import { Controller, Get, Post, Patch, Body, Param, Query, Req, UnauthorizedException, ForbiddenException } from '@nestjs/common';
 import * as jwt from 'jsonwebtoken';
 import * as crypto from 'crypto';
-import { IsBoolean, IsNumber, IsNotEmpty } from 'class-validator';
+import { IsBoolean, IsNumber, IsNotEmpty, IsOptional } from 'class-validator';
 import { DispatchService } from './dispatch.service';
 
 export class ToggleDriverStatusDto {
@@ -18,6 +18,10 @@ export class UpdateDriverLocationDto {
     @IsNumber()
     @IsNotEmpty()
     lng: number;
+
+    @IsNumber()
+    @IsOptional()
+    heading?: number;
 }
 
 @Controller('dispatch')

@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math' as math;
 import 'dart:ui';
 import 'package:http/http.dart' as http;
 import 'package:flutter/material.dart';
@@ -87,7 +86,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   String? _currentRideId;
   Map<String, dynamic>? _currentRideData;
   Timer? _rideUpdateTimer;
+  Timer? _nearbyDriversTimer;
   Timer? _autoSimTimer;
+  final Map<String, LatLng> _prevNearbyDriverLocations = {};
+  final Map<String, double> _nearbyDriverBearings = {};
+  LatLng? _prevAssignedDriverLocation;
+  double _assignedDriverHeading = 0.0;
   bool _isCancelling = false;
   bool _isFullScreenMap = false;
   bool _isForSomeone = false;
@@ -183,6 +187,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       _checkActiveRide();
       _initLocationTracking();
       _updateNearbyDrivers(); // Fetch nearby drivers on init
+      _nearbyDriversTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+        if (mounted &&
+            (_tripStatus == TripStatus.idle ||
+                _tripStatus == TripStatus.selectingService ||
+                _tripStatus == TripStatus.searching)) {
+          _updateNearbyDrivers();
+        }
+      });
     });
   }
 
@@ -203,6 +215,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     TripCommunicationService.instance.removeListener(_handlePassengerCommUpdates);
     _searchCountdownTimer?.cancel();
     _rideUpdateTimer?.cancel();
+    _nearbyDriversTimer?.cancel();
     _arrivalTimer?.cancel();
     _tripTimer?.cancel();
     _locationSubscription?.cancel();

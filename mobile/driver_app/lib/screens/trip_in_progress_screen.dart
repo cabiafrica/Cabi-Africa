@@ -85,8 +85,9 @@ class _TripInProgressScreenState extends State<TripInProgressScreen> {
   late final RideService _rideService;
   StreamSubscription<VoipCallState>? _callStateSubscription;
 
-  LatLng _driverLocation = const LatLng(-1.286389, 36.817223); 
-  final LatLng _passengerLocation = const LatLng(-1.2921, 36.8219); 
+  LatLng _driverLocation = const LatLng(-1.286389, 36.817223);
+  double _driverHeading = 0.0;
+  final LatLng _passengerLocation = const LatLng(-1.2921, 36.8219);
 
   // Dynamic OSRM Rerouting & Audio-Haptic Alert State
   List<LatLng> _currentRoutePoints = [];
@@ -502,12 +503,19 @@ class _TripInProgressScreenState extends State<TripInProgressScreen> {
             final double lngDiff =
                 _passengerLocation.longitude - _driverLocation.longitude;
             if (latDiff.abs() > 0.0001 || lngDiff.abs() > 0.0001) {
-              _driverLocation = LatLng(_driverLocation.latitude + (latDiff * 0.02),
+              final prevLoc = _driverLocation;
+              final nextLoc = LatLng(_driverLocation.latitude + (latDiff * 0.02),
                   _driverLocation.longitude + (lngDiff * 0.02));
+              _driverHeading = calculateBearingDegrees(prevLoc, nextLoc);
+              _driverLocation = nextLoc;
 
               if (widget.driverId != null) {
-                _rideService.updateDriverLocation(widget.driverId!,
-                    _driverLocation.latitude, _driverLocation.longitude);
+                _rideService.updateDriverLocation(
+                  widget.driverId!,
+                  _driverLocation.latitude,
+                  _driverLocation.longitude,
+                  heading: _driverHeading,
+                );
               }
             }
           }
@@ -1057,7 +1065,9 @@ class _TripInProgressScreenState extends State<TripInProgressScreen> {
                       position: _driverLocation,
                       driverId: 'me',
                       isOnline: true,
-                      bearing: 42.0,
+                      bearing: _driverHeading != 0.0
+                          ? _driverHeading
+                          : calculateBearingDegrees(_driverLocation, _passengerLocation),
                       isMoving: true,
                       category: widget.serviceCategory ?? 'STANDARD',
                     ),

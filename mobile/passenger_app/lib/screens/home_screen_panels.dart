@@ -1249,7 +1249,78 @@ extension _HomeScreenPanels on _HomeScreenState {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 12),
+
+                      // Live Map Service Filter Pills (filters available vehicles on map immediately)
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final item in const [
+                              ('standard', 'STANDARD', 'Standard', Icons.directions_car_rounded),
+                              ('boda', 'BODA', 'Bikes', Icons.two_wheeler_rounded),
+                              ('comfort', 'COMFORT', 'Comfort', Icons.airline_seat_recline_extra_rounded),
+                              ('xl', 'XL', 'XL', Icons.airport_shuttle_rounded),
+                            ])
+                              Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(20),
+                                  onTap: () => _selectVehicleCategory(item.$1, item.$2),
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 180),
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                                    decoration: BoxDecoration(
+                                      color: normalizeVehicleCategory(_selectedVehicleType) ==
+                                              normalizeVehicleCategory(item.$2)
+                                          ? (isDark
+                                              ? AppTheme.primaryColor.withValues(alpha: 0.22)
+                                              : const Color(0xFFD4AF37).withValues(alpha: 0.18))
+                                          : (isDark ? AppTheme.surfaceContainerHigh : const Color(0xFFF6F3F2)),
+                                      borderRadius: BorderRadius.circular(20),
+                                      border: Border.all(
+                                        color: normalizeVehicleCategory(_selectedVehicleType) ==
+                                                normalizeVehicleCategory(item.$2)
+                                            ? (isDark ? AppTheme.primaryColor : const Color(0xFFD4AF37))
+                                            : (isDark ? AppTheme.outlineGold : dividerColor).withValues(alpha: 0.22),
+                                        width: normalizeVehicleCategory(_selectedVehicleType) ==
+                                                normalizeVehicleCategory(item.$2)
+                                            ? 1.4
+                                            : 0.8,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          item.$4,
+                                          size: 15,
+                                          color: normalizeVehicleCategory(_selectedVehicleType) ==
+                                                  normalizeVehicleCategory(item.$2)
+                                              ? (isDark ? AppTheme.primaryLight : AppTheme.aurumBronze)
+                                              : (isDark ? AppTheme.warmStone : Colors.black54),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          item.$3,
+                                          style: AppTheme.inter(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: normalizeVehicleCategory(_selectedVehicleType) ==
+                                                    normalizeVehicleCategory(item.$2)
+                                                ? (isDark ? Colors.white : Colors.black87)
+                                                : (isDark ? AppTheme.warmStone : Colors.black54),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
 
                       // 1. Lustre Platinum Location Pickers (Pickup, Swap, Optional Stop, Destination)
                       Container(
@@ -1645,10 +1716,7 @@ extension _HomeScreenPanels on _HomeScreenState {
                             onSurfaceColor: onSurfaceColor,
                             dividerColor: dividerColor,
                             onTap: () {
-                              _updateState(() {
-                                _selectedVehicleId = 'standard';
-                                _selectedVehicleType = 'STANDARD';
-                              });
+                              _selectVehicleCategory('standard', 'STANDARD');
                               _navigateToSearch(isPickup: false);
                             },
                           ),
@@ -1664,10 +1732,7 @@ extension _HomeScreenPanels on _HomeScreenState {
                             onSurfaceColor: onSurfaceColor,
                             dividerColor: dividerColor,
                             onTap: () {
-                              _updateState(() {
-                                _selectedVehicleId = 'comfort';
-                                _selectedVehicleType = 'COMFORT';
-                              });
+                              _selectVehicleCategory('comfort', 'COMFORT');
                               _navigateToSearch(isPickup: false);
                             },
                           ),
@@ -1687,10 +1752,7 @@ extension _HomeScreenPanels on _HomeScreenState {
                             onSurfaceColor: onSurfaceColor,
                             dividerColor: dividerColor,
                             onTap: () {
-                              _updateState(() {
-                                _selectedVehicleId = 'lux';
-                                _selectedVehicleType = 'LUX';
-                              });
+                              _selectVehicleCategory('lux', 'LUX');
                               _navigateToSearch(isPickup: false);
                             },
                           ),
@@ -1706,10 +1768,7 @@ extension _HomeScreenPanels on _HomeScreenState {
                             onSurfaceColor: onSurfaceColor,
                             dividerColor: dividerColor,
                             onTap: () {
-                              _updateState(() {
-                                _selectedVehicleId = 'boda';
-                                _selectedVehicleType = 'BODA';
-                              });
+                              _selectVehicleCategory('boda', 'BODA');
                               _navigateToSearch(isPickup: false);
                             },
                           ),
@@ -2785,31 +2844,30 @@ extension _HomeScreenPanels on _HomeScreenState {
                   final String tag = (v['tag'] as String?) ?? 'Available';
                   return GestureDetector(
                     onTap: () {
-                      _updateState(() {
-                        _selectedVehicleId = id;
-                        switch (id) {
-                          case 'boda':
-                            _selectedVehicleType = 'BODA';
-                            break;
-                          case 'standard':
-                            _selectedVehicleType = 'STANDARD';
-                            break;
-                          case 'comfort':
-                            _selectedVehicleType = 'COMFORT';
-                            break;
-                          case 'lux':
-                            _selectedVehicleType = 'LUX';
-                            break;
-                          case 'lite':
-                            _selectedVehicleType = 'LITE';
-                            break;
-                          case 'xl':
-                            _selectedVehicleType = 'XL';
-                            break;
-                          default:
-                            _selectedVehicleType = 'STANDARD';
-                        }
-                      });
+                      String resolvedType;
+                      switch (id) {
+                        case 'boda':
+                          resolvedType = 'BODA';
+                          break;
+                        case 'standard':
+                          resolvedType = 'STANDARD';
+                          break;
+                        case 'comfort':
+                          resolvedType = 'COMFORT';
+                          break;
+                        case 'lux':
+                          resolvedType = 'LUX';
+                          break;
+                        case 'lite':
+                          resolvedType = 'LITE';
+                          break;
+                        case 'xl':
+                          resolvedType = 'XL';
+                          break;
+                        default:
+                          resolvedType = 'STANDARD';
+                      }
+                      _selectVehicleCategory(id, resolvedType);
                     },
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 180),
