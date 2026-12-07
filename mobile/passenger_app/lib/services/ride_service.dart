@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../config/app_config.dart';
+import 'auth_service.dart';
 
 class PayoutMethod {
   final String id;
@@ -81,10 +82,13 @@ class RideService {
   String get _dispatchBaseUrl => AppConfig.dispatchApiUrl;
   String get _authBaseUrl => AppConfig.authApiUrl;
 
-  Map<String, String> get _headers => {
-        'Content-Type': 'application/json',
-        if (_authToken != null) 'Authorization': 'Bearer $_authToken',
-      };
+  Map<String, String> get _headers {
+    final token = _authToken ?? AuthService.activeToken;
+    return {
+      'Content-Type': 'application/json',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
+  }
 
   void setAuthToken(String token) => _authToken = token;
 

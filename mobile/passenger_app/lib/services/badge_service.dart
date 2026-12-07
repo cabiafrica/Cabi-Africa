@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../config/app_config.dart';
+import 'auth_service.dart';
 
 class Badge {
   final String id;
@@ -78,12 +80,27 @@ class PassengerLoyaltyData {
 }
 
 class BadgeService {
+  static const _storage = FlutterSecureStorage();
   String get _baseUrl => AppConfig.dispatchApiUrl;
+
+  Future<Map<String, String>> _getHeaders() async {
+    String? token = AuthService.activeToken;
+    if (token == null || token.isEmpty) {
+      try {
+        token = await _storage.read(key: 'jwt_token');
+      } catch (_) {}
+    }
+    return {
+      'Content-Type': 'application/json',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
+  }
 
   Future<PassengerLoyaltyData?> getPassengerPoints(String userId) async {
     try {
       final response = await http.get(
         Uri.parse('$_baseUrl/badges/passenger/$userId/points'),
+        headers: await _getHeaders(),
       );
 
       if (response.statusCode == 200) {
@@ -107,7 +124,7 @@ class BadgeService {
     try {
       final response = await http.post(
         Uri.parse('$_baseUrl/badges/passenger/$userId/redeem'),
-        headers: {'Content-Type': 'application/json'},
+        headers: await _getHeaders(),
         body: jsonEncode({
           'couponId': couponId,
           'cost': cost,
@@ -128,6 +145,7 @@ class BadgeService {
     try {
       final response = await http.get(
         Uri.parse('$_baseUrl/badges/users/$userId'),
+        headers: await _getHeaders(),
       );
 
       if (response.statusCode == 200) {

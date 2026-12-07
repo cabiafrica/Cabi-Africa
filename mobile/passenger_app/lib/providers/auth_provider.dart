@@ -51,6 +51,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         throw Exception(result.error ?? 'Login failed');
       }
       final token = result.token!;
+      AuthService.activeToken = token;
 
       // Persistent Storage: Only store if 'Remember Me' is checked
       if (rememberMe) {
@@ -74,6 +75,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   Future<void> logout() async {
+    AuthService.activeToken = null;
     await _storage.delete(key: 'jwt_token');
     await _analyticsService.setUserId(null); // Clear user ID on logout
     state = const Unauthenticated();
@@ -118,6 +120,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   Future<void> setSession(String token, Map<String, dynamic>? user) async {
+    AuthService.activeToken = token;
     await _storage.write(key: 'jwt_token', value: token);
     if (!mounted) return;
     state = Authenticated(token, user);
@@ -135,6 +138,7 @@ class AuthProvider extends ChangeNotifier {
       _user?['id']?.toString() ?? _user?['userId']?.toString();
 
   void login(String token, [Map<String, dynamic>? user]) {
+    AuthService.activeToken = token;
     _token = token;
     _user = user;
     notifyListeners();
@@ -150,6 +154,7 @@ class AuthProvider extends ChangeNotifier {
   }
 
   void logout() {
+    AuthService.activeToken = null;
     _token = null;
     _user = null;
     notifyListeners();

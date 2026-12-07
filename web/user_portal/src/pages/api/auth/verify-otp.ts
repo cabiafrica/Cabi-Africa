@@ -16,6 +16,35 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return;
     }
 
+    // Bridge mobile & PWA OTP verification requests ({ phone/email, otpCode }) to auth-gateway
+    if (req.body && typeof req.body.otpCode === 'string' && !req.body.code) {
+        const gatewayBase = (process.env.AUTH_GATEWAY_URL || 'http://auth-gateway:3030').replace(/\/$/, '');
+        try {
+            const upstream = await fetch(`${gatewayBase}/api/auth/verify-otp`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    phone: req.body.phone,
+                    email: req.body.email,
+                    identifier: req.body.identifier,
+                    otpCode: String(req.body.otpCode).trim(),
+                }),
+            });
+            const text = await upstream.text();
+            try {
+                return res.status(upstream.status).json(JSON.parse(text));
+            } catch {
+                return res.status(upstream.status).send(text);
+            }
+        } catch (error: any) {
+            console.error('auth-gateway verify-otp proxy error:', error?.message || error);
+            return res.status(503).json({
+                verified: false,
+                message: 'Authentication service is temporarily unavailable. Please try again shortly.',
+            });
+        }
+    }
+
     const { identifier, code, purpose = 'registration' } = req.body ?? {};
     const rawId = typeof identifier === 'string' ? identifier.trim() : '';
     const cleanCode = typeof code === 'string' ? code.trim() : '';

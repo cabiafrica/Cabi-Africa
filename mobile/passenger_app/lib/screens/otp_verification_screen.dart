@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:provider/provider.dart' as legacy_provider;
 import '../services/auth_service.dart';
 import '../providers/auth_provider.dart';
+import '../theme/app_theme.dart';
 import 'home_screen.dart';
+import 'login_screen.dart';
 
 class OtpVerificationScreen extends ConsumerStatefulWidget {
   final String phone;
@@ -72,42 +74,115 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Verify Phone Number')),
-      body: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Row(
+      backgroundColor: AppTheme.darkBackground,
+      appBar: AppBar(
+        title: const Text(
+          'VERIFY ACCOUNT',
+          style: TextStyle(
+            color: AppTheme.primaryColor,
+            fontWeight: FontWeight.bold,
+            letterSpacing: 1.5,
+            fontSize: 16,
+          ),
+        ),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        iconTheme: const IconThemeData(color: AppTheme.primaryColor),
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Padding(
+            padding: const EdgeInsets.all(24.0),
+            child: Form(
+              key: _formKey,
+              child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('Enter code sent to ${widget.phone}'),
-                  IconButton(
-                    icon: const Icon(Icons.edit, size: 18),
+                  const Icon(
+                    Icons.mark_email_read_outlined,
+                    size: 48,
+                    color: AppTheme.primaryColor,
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Enter 6-Digit Verification Code',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'We sent a verification code to ${widget.phone} and your registered email.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white70, fontSize: 13),
+                  ),
+                  const SizedBox(height: 24),
+                  TextFormField(
+                    controller: _otpController,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      letterSpacing: 6,
+                    ),
+                    textAlign: TextAlign.center,
+                    decoration: InputDecoration(
+                      labelText: '6-Digit OTP Code',
+                      labelStyle: const TextStyle(color: Colors.white70),
+                      filled: true,
+                      fillColor: AppTheme.darkSurface,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    keyboardType: TextInputType.number,
+                    maxLength: 6,
+                    validator: (value) => (value == null || value.trim().length != 6)
+                        ? 'Enter a valid 6-digit OTP'
+                        : null,
+                  ),
+                  const SizedBox(height: 20),
+                  _isLoading
+                      ? const Center(
+                          child: CircularProgressIndicator(
+                              color: AppTheme.primaryColor))
+                      : ElevatedButton(
+                          onPressed: _verifyOtp,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppTheme.primaryColor,
+                            foregroundColor: Colors.black,
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          child: const Text(
+                            'VERIFY & CONTINUE',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 1.2,
+                            ),
+                          ),
+                        ),
+                  const SizedBox(height: 16),
+                  TextButton(
                     onPressed: () {
-                      Navigator.of(context).pop();
+                      Navigator.of(context).pushReplacement(
+                        MaterialPageRoute(builder: (_) => const LoginScreen()),
+                      );
                     },
+                    child: const Text(
+                      'Sign in with password instead',
+                      style: TextStyle(color: AppTheme.primaryColor),
+                    ),
                   ),
                 ],
               ),
-              const SizedBox(height: 20),
-              TextFormField(
-                controller: _otpController,
-                decoration: const InputDecoration(labelText: 'OTP Code'),
-                keyboardType: TextInputType.number,
-                validator: (value) => (value == null || value.length != 6)
-                    ? 'Enter a valid 6-digit OTP'
-                    : null,
-              ),
-              const SizedBox(height: 30),
-              _isLoading
-                  ? const CircularProgressIndicator()
-                  : ElevatedButton(
-                      onPressed: _verifyOtp,
-                      child: const Text('Verify & Register')),
-            ],
+            ),
           ),
         ),
       ),

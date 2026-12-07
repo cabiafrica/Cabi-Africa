@@ -184,13 +184,14 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
         final lastName = _lastNameController.text.trim();
 
         final email = _emailController.text.trim();
+        final phone = _phoneController.text.trim();
         final result = await _authService.register(
           firstName: firstName,
           lastName: lastName,
           email: email.isEmpty ? null : email,
-          phone: _phoneController.text,
+          phone: phone,
           password: _passwordController.text,
-          referralCode: _referralController.text,
+          referralCode: _referralController.text.trim(),
         );
 
         if (mounted) {
@@ -201,7 +202,7 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
             Navigator.of(context).pushReplacement(
               MaterialPageRoute(
                 builder: (context) => OtpVerificationScreen(
-                  phone: _phoneController.text,
+                  phone: phone,
                   authService: _authService,
                 ),
               ),

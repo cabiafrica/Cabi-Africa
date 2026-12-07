@@ -23,6 +23,7 @@ class AuthResult {
 }
 
 class AuthService {
+  static String? activeToken;
   final _storage = const FlutterSecureStorage();
   
   String get baseUrl => AppConfig.authApiUrl;
@@ -58,6 +59,9 @@ class AuthService {
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         final token = data['accessToken'] ?? data['token'];
+        if (token is String && token.isNotEmpty) {
+          AuthService.activeToken = token;
+        }
         return AuthResult(
           isSignedIn: token != null,
           user: data['user'],
@@ -109,8 +113,8 @@ class AuthService {
               'firstName': firstName,
               'lastName': lastName,
               'email': email ??
-                  '$phone@cabi.africa', // Fallback email if using phone registration
-              'phone': phone,
+                  '${phone.trim()}@cabi.africa', // Fallback email if using phone registration
+              'phone': phone.trim(),
               'password': password,
               'role': 'passenger',
               'referralCode': referralCode,
@@ -159,6 +163,7 @@ class AuthService {
   }
 
   Future<void> signOut() async {
+    AuthService.activeToken = null;
     await _storage.delete(key: 'jwt_token');
   }
   
@@ -202,6 +207,7 @@ class AuthService {
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         final data = jsonDecode(response.body);
+        AuthService.activeToken = token;
         return AuthResult(
           isSignedIn: true,
           user: data,
@@ -221,14 +227,17 @@ class AuthService {
       final response = await http.post(
         Uri.parse('$baseUrl/auth/verify-otp'),
         headers: {'Content-Type': 'application/json'},
-        body: json.encode({'phone': phone, 'otpCode': otp}),
+        body: json.encode({'phone': phone.trim(), 'otpCode': otp.trim()}),
       );
 
       if (response.statusCode == 201 || response.statusCode == 200) {
         final data = json.decode(response.body);
-        final token = data['token'];
+        final token = data['accessToken'] ?? data['token'];
+        if (token is String && token.isNotEmpty) {
+          AuthService.activeToken = token;
+        }
         return AuthResult(
-          isSignedIn: true,
+          isSignedIn: token != null,
           token: token,
           user: data['user'],
         );
@@ -293,6 +302,7 @@ class AuthService {
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         final data = jsonDecode(response.body);
+        AuthService.activeToken = token;
         return AuthResult(
           isSignedIn: true,
           user: data,

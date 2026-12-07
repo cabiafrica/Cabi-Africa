@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'auth_provider.dart';
 import '../services/ride_service.dart';
 import '../services/payment_service.dart';
 import '../services/notification_service.dart';
@@ -13,9 +14,14 @@ final notificationServiceProvider = Provider<NotificationService>((ref) {
   return NotificationService();
 });
 
-/// Provider for the RideService.
+/// Provider for the RideService (automatically receives active session JWT).
 final rideServiceProvider = Provider<RideService>((ref) {
-  return RideService();
+  final service = RideService();
+  final authState = ref.watch(passengerAuthProvider);
+  if (authState is Authenticated) {
+    service.setAuthToken(authState.token);
+  }
+  return service;
 });
 
 /// A stream provider that exposes the stream of incoming ride requests.
@@ -25,7 +31,12 @@ final rideRequestStreamProvider =
 });
 
 final paymentServiceProvider = Provider<PaymentService>((ref) {
-  return PaymentService();
+  final service = PaymentService();
+  final authState = ref.watch(passengerAuthProvider);
+  if (authState is Authenticated) {
+    service.setAuthToken(authState.token);
+  }
+  return service;
 });
 
 final supportServiceProvider = Provider<SupportService>((ref) {
