@@ -339,19 +339,29 @@ class ServiceDefaultsSummarySheet extends ConsumerWidget {
         );
 
       case ServiceToolType.vehicle:
-        final vehicle = driverProfile?['vehicle'] as Map<String, dynamic>?;
+        final rawVehicle = driverProfile?['vehicle'] ?? driverProfile?['vehicles'];
+        final Map<String, dynamic>? vehicle = rawVehicle is Map<String, dynamic>
+            ? rawVehicle
+            : (rawVehicle is Map
+                ? Map<String, dynamic>.from(rawVehicle)
+                : (rawVehicle is List && rawVehicle.isNotEmpty && rawVehicle.first is Map
+                    ? Map<String, dynamic>.from(rawVehicle.first as Map)
+                    : null));
         final plate = vehicle?['plate'] ?? vehicle?['plateNumber'] ?? 'No Vehicle Bound';
-        final model = vehicle?['model'] ?? 'Unassigned';
+        final make = vehicle?['make']?.toString() ?? '';
+        final modelRaw = vehicle?['model']?.toString() ?? '';
+        final model = '$make $modelRaw'.trim().isNotEmpty ? '$make $modelRaw'.trim() : 'Unassigned';
+        final hasVehicle = plate != 'No Vehicle Bound';
         return _ServiceConfig(
           title: 'Registered Vehicle Profile',
           icon: Icons.directions_car_filled_outlined,
           accentColor: Colors.blueGrey,
-          portalUrl: '$basePortalUrl/portal/vehicles',
-          hasActivePrograms: plate != 'No Vehicle Bound',
+          portalUrl: hasVehicle ? '$basePortalUrl/drivers/vehicles' : '$basePortalUrl/vehicles/register',
+          hasActivePrograms: hasVehicle,
           details: [
-            _Detail('Vehicle Model', model.toString()),
+            _Detail('Vehicle Model', model),
             _Detail('Registration Plate', plate.toString()),
-            _Detail('Inspection Status', 'NTSA Verified'),
+            _Detail('Inspection Status', hasVehicle ? (vehicle?['status']?.toString() ?? 'Registered') : 'Pending Registration'),
           ],
         );
 

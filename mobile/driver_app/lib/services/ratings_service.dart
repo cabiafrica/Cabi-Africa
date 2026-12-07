@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import '../config/app_config.dart';
 
@@ -66,12 +67,28 @@ class RatingsService {
 
   RatingsService({http.Client? client}) : _client = client ?? http.Client();
 
+  Future<Map<String, String>?> _getAuthHeaders() async {
+    String? token;
+    try {
+      token = await const FlutterSecureStorage().read(key: 'jwt_token');
+    } catch (_) {
+      token = null;
+    }
+    if (token == null || token.isEmpty) return null;
+    return {
+      'Content-Type': 'application/json',
+      'Authorization': 'Bearer $token',
+    };
+  }
+
   Future<RatingsData> fetchRatings(String driverId) async {
     debugPrint('Fetching ratings for driver $driverId from ${AppConfig.authApiUrl}...');
     
     try {
+      final headers = await _getAuthHeaders();
       final response = await _client.get(
         Uri.parse('${AppConfig.authApiUrl}/ratings/admin/all?rateeId=$driverId'),
+        headers: headers,
       );
 
       if (response.statusCode == 200) {
@@ -107,7 +124,11 @@ class RatingsService {
 
   Future<Map<String, dynamic>> fetchRatingSummary(String driverId) async {
     try {
-      final response = await _client.get(Uri.parse('${AppConfig.authApiUrl}/ratings/summary/$driverId'));
+      final headers = await _getAuthHeaders();
+      final response = await _client.get(
+        Uri.parse('${AppConfig.authApiUrl}/ratings/summary/$driverId'),
+        headers: headers,
+      );
 
       if (response.statusCode == 200) {
         return json.decode(response.body);

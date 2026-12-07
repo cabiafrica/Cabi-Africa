@@ -18,7 +18,7 @@ export default function LoginPage() {
         setErrorMessage(null);
 
         try {
-            const response = await fetch('/api/login', {
+            const response = await fetch('/api/auth/login', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ email, password }),
@@ -31,8 +31,13 @@ export default function LoginPage() {
                 throw new Error(isAuthError ? 'Credentials mismatch' : (data.message || 'Authentication failed'));
             }
 
+            const token = data.token || data.accessToken;
+            if (!token || !data.user) {
+                throw new Error(data.message || 'Authentication failed');
+            }
+
             // Perform login via context (handles storage and redirect)
-            login(data.token, data.user);
+            login(token, data.user);
 
             console.log('Login successful:', data);
         } catch (error: any) {

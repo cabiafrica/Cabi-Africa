@@ -75,16 +75,27 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     }, []);
 
     const login = (token: string, userData: AuthUser) => {
+        const normalizedUser: AuthUser = {
+            ...userData,
+            driverProfileId: userData.driverProfileId || userData.driverProfile?.id,
+        };
         localStorage.setItem('authToken', token);
-        localStorage.setItem('authUser', JSON.stringify(userData));
-        setUser(userData);
+        localStorage.setItem('authUser', JSON.stringify(normalizedUser));
+        setUser(normalizedUser);
 
         // Fetch fresh settings immediately
         // Just triggering without await to not block redirect
         refreshProfile();
 
-        // Redirect based on role
-        if (userData.role === 'driver') {
+        // Honor safe relative redirect URL if provided (e.g. /login?redirect=/vehicles/register)
+        const rawRedirect = typeof router.query.redirect === 'string' ? router.query.redirect : '';
+        if (rawRedirect.startsWith('/') && !rawRedirect.startsWith('//')) {
+            router.push(rawRedirect);
+            return;
+        }
+
+        // Redirect based on role (case-insensitive for backend enums)
+        if (String(normalizedUser.role || '').toLowerCase() === 'driver') {
             router.push('/drivers/dashboard');
         } else {
             router.push('/dashboard');

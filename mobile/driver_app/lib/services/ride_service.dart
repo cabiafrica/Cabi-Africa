@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 
 class RideService {
   final http.Client _client;
+  String? lastStatusError;
 
   RideService({http.Client? client}) : _client = client ?? http.Client();
   String get _dispatchBaseUrl => AppConfig.dispatchApiUrl;
@@ -42,6 +43,7 @@ class RideService {
   }
 
   Future<bool> toggleOnlineStatus(String driverId, bool isOnline) async {
+    lastStatusError = null;
     try {
       final headers = await _getAuthHeaders();
       final response = await _client.post(
@@ -52,9 +54,18 @@ class RideService {
       if (response.statusCode == 200 || response.statusCode == 201) {
         return true;
       }
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map && decoded['message'] != null) {
+          lastStatusError = decoded['message'] is List
+              ? (decoded['message'] as List).join(', ')
+              : decoded['message'].toString();
+        }
+      } catch (_) {}
       debugPrint('Failed to toggle driver status: ${response.statusCode} - ${response.body}');
       return false;
     } catch (e) {
+      lastStatusError = 'Connection error while updating online status.';
       debugPrint('Error toggling driver status: $e');
       return false;
     }

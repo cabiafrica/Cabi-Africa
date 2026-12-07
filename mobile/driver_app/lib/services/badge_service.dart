@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import '../config/app_config.dart';
 
@@ -162,10 +163,25 @@ class SaccoSummary {
 class BadgeService {
   String get _baseUrl => AppConfig.authApiUrl;
 
+  Future<Map<String, String>> _getAuthHeaders() async {
+    String? token;
+    try {
+      token = await const FlutterSecureStorage().read(key: 'jwt_token');
+    } catch (_) {
+      token = null;
+    }
+    return {
+      'Content-Type': 'application/json',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
+  }
+
   Future<List<Badge>> getUserBadges(String userId) async {
     try {
+      final headers = await _getAuthHeaders();
       final response = await http.get(
         Uri.parse('$_baseUrl/badges/users/$userId'),
+        headers: headers,
       );
 
       if (response.statusCode == 200) {
@@ -200,8 +216,10 @@ class BadgeService {
 
   Future<String?> getDriverBadgeTier(String driverProfileId) async {
     try {
+      final headers = await _getAuthHeaders();
       final response = await http.get(
         Uri.parse('$_baseUrl/badges/driver/$driverProfileId/tier'),
+        headers: headers,
       );
 
       if (response.statusCode == 200) {
@@ -217,8 +235,10 @@ class BadgeService {
   Future<List<DriverBadgeTier>> getDriverAllBadgeTiers(
       String driverProfileId) async {
     try {
+      final headers = await _getAuthHeaders();
       final response = await http.get(
         Uri.parse('$_baseUrl/badges/driver/$driverProfileId/tiers'),
+        headers: headers,
       );
 
       if (response.statusCode == 200) {
@@ -234,8 +254,10 @@ class BadgeService {
 
   Future<DriverPrivileges> getDriverPrivileges(String driverProfileId) async {
     try {
+      final headers = await _getAuthHeaders();
       final response = await http.get(
         Uri.parse('$_baseUrl/commission/privileges/$driverProfileId'),
+        headers: headers,
       );
 
       if (response.statusCode == 200) {

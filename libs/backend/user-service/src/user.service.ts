@@ -168,10 +168,16 @@ export class UserService {
 
       const smsMessage = `Welcome to Cabi Africa! Your verification code is: ${otpCode}. It expires in 10 minutes.`;
 
-      // Resilient multi-cast dispatch: both channels are triggered
-      await Promise.allSettled([
+      // Resilient multi-cast dispatch with bounded wait so slow/unreachable SMS or SMTP gateways never hang registration
+      const notificationDispatch = Promise.allSettled([
         this.smsProvider.sendSms(user.phone, smsMessage),
         this.emailProvider.sendEmail(user.email, 'Your Cabi Africa Verification Code', emailContent),
+      ]).catch((dispatchErr) => {
+        console.warn('Registration notification dispatch error:', dispatchErr?.message || dispatchErr);
+      });
+      await Promise.race([
+        notificationDispatch,
+        new Promise((resolve) => setTimeout(resolve, 3000)),
       ]);
 
       return {

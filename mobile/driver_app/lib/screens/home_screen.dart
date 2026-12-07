@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
@@ -25,6 +24,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'profile_screen.dart';
 import 'settings_screen.dart';
 import 'document_submission_screen.dart';
+import 'service_defaults_summary_sheet.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -505,15 +505,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final rideService = ref.read(rideServiceProvider);
 
     if (!_isOnline) {
-      if (kIsWeb || !kReleaseMode) {
-        _isFaceVerified = true;
-      }
       if (!_isFaceVerified) {
         setState(() => _isVerificationInProgress = true);
         await _showFaceVerificationModal();
         if (!_isFaceVerified) {
           setState(() => _isVerificationInProgress = false);
-          return; 
+          return;
         }
         setState(() => _isVerificationInProgress = false);
       }
@@ -527,8 +524,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         if (mounted) {
           setState(() => _isLoading = false);
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Failed to update online status on dispatch server.'),
+            SnackBar(
+              content: Text(
+                rideService.lastStatusError ??
+                    'Failed to update online status on dispatch server.',
+              ),
               backgroundColor: Colors.redAccent,
             ),
           );
@@ -1409,109 +1409,126 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       final authState = ref.watch(authProvider);
                       final user = (authState is Authenticated) ? authState.user : null;
                       final driverProfile = user?['driverProfile'];
-                      final vehicle = driverProfile?['vehicles'];
-                      final service = _getServiceDetails(vehicle?['type']);
-                      final rating = (user?['rating'] ?? 4.95).toDouble();
-                      final trips = (user?['tripsCount'] ?? 2410).toInt();
+                      final rawVehicle = driverProfile?['vehicle'] ?? driverProfile?['vehicles'];
+                      final Map<String, dynamic>? vehicle = rawVehicle is Map<String, dynamic>
+                          ? rawVehicle
+                          : (rawVehicle is Map
+                              ? Map<String, dynamic>.from(rawVehicle)
+                              : (rawVehicle is List && rawVehicle.isNotEmpty && rawVehicle.first is Map
+                                  ? Map<String, dynamic>.from(rawVehicle.first as Map)
+                                  : null));
+                      final service = _getServiceDetails(vehicle?['type']?.toString());
+                      final rating = (driverProfile?['rating'] ?? user?['rating'] ?? 0).toDouble();
+                      final trips = (driverProfile?['totalRidesCompleted'] ?? user?['tripsCount'] ?? 0).toInt();
 
                       final vehicleTitle = vehicle != null
-                          ? "${vehicle['make']} ${vehicle['model']} • ${vehicle['plateNumber']}"
-                          : "Toyota Axio • KDA 892J";
+                          ? "${vehicle['make'] ?? ''} ${vehicle['model'] ?? ''} • ${vehicle['plateNumber'] ?? vehicle['plate'] ?? ''}".trim()
+                          : "No Vehicle Registered";
+                      final badgeLabel = vehicle != null
+                          ? (service['badge'] as String)
+                          : "ADD VEHICLE";
 
-                      return Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: isDark ? Colors.white.withValues(alpha: 0.05) : AppTheme.porcelainSurfaceContainer,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: isDark ? AppTheme.primaryColor.withValues(alpha: 0.25) : AppTheme.porcelainOutline,
-                          ),
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () => ServiceDefaultsSummarySheet.show(
+                          context,
+                          ServiceToolType.vehicle,
                         ),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 38,
-                              height: 38,
-                              decoration: BoxDecoration(
-                                color: AppTheme.primaryColor.withValues(alpha: 0.15),
-                                shape: BoxShape.circle,
-                                border: Border.all(color: AppTheme.primaryColor.withValues(alpha: 0.35)),
-                              ),
-                              child: const Icon(Icons.directions_car_rounded, color: AppTheme.primaryColor, size: 20),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: isDark ? Colors.white.withValues(alpha: 0.05) : AppTheme.porcelainSurfaceContainer,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: isDark ? AppTheme.primaryColor.withValues(alpha: 0.25) : AppTheme.porcelainOutline,
                             ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Flexible(
-                                        child: Text(
-                                          vehicleTitle,
-                                          style: GoogleFonts.inter(
-                                            color: theme.textTheme.bodyLarge?.color,
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: AppTheme.primaryColor.withValues(alpha: 0.15),
-                                          borderRadius: BorderRadius.circular(6),
-                                          border: Border.all(color: AppTheme.primaryColor.withValues(alpha: 0.4)),
-                                        ),
-                                        child: Text(
-                                          service['badge'] as String,
-                                          style: GoogleFonts.inter(
-                                            color: AppTheme.primaryColor,
-                                            fontSize: 9.5,
-                                            fontWeight: FontWeight.w800,
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  color: AppTheme.primaryColor.withValues(alpha: 0.15),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: AppTheme.primaryColor.withValues(alpha: 0.35)),
+                                ),
+                                child: const Icon(Icons.directions_car_rounded, color: AppTheme.primaryColor, size: 20),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            vehicleTitle,
+                                            style: GoogleFonts.inter(
+                                              color: theme.textTheme.bodyLarge?.color,
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
                                           ),
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 3),
-                                  Row(
-                                    children: [
-                                      const Icon(Icons.star_rounded, color: Color(0xFFD4AF37), size: 14),
-                                      const SizedBox(width: 3),
-                                      Text(
-                                        rating.toStringAsFixed(2),
-                                        style: GoogleFonts.inter(
-                                          color: theme.textTheme.bodyMedium?.color,
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
+                                        const SizedBox(width: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: AppTheme.primaryColor.withValues(alpha: 0.15),
+                                            borderRadius: BorderRadius.circular(6),
+                                            border: Border.all(color: AppTheme.primaryColor.withValues(alpha: 0.4)),
+                                          ),
+                                          child: Text(
+                                            badgeLabel,
+                                            style: GoogleFonts.inter(
+                                              color: AppTheme.primaryColor,
+                                              fontSize: 9.5,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
                                         ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        "•",
-                                        style: TextStyle(color: theme.textTheme.bodyMedium?.color?.withValues(alpha: 0.5)),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      const Icon(Icons.verified_outlined, color: Color(0xFF10B981), size: 13),
-                                      const SizedBox(width: 3),
-                                      Text(
-                                        "$trips Trips",
-                                        style: GoogleFonts.inter(
-                                          color: theme.textTheme.bodyMedium?.color,
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w500,
+                                      ],
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Row(
+                                      children: [
+                                        const Icon(Icons.star_rounded, color: Color(0xFFD4AF37), size: 14),
+                                        const SizedBox(width: 3),
+                                        Text(
+                                          rating > 0 ? rating.toStringAsFixed(2) : 'New',
+                                          style: GoogleFonts.inter(
+                                            color: theme.textTheme.bodyMedium?.color,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                          ),
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          "•",
+                                          style: TextStyle(color: theme.textTheme.bodyMedium?.color?.withValues(alpha: 0.5)),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        const Icon(Icons.verified_outlined, color: Color(0xFF10B981), size: 13),
+                                        const SizedBox(width: 3),
+                                        Text(
+                                          "$trips Trips",
+                                          style: GoogleFonts.inter(
+                                            color: theme.textTheme.bodyMedium?.color,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       );
                     },
