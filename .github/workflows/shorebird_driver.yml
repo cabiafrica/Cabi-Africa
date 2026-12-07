@@ -6,6 +6,8 @@ on:
       - main
     paths:
       - 'mobile/driver_app/**'
+      - 'libs/cabi_maps/**'
+      - 'libs/core_*/**'
   workflow_dispatch:
 
 jobs:
@@ -45,8 +47,8 @@ jobs:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
         run: |
           if [ -n "$SHOREBIRD_TOKEN" ]; then
-            echo "Publishing Shorebird patch..."
-            shorebird patch android
+            echo "Publishing Shorebird OTA patch for CABI Drive..."
+            shorebird patch android --release-version=latest -- --dart-define=IS_PRODUCTION=true --no-tree-shake-icons --android-skip-build-dependency-validation
           else
-            echo "SHOREBIRD_TOKEN secret not set in repository secrets. Skipping OTA patch (production APK releases are handled by release_driver_apk.yml)."
+            echo "SHOREBIRD_TOKEN secret not set in repository secrets. Skipping OTA patch."
           fi

@@ -133,6 +133,83 @@
                 return appRunner.runApp();
             });
         });
+
+        // Silent PWA Auto-Updater: detects new builds automatically and refreshes with zero user action
+        (function () {
+            var currentFingerprint = null;
+            var reloading = false;
+            var RELOAD_GUARD_KEY = 'cabi_passenger_last_auto_reload';
+
+            function canAutoReload() {
+                try {
+                    var last = parseInt(sessionStorage.getItem(RELOAD_GUARD_KEY) || '0', 10);
+                    return (Date.now() - last) > 15000;
+                } catch (_) {
+                    return true;
+                }
+            }
+
+            function applyUpdate() {
+                if (reloading || !canAutoReload()) return;
+                reloading = true;
+                try { sessionStorage.setItem(RELOAD_GUARD_KEY, String(Date.now())); } catch (_) {}
+                var tasks = [];
+                if ('caches' in window) {
+                    tasks.push(
+                        caches.keys().then(function (names) {
+                            return Promise.all(names.map(function (n) { return caches.delete(n); }));
+                        }).catch(function () {})
+                    );
+                }
+                if ('serviceWorker' in navigator) {
+                    tasks.push(
+                        navigator.serviceWorker.getRegistrations().then(function (regs) {
+                            return Promise.all(regs.map(function (r) { return r.unregister(); }));
+                        }).catch(function () {})
+                    );
+                }
+                Promise.all(tasks).finally(function () {
+                    window.location.reload();
+                });
+            }
+
+            function checkVersion() {
+                fetch('version.json?t=' + Date.now(), { cache: 'no-store' })
+                    .then(function (res) { return res.ok ? res.json() : null; })
+                    .then(function (data) {
+                        if (!data) return;
+                        var fp = [data.version || '', data.build_number || '', data.build_sha || ''].join('|');
+                        if (!currentFingerprint) {
+                            currentFingerprint = fp;
+                        } else if (fp !== currentFingerprint) {
+                            applyUpdate();
+                        }
+                    })
+                    .catch(function () {});
+
+                if ('serviceWorker' in navigator) {
+                    navigator.serviceWorker.getRegistrations().then(function (regs) {
+                        regs.forEach(function (reg) {
+                            reg.update().catch(function () {});
+                        });
+                    }).catch(function () {});
+                }
+            }
+
+            if ('serviceWorker' in navigator) {
+                navigator.serviceWorker.addEventListener('controllerchange', function () {
+                    if (currentFingerprint) applyUpdate();
+                });
+            }
+
+            window.addEventListener('load', function () {
+                checkVersion();
+                setInterval(checkVersion, 60000);
+            });
+            document.addEventListener('visibilitychange', function () {
+                if (document.visibilityState === 'visible') checkVersion();
+            });
+        })();
     </script>
 </body>
 

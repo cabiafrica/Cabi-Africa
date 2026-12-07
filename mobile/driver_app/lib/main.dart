@@ -32,6 +32,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:driver_app/providers/language_provider.dart';
 import 'package:driver_app/screens/language_selection_screen.dart';
+import 'package:driver_app/services/app_auto_update_service.dart';
 
 /// Robust fallback delegates to ensure text inputs never crash when a locale
 /// lacks official Material/Cupertino translations (especially on web/macOS).
@@ -67,6 +68,7 @@ class FallbackCupertinoLocalizationsDelegate
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  AppAutoUpdateService.instance.initialize();
   
   // Load preferences synchronously before running app
   final prefs = await SharedPreferences.getInstance();

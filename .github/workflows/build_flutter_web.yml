@@ -7,6 +7,8 @@ on:
     paths:
       - 'mobile/passenger_app/**'
       - 'mobile/driver_app/**'
+      - 'libs/cabi_maps/**'
+      - 'libs/core_*/**'
       - '.github/workflows/build_flutter_web.yml'
   workflow_dispatch:
 
@@ -57,6 +59,22 @@ jobs:
           mkdir -p web/user_portal/public/apps/passenger web/user_portal/public/apps/driver
           cp -r mobile/passenger_app/build/web/* web/user_portal/public/apps/passenger/
           cp -r mobile/driver_app/build/web/* web/user_portal/public/apps/driver/
+          python3 -c "
+          import json, os, datetime
+          sha = os.environ.get('GITHUB_SHA', '')[:12]
+          now = datetime.datetime.utcnow().isoformat() + 'Z'
+          for p in [
+              'web/user_portal/public/apps/passenger/version.json',
+              'web/user_portal/public/apps/driver/version.json',
+          ]:
+              if os.path.exists(p):
+                  with open(p, 'r') as f:
+                      data = json.load(f)
+                  data['build_sha'] = sha
+                  data['built_at'] = now
+                  with open(p, 'w') as f:
+                      json.dump(data, f)
+          "
           git config user.name "Cabi Africa"
           git config user.email "ke.africabi@gmail.com"
           git add web/user_portal/public/apps

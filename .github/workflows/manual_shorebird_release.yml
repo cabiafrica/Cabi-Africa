@@ -35,7 +35,7 @@ jobs:
         run: flutter pub get
 
       - name: 🚀 Shorebird Release
-        run: shorebird release android
+        run: shorebird release android -- --dart-define=IS_PRODUCTION=true --no-tree-shake-icons --android-skip-build-dependency-validation
         env:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
 
@@ -70,6 +70,6 @@ jobs:
         run: flutter pub get
 
       - name: 🚀 Shorebird Release
-        run: shorebird release android
+        run: shorebird release android -- --dart-define=IS_PRODUCTION=true --no-tree-shake-icons --android-skip-build-dependency-validation
         env:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
