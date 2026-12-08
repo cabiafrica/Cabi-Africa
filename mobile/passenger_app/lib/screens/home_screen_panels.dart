@@ -1932,9 +1932,10 @@ extension _HomeScreenPanels on _HomeScreenState {
                             etaLabel: '7m',
                             priceLabel: '1,200/-',
                             capacityLabel: 'Top Tier',
+                            tintCapacityBadge: true,
                             imageAsset: 'assets/images/standard.png',
                             icon: Icons.workspace_premium_outlined,
-                            accentColor: const Color(0xFFE5C158),
+                            accentColor: const Color(0xFFA855F7),
                             isDark: isDark,
                             isSelected: _selectedVehicleId == 'lux',
                             onSurfaceColor: onSurfaceColor,
@@ -3747,6 +3748,7 @@ extension _HomeScreenPanels on _HomeScreenState {
     required String etaLabel,
     required String priceLabel,
     required String capacityLabel,
+    bool tintCapacityBadge = false,
     required String imageAsset,
     required IconData icon,
     required Color accentColor,
@@ -3799,43 +3801,16 @@ extension _HomeScreenPanels on _HomeScreenState {
                   borderRadius: BorderRadius.circular(7.5),
                   child: Stack(
                     children: [
-                      // Layer 1: Full-bleed faded corresponding section vehicle background
+                      // Layer 1: Full-bleed corresponding section vehicle background (90% invisible / 10% opacity)
                       Positioned.fill(
                         child: Opacity(
-                          opacity: isDark ? 0.19 : 0.16,
-                          child: Transform.scale(
-                            scale: 1.18,
-                            child: Image.asset(
-                              imageAsset,
-                              fit: BoxFit.cover,
-                              alignment: Alignment.center,
-                              color: isDark ? const Color(0xFFD9D2C5) : null,
-                              colorBlendMode: BlendMode.multiply,
-                              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                            ),
-                          ),
-                        ),
-                      ),
-
-                      // Layer 2: Soft tonal fade veil blending the picture cleanly into card surface
-                      Positioned.fill(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: isDark
-                                  ? [
-                                      const Color(0xCC181614),
-                                      Color.lerp(const Color(0xA6181614), accentColor, isSelected ? 0.09 : 0.03)!,
-                                      const Color(0xDB141210),
-                                    ]
-                                  : [
-                                      const Color(0xD9FFFFFF),
-                                      Color.lerp(const Color(0xB8FAF7F2), accentColor, isSelected ? 0.07 : 0.03)!,
-                                      const Color(0xE0F6F2EA),
-                                    ],
-                            ),
+                          opacity: 0.10,
+                          child: Image.asset(
+                            imageAsset,
+                            fit: BoxFit.cover,
+                            alignment: Alignment.center,
+                            colorBlendMode: isDark ? null : BlendMode.multiply,
+                            errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                           ),
                         ),
                       ),
@@ -3976,16 +3951,20 @@ extension _HomeScreenPanels on _HomeScreenState {
                                         : null,
                                     color: isSelected
                                         ? null
-                                        : (isDark
-                                            ? Colors.white.withValues(alpha: 0.05)
-                                            : const Color(0xFFF4F1EC)),
+                                        : (tintCapacityBadge
+                                            ? accentColor.withValues(alpha: isDark ? 0.16 : 0.10)
+                                            : (isDark
+                                                ? Colors.white.withValues(alpha: 0.05)
+                                                : const Color(0xFFF4F1EC))),
                                     borderRadius: BorderRadius.circular(4.5),
                                     border: Border.all(
                                       color: isSelected
                                           ? const Color(0xFFFFE59E).withValues(alpha: 0.6)
-                                          : (isDark
-                                              ? Colors.white.withValues(alpha: 0.14)
-                                              : AppTheme.porcelainOutline),
+                                          : (tintCapacityBadge
+                                              ? accentColor.withValues(alpha: 0.55)
+                                              : (isDark
+                                                  ? Colors.white.withValues(alpha: 0.14)
+                                                  : AppTheme.porcelainOutline)),
                                       width: 0.45,
                                     ),
                                   ),
@@ -3996,7 +3975,11 @@ extension _HomeScreenPanels on _HomeScreenState {
                                       fontWeight: FontWeight.w700,
                                       color: isSelected
                                           ? const Color(0xFF1C1400)
-                                          : (isDark ? const Color(0xFFD0CBC2) : AppTheme.porcelainTextPrimary),
+                                          : (tintCapacityBadge
+                                              ? (isDark
+                                                  ? Color.lerp(accentColor, Colors.white, 0.35)!
+                                                  : accentColor)
+                                              : (isDark ? const Color(0xFFD0CBC2) : AppTheme.porcelainTextPrimary)),
                                     ),
                                   ),
                                 ),
