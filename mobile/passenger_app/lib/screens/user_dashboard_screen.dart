@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
 import 'package:passenger_app/theme/app_theme.dart';
+import 'package:passenger_app/screens/login_screen.dart';
 import 'package:passenger_app/screens/referral_status_screen.dart';
 import 'package:provider/provider.dart';
 import 'package:passenger_app/providers/auth_provider.dart';
@@ -206,7 +208,36 @@ class UserDashboardScreen extends StatelessWidget {
                 borderRadius: BorderRadius.circular(16),
               ),
               child: const Center(child: Text('No recent activity', style: TextStyle(color: Colors.white38))),
-            )
+            ),
+            const SizedBox(height: 24),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.power_settings_new_rounded, color: Color(0xFFEF4444)),
+                label: const Text(
+                  'Log Out',
+                  style: TextStyle(color: Color(0xFFEF4444), fontWeight: FontWeight.bold),
+                ),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  side: BorderSide(color: const Color(0xFFEF4444).withValues(alpha: 0.45)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                onPressed: () async {
+                  Provider.of<AuthProvider>(context, listen: false).logout();
+                  try {
+                    await ProviderScope.containerOf(context, listen: false)
+                        .read(passengerAuthProvider.notifier)
+                        .logout();
+                  } catch (_) {}
+                  if (!context.mounted) return;
+                  Navigator.of(context).pushAndRemoveUntil(
+                    MaterialPageRoute(builder: (context) => const LoginScreen()),
+                    (Route<dynamic> route) => false,
+                  );
+                },
+              ),
+            ),
           ],
         ),
       ),

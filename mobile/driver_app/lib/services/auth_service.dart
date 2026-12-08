@@ -7,11 +7,18 @@ import '../config/app_config.dart';
 
 class AuthResult {
   final bool isSignedIn;
+  final bool requiresVerification;
   final String? error;
   final Map<String, dynamic>? user;
   final String? token;
 
-  AuthResult({required this.isSignedIn, this.error, this.user, this.token});
+  AuthResult({
+    required this.isSignedIn,
+    this.requiresVerification = false,
+    this.error,
+    this.user,
+    this.token,
+  });
 }
 
 class AuthService {
@@ -116,15 +123,11 @@ class AuthService {
           );
         }
 
-        // Backend created driver profile; attempt sign-in to access pending approval dashboard
-        final loginRes = await signIn(email.trim().toLowerCase(), password);
-        if (loginRes.isSignedIn && loginRes.token != null) {
-          return loginRes;
-        }
-
+        // Account created with pending 6-digit verification code; require OTP verification before dashboard entry
         return AuthResult(
           isSignedIn: false,
-          error: loginRes.error ?? 'Account created. Please verify your code and sign in.',
+          requiresVerification: true,
+          user: data is Map<String, dynamic> ? data : {'email': email.trim().toLowerCase(), 'phone': phone.trim()},
         );
       } else {
         String errorMessage = 'Registration failed';
@@ -145,6 +148,71 @@ class AuthService {
         isSignedIn: false,
         error: 'Connection error: $e',
       );
+    }
+  }
+
+  Future<AuthResult> verifyOtp({
+    required String identifier,
+    required String otpCode,
+    String? email,
+    String? phone,
+  }) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/auth/verify-otp'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'identifier': identifier.trim(),
+              if (email != null && email.trim().isNotEmpty) 'email': email.trim().toLowerCase(),
+              if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
+              'otpCode': otpCode.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final token = data['accessToken'] ?? data['token'];
+        return AuthResult(
+          isSignedIn: token != null,
+          token: token?.toString(),
+          user: data['user'] is Map<String, dynamic> ? data['user'] as Map<String, dynamic> : null,
+        );
+      }
+      final msg = data['message'] is List
+          ? (data['message'] as List).join('\n')
+          : (data['message']?.toString() ?? 'Invalid or expired verification code.');
+      return AuthResult(isSignedIn: false, error: msg);
+    } catch (e) {
+      return AuthResult(isSignedIn: false, error: 'Connection error. Please try again.');
+    }
+  }
+
+  Future<AuthResult> resendOtp({required String identifier}) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/auth/resend-otp'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'identifier': identifier.trim()}),
+          )
+          .timeout(const Duration(seconds: 15));
+
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return AuthResult(
+          isSignedIn: false,
+          requiresVerification: true,
+          user: data is Map<String, dynamic> ? data : null,
+        );
+      }
+      return AuthResult(
+        isSignedIn: false,
+        error: data['message']?.toString() ?? 'Unable to resend verification code.',
+      );
+    } catch (e) {
+      return AuthResult(isSignedIn: false, error: 'Connection error. Please try again.');
     }
   }
 

@@ -404,15 +404,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                             MaterialPageRoute(builder: (_) => const MainShell()),
                                           );
                                         }
-                                      } else if (res.isSignedIn) {
-                                        await ref.read(authProvider.notifier).login(
-                                              emailCtrl.text.trim(),
-                                              passwordCtrl.text,
-                                            );
+                                      } else if (res.requiresVerification) {
+                                        final regEmail = emailCtrl.text.trim().toLowerCase();
+                                        final regPhone = phoneCtrl.text.trim();
                                         if (ctx.mounted) Navigator.of(ctx).pop();
                                         if (context.mounted) {
-                                          Navigator.of(context).pushReplacement(
-                                            MaterialPageRoute(builder: (_) => const MainShell()),
+                                          await _showDriverOtpVerificationDialog(
+                                            context,
+                                            email: regEmail,
+                                            phone: regPhone,
                                           );
                                         }
                                       } else {
@@ -487,6 +487,161 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         );
       },
     );
+  }
+
+  Future<void> _showDriverOtpVerificationDialog(
+    BuildContext parentContext, {
+    required String email,
+    required String phone,
+  }) async {
+    final otpCtrl = TextEditingController();
+    bool isVerifying = false;
+    bool isResending = false;
+    String? otpError;
+    String? otpNotice = 'A 6-digit verification code was sent to $email.';
+
+    await showDialog<void>(
+      context: parentContext,
+      barrierDismissible: false,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              backgroundColor: const Color(0xFF171614),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: BorderSide(color: AppTheme.primaryColor.withValues(alpha: 0.35)),
+              ),
+              title: const Text(
+                'Verify Driver Account',
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 18),
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (otpNotice != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(
+                        otpNotice!,
+                        style: const TextStyle(color: Color(0xFFD0C5AF), fontSize: 13),
+                      ),
+                    ),
+                  TextField(
+                    controller: otpCtrl,
+                    keyboardType: TextInputType.number,
+                    maxLength: 6,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      letterSpacing: 6,
+                      fontWeight: FontWeight.bold,
+                    ),
+                    textAlign: TextAlign.center,
+                    decoration: InputDecoration(
+                      counterText: '',
+                      hintText: '000000',
+                      hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.25), letterSpacing: 6),
+                      filled: true,
+                      fillColor: const Color(0xFF0E0D0C),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide(color: AppTheme.primaryColor.withValues(alpha: 0.4)),
+                      ),
+                    ),
+                  ),
+                  if (otpError != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      otpError!,
+                      style: const TextStyle(color: AppTheme.errorRed, fontSize: 12.5),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  TextButton(
+                    onPressed: isResending
+                        ? null
+                        : () async {
+                            setDialogState(() {
+                              isResending = true;
+                              otpError = null;
+                            });
+                            final resendRes = await ref
+                                .read(authServiceProvider)
+                                .resendOtp(identifier: email);
+                            setDialogState(() {
+                              isResending = false;
+                              if (resendRes.error != null) {
+                                otpError = resendRes.error;
+                              } else {
+                                otpNotice = 'A new 6-digit verification code has been sent.';
+                              }
+                            });
+                          },
+                    child: Text(
+                      isResending ? 'Resending...' : 'Resend Verification Code',
+                      style: const TextStyle(color: AppTheme.primaryColor, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isVerifying ? null : () => Navigator.of(dialogCtx).pop(),
+                  child: const Text('Cancel', style: TextStyle(color: Colors.white54)),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.primaryColor,
+                    foregroundColor: Colors.black,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  onPressed: isVerifying
+                      ? null
+                      : () async {
+                          final code = otpCtrl.text.trim();
+                          if (code.length != 6) {
+                            setDialogState(() => otpError = 'Please enter the 6-digit verification code.');
+                            return;
+                          }
+                          setDialogState(() {
+                            isVerifying = true;
+                            otpError = null;
+                          });
+                          final verifyRes = await ref.read(authServiceProvider).verifyOtp(
+                                identifier: email,
+                                email: email,
+                                phone: phone,
+                                otpCode: code,
+                              );
+                          if (verifyRes.isSignedIn && verifyRes.token != null) {
+                            await ref
+                                .read(authProvider.notifier)
+                                .setSession(verifyRes.token!, verifyRes.user);
+                            if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
+                            if (parentContext.mounted) {
+                              Navigator.of(parentContext).pushReplacement(
+                                MaterialPageRoute(builder: (_) => const MainShell()),
+                              );
+                            }
+                          } else {
+                            setDialogState(() {
+                              isVerifying = false;
+                              otpError = verifyRes.error ?? 'Invalid or expired verification code.';
+                            });
+                          }
+                        },
+                  child: Text(isVerifying ? 'Verifying...' : 'Verify Account'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    otpCtrl.dispose();
   }
 
   Widget _buildSaccoOptInCard({

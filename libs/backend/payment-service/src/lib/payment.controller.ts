@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Param, Req, UnauthorizedException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Query, Req, UnauthorizedException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { PaymentService } from './payment.service';
 
 @Controller('payment')
@@ -83,5 +83,31 @@ export class PaymentController {
             throw new BadRequestException('Tip amount must be a positive number.');
         }
         return this.paymentService.processTip(body.rideId, tipAmount, body.passengerId, body.driverId, body.method);
+    }
+}
+
+@Controller('earnings')
+export class EarningsController {
+    constructor(private readonly paymentService: PaymentService) { }
+
+    @Get('balance')
+    async getEarningsBalance(@Req() req: any, @Query('driverId') driverId?: string) {
+        const callerId = req?.user?.sub || req?.user?.id || req?.user?.userId;
+        if (!callerId) {
+            throw new UnauthorizedException('Could not extract user identity from token.');
+        }
+        const isAdmin =
+            req?.user?.role === 'ADMIN' ||
+            (Array.isArray(req?.user?.permissions) &&
+                req.user.permissions.some((p: string) => p.startsWith('FINANCE_') || p === 'SUPER_ADMIN'));
+        const targetId = driverId && driverId !== 'driver-default' ? driverId : callerId;
+        if (targetId !== callerId && targetId !== req?.user?.driverProfileId && !isAdmin) {
+            throw new ForbiddenException('You are not authorized to access another driver earnings balance.');
+        }
+        const wallet = await this.paymentService.getWallet(callerId);
+        return {
+            balance: Number(wallet?.balance ?? 0),
+            currency: 'KES',
+        };
     }
 }

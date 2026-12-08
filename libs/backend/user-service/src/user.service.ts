@@ -254,7 +254,7 @@ export class UserService {
 
     if (!matchesPhoneOtp && !matchesEmailOtp) {
       this.recordFailedAttempt(rateKey);
-      throw new UnauthorizedException('Invalid OTP code.');
+      throw new BadRequestException('Invalid OTP code.');
     }
 
     const now = new Date();
@@ -263,7 +263,7 @@ export class UserService {
 
     if ((matchesPhoneOtp && isPhoneExpired) || (matchesEmailOtp && isEmailExpired && !matchesPhoneOtp)) {
       this.recordFailedAttempt(rateKey);
-      throw new UnauthorizedException('OTP has expired.');
+      throw new BadRequestException('OTP has expired.');
     }
 
     this.resetFailedAttempts(rateKey);

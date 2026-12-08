@@ -18,11 +18,17 @@ class PayoutApiService {
   PayoutApiService(this._dio);
 
   /// Fetches the driver's available earnings balance from the backend.
-  Future<double> getAvailableEarnings(String driverId) async {
+  Future<double> getAvailableEarnings(String driverId, {String? token}) async {
+    if (driverId.isEmpty || driverId == 'driver-default') {
+      return 0.0;
+    }
     try {
       final response = await _dio.get(
         '/earnings/balance',
         queryParameters: {'driverId': driverId},
+        options: token != null && token.isNotEmpty
+            ? Options(headers: {'Authorization': 'Bearer $token'})
+            : null,
       );
       final data = response.data;
       if (data != null && data['balance'] != null) {
