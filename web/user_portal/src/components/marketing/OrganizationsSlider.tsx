@@ -7,8 +7,6 @@ const organizations = [
     { name: 'Equity', logo: 'https://via.placeholder.com/150x50?text=Equity' },
     { name: 'Total', logo: 'https://via.placeholder.com/150x50?text=Total' },
     { name: 'Shell', logo: 'https://via.placeholder.com/150x50?text=Shell' },
-    { name: 'Uber', logo: 'https://via.placeholder.com/150x50?text=Uber' },
-    { name: 'Bolt', logo: 'https://via.placeholder.com/150x50?text=Bolt' },
 ];
 
 export default function OrganizationsSlider() {

@@ -501,7 +501,7 @@ export default function CorporateRegisterPage() {
                                 </div>
                                 <div className="flex items-center gap-2 text-xs text-slate-700 dark:text-gray-300">
                                     <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
-                                    <span><strong>1-Click Platform Migration:</strong> Easily import your employee roster from Uber for Business, Bolt, or Little Cab via CSV.</span>
+                                    <span><strong>1-Click Roster Migration:</strong> Easily import your employee roster from any previous corporate travel provider or HR directory via CSV.</span>
                                 </div>
                                 <div className="flex items-center gap-2 text-xs text-slate-700 dark:text-gray-300">
                                     <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />

@@ -3,11 +3,26 @@
  * 
  * Supports automatic header detection and preset schema normalization for:
  * - Cabi Africa Standard Format
- * - Uber for Business Roster Export
- * - Bolt for Business Employee Export
- * - Little Cab Corporate Staff Roster
+ * - Program & Expense Code Roster Exports
+ * - Group & Monthly Allowance Exports
+ * - Cost Center Staff Rosters
  * - Generic CSV with heuristic column detection
  */
+
+export type MigrationTemplateFormat =
+    | 'CABI'
+    | 'ENTERPRISE_PROGRAM'
+    | 'TEAM_ALLOWANCE'
+    | 'COST_CENTER'
+    | 'GENERIC';
+
+export const MIGRATION_FORMAT_LABELS: Record<MigrationTemplateFormat, string> = {
+    CABI: 'Cabi Standard',
+    ENTERPRISE_PROGRAM: 'Program & Expense',
+    TEAM_ALLOWANCE: 'Group & Allowance',
+    COST_CENTER: 'Cost Center Roster',
+    GENERIC: 'Standard CSV',
+};
 
 export interface ParsedEmployeeRow {
     id: string;
@@ -21,7 +36,7 @@ export interface ParsedEmployeeRow {
     isValid: boolean;
     errors: string[];
     warnings: string[];
-    sourcePlatform: 'CABI' | 'UBER_BUSINESS' | 'BOLT_BUSINESS' | 'LITTLE_CAB' | 'GENERIC';
+    sourcePlatform: MigrationTemplateFormat;
 }
 
 export interface ParseResult {
@@ -29,7 +44,7 @@ export interface ParseResult {
     totalRows: number;
     validCount: number;
     errorCount: number;
-    detectedPlatform: 'CABI' | 'UBER_BUSINESS' | 'BOLT_BUSINESS' | 'LITTLE_CAB' | 'GENERIC';
+    detectedPlatform: MigrationTemplateFormat;
     headersFound: string[];
 }
 
@@ -94,21 +109,21 @@ function parseCsvLine(line: string): string[] {
 }
 
 /**
- * Detects which platform exported the CSV based on characteristic header signatures
+ * Detects which CSV roster layout was exported based on characteristic header signatures
  */
-export function detectPlatformFormat(headers: string[]): 'CABI' | 'UBER_BUSINESS' | 'BOLT_BUSINESS' | 'LITTLE_CAB' | 'GENERIC' {
+export function detectPlatformFormat(headers: string[]): MigrationTemplateFormat {
     const headerStr = headers.map(h => h.toLowerCase()).join(' | ');
 
-    if (headerStr.includes('program') || (headerStr.includes('first name') && headerStr.includes('expense code')) || (headerStr.includes('uber') || headerStr.includes('uuid'))) {
-        return 'UBER_BUSINESS';
+    if (headerStr.includes('program') || (headerStr.includes('first name') && headerStr.includes('expense code')) || headerStr.includes('uuid')) {
+        return 'ENTERPRISE_PROGRAM';
     }
 
     if (headerStr.includes('work email') || (headerStr.includes('group') && headerStr.includes('monthly limit'))) {
-        return 'BOLT_BUSINESS';
+        return 'TEAM_ALLOWANCE';
     }
 
-    if (headerStr.includes('staff name') || headerStr.includes('cost center') || headerStr.includes('little')) {
-        return 'LITTLE_CAB';
+    if (headerStr.includes('staff name') || headerStr.includes('cost center')) {
+        return 'COST_CENTER';
     }
 
     if (headerStr.includes('cabi') || (headerStr.includes('full name') && headerStr.includes('department') && headerStr.includes('role'))) {
@@ -123,7 +138,7 @@ export function detectPlatformFormat(headers: string[]): 'CABI' | 'UBER_BUSINESS
  */
 export function parseMigrationCsv(
     csvText: string,
-    forcedPlatform?: 'AUTO' | 'CABI' | 'UBER_BUSINESS' | 'BOLT_BUSINESS' | 'LITTLE_CAB' | 'GENERIC',
+    forcedPlatform?: 'AUTO' | MigrationTemplateFormat,
     defaults?: { department?: string; defaultLimit?: number }
 ): ParseResult {
     const lines = csvText.split(/\r?\n/).filter(line => line.trim().length > 0);
@@ -142,7 +157,7 @@ export function parseMigrationCsv(
     const rawHeaders = parseCsvLine(lines[0]);
     const cleanHeaders = rawHeaders.map(h => h.toLowerCase().replace(/[^a-z0-9]/g, ''));
 
-    let platform: 'CABI' | 'UBER_BUSINESS' | 'BOLT_BUSINESS' | 'LITTLE_CAB' | 'GENERIC' = 'GENERIC';
+    let platform: MigrationTemplateFormat = 'GENERIC';
     if (!forcedPlatform || forcedPlatform === 'AUTO') {
         platform = detectPlatformFormat(rawHeaders);
     } else {
@@ -297,15 +312,17 @@ export function parseMigrationCsv(
 /**
  * Pre-baked sample CSV template generator
  */
-export function generateSampleCsv(format: 'CABI' | 'UBER_BUSINESS' | 'BOLT_BUSINESS' | 'LITTLE_CAB' = 'CABI'): string {
+export function generateSampleCsv(
+    format: Exclude<MigrationTemplateFormat, 'GENERIC'> = 'CABI'
+): string {
     switch (format) {
-        case 'UBER_BUSINESS':
+        case 'ENTERPRISE_PROGRAM':
             return `First Name,Last Name,Email,Mobile Phone,Group / Program,Expense Code\nJane,Wanjiku,jane.w@enterprise.co.ke,+254711223344,Executive Travel,EXP-EXEC-01\nPeter,Kamau,peter.k@enterprise.co.ke,+254722334455,Sales & Field,EXP-SALES-02\nAmina,Hassan,amina.h@enterprise.co.ke,+254733445566,Engineering,EXP-TECH-04\nMichael,Otieno,michael.o@enterprise.co.ke,+254744556677,Operations,EXP-OPS-03`;
 
-        case 'BOLT_BUSINESS':
+        case 'TEAM_ALLOWANCE':
             return `Name,Work Email,Phone Number,Group,Monthly Limit\nJane Wanjiku,jane.w@enterprise.co.ke,+254711223344,Management,50000\nPeter Kamau,peter.k@enterprise.co.ke,+254722334455,Sales,35000\nAmina Hassan,amina.h@enterprise.co.ke,+254733445566,Product,30000\nMichael Otieno,michael.o@enterprise.co.ke,+254744556677,Logistics,25000`;
 
-        case 'LITTLE_CAB':
+        case 'COST_CENTER':
             return `Staff Name,Email,Mobile,Cost Center,Staff ID\nJane Wanjiku,jane.w@enterprise.co.ke,0711223344,HQ Executive,EMP-101\nPeter Kamau,peter.k@enterprise.co.ke,0722334455,Commercial Sales,EMP-102\nAmina Hassan,amina.h@enterprise.co.ke,0733445566,Technology,EMP-103\nMichael Otieno,michael.o@enterprise.co.ke,0744556677,Client Support,EMP-104`;
 
         case 'CABI':

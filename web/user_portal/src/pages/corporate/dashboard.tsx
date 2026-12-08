@@ -56,6 +56,8 @@ import {
 import { 
     parseMigrationCsv, 
     generateSampleCsv, 
+    MIGRATION_FORMAT_LABELS,
+    MigrationTemplateFormat,
     ParsedEmployeeRow, 
     ParseResult 
 } from '@/lib/csvMigrationParser';
@@ -90,7 +92,7 @@ export default function CorporateDashboardPage() {
     const [lastInviteUrl, setLastInviteUrl] = useState<string | null>(null);
 
     // Bulk Migration & CSV state
-    const [migrationPlatform, setMigrationPlatform] = useState<'AUTO' | 'CABI' | 'UBER_BUSINESS' | 'BOLT_BUSINESS' | 'LITTLE_CAB'>('AUTO');
+    const [migrationPlatform, setMigrationPlatform] = useState<'AUTO' | Exclude<MigrationTemplateFormat, 'GENERIC'>>('AUTO');
     const [csvFileContent, setCsvFileContent] = useState<string>('');
     const [csvFileName, setCsvFileName] = useState<string>('');
     const [parsedData, setParsedData] = useState<ParseResult | null>(null);
@@ -354,7 +356,7 @@ export default function CorporateDashboardPage() {
         }
     };
 
-    const handleDownloadSampleTemplate = (format: 'CABI' | 'UBER_BUSINESS' | 'BOLT_BUSINESS' | 'LITTLE_CAB') => {
+    const handleDownloadSampleTemplate = (format: Exclude<MigrationTemplateFormat, 'GENERIC'>) => {
         const csvContent = generateSampleCsv(format);
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
@@ -385,7 +387,7 @@ export default function CorporateDashboardPage() {
         reader.readAsText(file);
     };
 
-    const handlePlatformChange = (newPlatform: 'AUTO' | 'CABI' | 'UBER_BUSINESS' | 'BOLT_BUSINESS' | 'LITTLE_CAB') => {
+    const handlePlatformChange = (newPlatform: 'AUTO' | Exclude<MigrationTemplateFormat, 'GENERIC'>) => {
         setMigrationPlatform(newPlatform);
         if (csvFileContent) {
             const result = parseMigrationCsv(csvFileContent, newPlatform, {
@@ -744,9 +746,9 @@ export default function CorporateDashboardPage() {
                                     <div className="flex items-center gap-2 text-brand-yellow font-bold text-xs uppercase tracking-wider mb-2">
                                         <FileSpreadsheet className="w-4 h-4" /> 1-Click Migration
                                     </div>
-                                    <h3 className="text-lg font-extrabold mb-1">Import from Uber / Bolt</h3>
+                                    <h3 className="text-lg font-extrabold mb-1">Import Team Roster</h3>
                                     <p className="text-xs text-slate-600 dark:text-gray-400 mb-4">
-                                        Migrating from Uber for Business, Bolt, or Little Cab? Upload your staff CSV to onboard hundreds of riders instantly.
+                                        Switching from another corporate travel provider or HR system? Upload your staff CSV to onboard hundreds of riders instantly.
                                     </p>
                                 </div>
                                 <button
@@ -918,10 +920,10 @@ export default function CorporateDashboardPage() {
                                 </div>
                                 <div>
                                     <h4 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                                        Migrating from Uber for Business, Bolt, or Little Cab?
+                                        Switching from another corporate travel provider?
                                     </h4>
                                     <p className="text-xs text-slate-600 dark:text-gray-400 mt-0.5">
-                                        Export your team list from your previous provider and upload it directly. Cabi Africa auto-detects columns, assigns departments, and provisions invitations with zero manual entry.
+                                        Export your team list from your previous provider or HR directory and upload it directly. Cabi Africa auto-detects columns, assigns departments, and provisions invitations with zero manual entry.
                                     </p>
                                 </div>
                             </div>
@@ -1913,7 +1915,7 @@ export default function CorporateDashboardPage() {
                                         Bulk Employee Import & Platform Migration
                                     </h3>
                                     <p className="text-xs text-slate-600 dark:text-gray-400">
-                                        Migrate your staff from Uber for Business, Bolt for Business, Little Cab Corporate, or any CSV roster
+                                        Migrate your staff from any previous corporate travel provider, HR directory, or CSV roster
                                     </p>
                                 </div>
                             </div>
@@ -1921,15 +1923,15 @@ export default function CorporateDashboardPage() {
                             {/* Preset Format Selection Tabs */}
                             <div className="mb-6">
                                 <div className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-gray-300 mb-2">
-                                    Select Source Platform or Template Format:
+                                    Select Roster Template Format:
                                 </div>
                                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                                     {[
                                         { id: 'AUTO', name: 'Auto-Detect', icon: Sparkles },
                                         { id: 'CABI', name: 'Cabi Standard', icon: FileText },
-                                        { id: 'UBER_BUSINESS', name: 'Uber for Business', icon: Layers },
-                                        { id: 'BOLT_BUSINESS', name: 'Bolt Business', icon: Car },
-                                        { id: 'LITTLE_CAB', name: 'Little Corporate', icon: Briefcase }
+                                        { id: 'ENTERPRISE_PROGRAM', name: 'Program & Expense', icon: Layers },
+                                        { id: 'TEAM_ALLOWANCE', name: 'Group & Allowance', icon: Car },
+                                        { id: 'COST_CENTER', name: 'Cost Center Roster', icon: Briefcase }
                                     ].map((preset) => {
                                         const IconComponent = preset.icon;
                                         return (
@@ -1998,7 +2000,7 @@ export default function CorporateDashboardPage() {
                                             <div>
                                                 <div className="text-xs font-bold text-slate-900 dark:text-white">{csvFileName}</div>
                                                 <div className="text-[11px] text-gray-500">
-                                                    Detected Platform: <strong className="text-brand-yellow">{parsedData?.detectedPlatform}</strong> • {parsedData?.totalRows} Rows
+                                                    Detected Format: <strong className="text-brand-yellow">{parsedData?.detectedPlatform ? MIGRATION_FORMAT_LABELS[parsedData.detectedPlatform] : 'Standard CSV'}</strong> • {parsedData?.totalRows} Rows
                                                 </div>
                                             </div>
                                         </div>
