@@ -282,7 +282,7 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       border: Border.all(
-                          color: primaryColor.withValues(alpha: 0.5), width: 1),
+                          color: primaryColor.withValues(alpha: 0.45), width: 0.5),
                       boxShadow: [
                         BoxShadow(
                           color: primaryColor.withValues(alpha: 0.1),
@@ -331,7 +331,7 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 18),
               Row(
                 children: [
                   Expanded(
@@ -342,7 +342,7 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
                       validator: (value) => _validateName(value, 'First Name'),
                     ),
                   ),
-                  const SizedBox(width: 16),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: _buildTextField(
                       controller: _lastNameController,
@@ -353,11 +353,12 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 12),
               _buildTextField(
                 controller: _emailController,
                 label: 'Email Address (Optional)',
                 hint: 'your.email@prestige.com',
+                icon: Icons.mail_outline_rounded,
                 keyboardType: TextInputType.emailAddress,
                 validator: (value) {
                   if (value == null || value.isEmpty) return null;
@@ -365,30 +366,33 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
                   return null;
                 },
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 12),
               _buildTextField(
                 controller: _phoneController,
                 label: 'Phone Number',
-                hint: '+254...',
+                hint: '+254 712 345 678',
+                icon: Icons.phone_outlined,
                 keyboardType: TextInputType.phone,
                 validator: _validatePhone,
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 12),
               _buildTextField(
                 controller: _passwordController,
                 label: 'Password',
                 hint: '••••••••',
+                icon: Icons.lock_outline_rounded,
                 isPassword: true,
                 isObscured: !_isPasswordVisible,
                 onToggleVisibility: () =>
                     setState(() => _isPasswordVisible = !_isPasswordVisible),
                 validator: _validatePassword,
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 12),
               _buildTextField(
                 controller: _confirmPasswordController,
                 label: 'Confirm Password',
                 hint: '••••••••',
+                icon: Icons.verified_user_outlined,
                 isPassword: true,
                 isObscured: !_isConfirmPasswordVisible,
                 onToggleVisibility: () => setState(() =>
@@ -403,13 +407,14 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
                   return null;
                 },
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 12),
               _buildTextField(
                 controller: _referralController,
                 label: 'Referral Code (Optional)',
                 hint: 'LUXURY2026',
+                icon: Icons.card_giftcard_outlined,
               ),
-              const SizedBox(height: 40),
+              const SizedBox(height: 28),
               _isLoading
                   ? Center(
                       child: CircularProgressIndicator(color: AppTheme.primaryColor))
@@ -418,18 +423,17 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: primaryColor,
                         foregroundColor: Colors.black,
-                        padding: const EdgeInsets.symmetric(vertical: 18),
+                        padding: const EdgeInsets.symmetric(vertical: 16),
                         shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12)),
-                        elevation: 10,
-                        shadowColor: primaryColor.withValues(alpha: 0.3),
+                            borderRadius: BorderRadius.circular(14)),
+                        elevation: 0,
                       ),
-                      child: const Text(
-                        'COMPLETE REGISTRATION',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.5,
+                      child: Text(
+                        'CREATE ACCOUNT',
+                        style: AppTheme.inter(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.4,
                         ),
                       ),
                     ),
@@ -445,72 +449,106 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
     required TextEditingController controller,
     required String label,
     required String hint,
+    IconData? icon,
     TextInputType? keyboardType,
     bool isPassword = false,
     bool isObscured = false,
     VoidCallback? onToggleVisibility,
     String? Function(String?)? validator,
   }) {
-    final primaryColor = AppTheme.primaryColor;
-    final surfaceColor = AppTheme.darkSurface;
+    final radius = BorderRadius.circular(14);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 8),
-          child: Text(
-            label.toUpperCase(),
-            style: const TextStyle(
-              color: Colors.white70,
-              fontSize: 10,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1,
-            ),
+    return TextFormField(
+      controller: controller,
+      keyboardType: keyboardType,
+      obscureText: isObscured,
+      style: AppTheme.inter(
+        color: Colors.white,
+        fontSize: 14.5,
+        fontWeight: FontWeight.w500,
+      ),
+      validator: validator,
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        labelStyle: AppTheme.inter(
+          color: Colors.white.withValues(alpha: 0.50),
+          fontSize: 13.5,
+          fontWeight: FontWeight.w400,
+        ),
+        floatingLabelStyle: AppTheme.inter(
+          color: AppTheme.primaryColor,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+        hintStyle: AppTheme.inter(
+          color: Colors.white.withValues(alpha: 0.22),
+          fontSize: 13.5,
+        ),
+        prefixIcon: icon != null
+            ? Icon(icon, color: Colors.white.withValues(alpha: 0.38), size: 18)
+            : null,
+        prefixIconConstraints: icon != null
+            ? const BoxConstraints(minWidth: 42, minHeight: 42)
+            : null,
+        filled: true,
+        fillColor: const Color(0xFF1A1A1D),
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: icon != null ? 14 : 16,
+          vertical: 15,
+        ),
+        suffixIcon: isPassword
+            ? IconButton(
+                icon: Icon(
+                  isObscured
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                  color: Colors.white.withValues(alpha: 0.38),
+                  size: 18,
+                ),
+                onPressed: onToggleVisibility,
+              )
+            : null,
+        border: OutlineInputBorder(
+          borderRadius: radius,
+          borderSide: BorderSide(
+            color: Colors.white.withValues(alpha: 0.11),
+            width: 0.5,
           ),
         ),
-        TextFormField(
-          controller: controller,
-          keyboardType: keyboardType,
-          obscureText: isObscured,
-          style: const TextStyle(color: Colors.white, fontSize: 15),
-          validator: validator,
-          decoration: InputDecoration(
-            hintText: hint,
-            hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.2)),
-            filled: true,
-            fillColor: surfaceColor,
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-            suffixIcon: isPassword
-                ? IconButton(
-                    icon: Icon(
-                      isObscured
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined,
-                      color: primaryColor.withValues(alpha: 0.5),
-                    ),
-                    onPressed: onToggleVisibility,
-                  )
-                : null,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide:
-                  BorderSide(color: Colors.white.withValues(alpha: 0.05)),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide:
-                  BorderSide(color: Colors.white.withValues(alpha: 0.05)),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: AppTheme.primaryColor, width: 1),
-            ),
-            errorStyle: const TextStyle(color: Colors.redAccent, fontSize: 11),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: radius,
+          borderSide: BorderSide(
+            color: Colors.white.withValues(alpha: 0.11),
+            width: 0.5,
           ),
         ),
-      ],
+        focusedBorder: OutlineInputBorder(
+          borderRadius: radius,
+          borderSide: BorderSide(
+            color: AppTheme.primaryColor.withValues(alpha: 0.9),
+            width: 1.0,
+          ),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: radius,
+          borderSide: BorderSide(
+            color: AppTheme.errorRed.withValues(alpha: 0.75),
+            width: 0.75,
+          ),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: radius,
+          borderSide: const BorderSide(
+            color: AppTheme.errorRed,
+            width: 1.0,
+          ),
+        ),
+        errorStyle: AppTheme.inter(
+          color: AppTheme.errorRed,
+          fontSize: 11.5,
+        ),
+      ),
     );
   }
 }

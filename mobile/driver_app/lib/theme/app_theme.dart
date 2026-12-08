@@ -93,7 +93,7 @@ class AppTheme {
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: porcelainOutline, width: 1),
+        side: const BorderSide(color: porcelainOutline, width: 0.5),
       ),
       margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
     ),
@@ -110,7 +110,7 @@ class AppTheme {
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: Colors.black,
-        side: const BorderSide(color: primaryColor, width: 1.5),
+        side: const BorderSide(color: primaryColor, width: 0.75),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
         textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
@@ -120,22 +120,22 @@ class AppTheme {
       filled: true,
       fillColor: Colors.white,
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: lightDivider),
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: lightDivider, width: 0.5),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: lightDivider),
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: lightDivider, width: 0.5),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: primaryColor, width: 2),
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: primaryColor, width: 1.0),
       ),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
     ),
     dividerTheme: const DividerThemeData(
       color: lightDivider,
-      thickness: 1,
+      thickness: 0.5,
     ),
     textTheme: TextTheme(
       headlineLarge: GoogleFonts.inter(
@@ -177,7 +177,7 @@ class AppTheme {
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: darkDivider, width: 1),
+        side: const BorderSide(color: darkDivider, width: 0.5),
       ),
       margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
     ),
@@ -194,7 +194,7 @@ class AppTheme {
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: primaryColor,
-        side: const BorderSide(color: primaryColor, width: 1.5),
+        side: const BorderSide(color: primaryColor, width: 0.75),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
         textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
@@ -202,25 +202,25 @@ class AppTheme {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: const Color(0xFF1F1F1F), // Slightly lighter than black
+      fillColor: const Color(0xFF1A1A1D),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: darkDivider),
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: darkDivider, width: 0.5),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: darkDivider),
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: darkDivider, width: 0.5),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: primaryColor, width: 2),
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: primaryColor, width: 1.0),
       ),
       hintStyle: const TextStyle(color: darkTextSecondary),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
     ),
     dividerTheme: const DividerThemeData(
       color: darkDivider,
-      thickness: 1,
+      thickness: 0.5,
     ),
     textTheme: TextTheme(
       headlineLarge: GoogleFonts.inter(

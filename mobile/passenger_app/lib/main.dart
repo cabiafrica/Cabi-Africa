@@ -159,8 +159,8 @@ class CabiPassengerApp extends ConsumerWidget {
                     color: Theme.of(context).scaffoldBackgroundColor,
                     borderRadius: BorderRadius.circular(36),
                     border: Border.all(
-                      color: const Color(0xFFD4AF37).withValues(alpha: 0.35),
-                      width: 2.0,
+                      color: const Color(0xFFD4AF37).withValues(alpha: 0.25),
+                      width: 1.0,
                     ),
                     boxShadow: const [
                       BoxShadow(

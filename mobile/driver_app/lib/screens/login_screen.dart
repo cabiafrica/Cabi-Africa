@@ -96,245 +96,327 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final licenseCtrl = TextEditingController();
     final passwordCtrl = TextEditingController();
     bool isSubmitting = false;
+    bool obscureRegPassword = true;
     String? regError;
     bool optInSacco = true;
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppTheme.darkSurface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      backgroundColor: Colors.transparent,
       builder: (modalContext) {
         return StatefulBuilder(
           builder: (ctx, setModalState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                left: 24,
-                right: 24,
-                top: 24,
-                bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
+            return Container(
+              decoration: BoxDecoration(
+                color: const Color(0xFF141416),
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                border: Border(
+                  top: BorderSide(
+                    color: AppTheme.primaryColor.withValues(alpha: 0.25),
+                    width: 0.5,
+                  ),
+                ),
               ),
-              child: SingleChildScrollView(
-                child: Form(
-                  key: regFormKey,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'DRIVER PARTNER SIGN UP',
-                            style: TextStyle(
-                              color: AppTheme.primaryColor,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 15,
-                              letterSpacing: 1.5,
+              child: Padding(
+                padding: EdgeInsets.only(
+                  left: 22,
+                  right: 22,
+                  top: 12,
+                  bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
+                ),
+                child: SingleChildScrollView(
+                  child: Form(
+                    key: regFormKey,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Center(
+                          child: Container(
+                            width: 36,
+                            height: 3.5,
+                            margin: const EdgeInsets.only(bottom: 14),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(2),
                             ),
                           ),
-                          IconButton(
-                            icon: const Icon(Icons.close, color: Colors.white70),
-                            onPressed: () => Navigator.of(ctx).pop(),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextFormField(
-                              controller: firstNameCtrl,
-                              style: const TextStyle(color: Colors.white),
-                              decoration: const InputDecoration(
-                                labelText: 'First Name',
-                                labelStyle: TextStyle(color: Colors.white70),
-                              ),
-                              validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextFormField(
-                              controller: lastNameCtrl,
-                              style: const TextStyle(color: Colors.white),
-                              decoration: const InputDecoration(
-                                labelText: 'Last Name',
-                                labelStyle: TextStyle(color: Colors.white70),
-                              ),
-                              validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: emailCtrl,
-                        keyboardType: TextInputType.emailAddress,
-                        style: const TextStyle(color: Colors.white),
-                        decoration: const InputDecoration(
-                          labelText: 'Email Address',
-                          labelStyle: TextStyle(color: Colors.white70),
                         ),
-                        validator: (v) => (v == null || !v.contains('@')) ? 'Enter a valid email' : null,
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: phoneCtrl,
-                        keyboardType: TextInputType.phone,
-                        style: const TextStyle(color: Colors.white),
-                        decoration: const InputDecoration(
-                          labelText: 'Phone Number (e.g. +2547...)',
-                          labelStyle: TextStyle(color: Colors.white70),
-                        ),
-                        validator: (v) => (v == null || v.trim().length < 9) ? 'Enter a valid phone number' : null,
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: licenseCtrl,
-                        style: const TextStyle(color: Colors.white),
-                        decoration: const InputDecoration(
-                          labelText: 'Driving License Number',
-                          labelStyle: TextStyle(color: Colors.white70),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: passwordCtrl,
-                        obscureText: true,
-                        style: const TextStyle(color: Colors.white),
-                        decoration: const InputDecoration(
-                          labelText: 'Password (min 6 chars)',
-                          labelStyle: TextStyle(color: Colors.white70),
-                        ),
-                        validator: (v) => (v == null || v.length < 6) ? 'Minimum 6 characters' : null,
-                      ),
-                      const SizedBox(height: 14),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF1E1A11),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: AppTheme.outlineGold.withValues(alpha: 0.5)),
-                        ),
-                        child: Row(
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Checkbox(
-                              value: optInSacco,
-                              activeColor: AppTheme.primaryColor,
-                              checkColor: Colors.black,
-                              onChanged: (v) => setModalState(() => optInSacco = v ?? true),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'DRIVER PARTNER SIGN UP',
+                                  style: GoogleFonts.inter(
+                                    color: AppTheme.primaryColor,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 14,
+                                    letterSpacing: 1.4,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Create your driver account in seconds',
+                                  style: GoogleFonts.inter(
+                                    color: Colors.white.withValues(alpha: 0.45),
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
                             ),
-                            Expanded(
-                              child: Text(
-                                'Join Partner Sacco',
-                                style: GoogleFonts.inter(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 13,
-                                  color: Colors.white,
+                            InkWell(
+                              onTap: () => Navigator.of(ctx).pop(),
+                              borderRadius: BorderRadius.circular(16),
+                              child: Container(
+                                width: 32,
+                                height: 32,
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.05),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.1),
+                                    width: 0.5,
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.close_rounded,
+                                  color: Colors.white70,
+                                  size: 16,
                                 ),
                               ),
                             ),
                           ],
                         ),
-                      ),
-                      if (regError != null) ...[
-                        const SizedBox(height: 12),
-                        Text(
-                          regError!,
-                          style: const TextStyle(color: AppTheme.errorRed, fontSize: 12.5),
-                          textAlign: TextAlign.center,
+                        const SizedBox(height: 18),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextFormField(
+                                controller: firstNameCtrl,
+                                textCapitalization: TextCapitalization.words,
+                                style: _fieldTextStyle(),
+                                decoration: _modernFieldDecoration(
+                                  label: 'First Name',
+                                  hint: 'John',
+                                ),
+                                validator: (v) =>
+                                    (v == null || v.trim().isEmpty) ? 'Required' : null,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: TextFormField(
+                                controller: lastNameCtrl,
+                                textCapitalization: TextCapitalization.words,
+                                style: _fieldTextStyle(),
+                                decoration: _modernFieldDecoration(
+                                  label: 'Last Name',
+                                  hint: 'Kamau',
+                                ),
+                                validator: (v) =>
+                                    (v == null || v.trim().isEmpty) ? 'Required' : null,
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                      const SizedBox(height: 20),
-                      ElevatedButton(
-                        onPressed: isSubmitting
-                            ? null
-                            : () async {
-                                if (!regFormKey.currentState!.validate()) return;
-                                setModalState(() {
-                                  isSubmitting = true;
-                                  regError = null;
-                                });
-                                try {
-                                  final authService = ref.read(authServiceProvider);
-                                  final res = await authService.register(
-                                    firstName: firstNameCtrl.text.trim(),
-                                    lastName: lastNameCtrl.text.trim(),
-                                    email: emailCtrl.text.trim(),
-                                    phone: phoneCtrl.text.trim(),
-                                    password: passwordCtrl.text,
-                                    licenseNumber: licenseCtrl.text.trim().isEmpty
-                                        ? null
-                                        : licenseCtrl.text.trim(),
-                                  );
-                                  if (res.isSignedIn && res.token != null) {
-                                    await ref
-                                        .read(authProvider.notifier)
-                                        .setSession(res.token!, res.user);
-                                    if (ctx.mounted) Navigator.of(ctx).pop();
-                                    if (mounted) {
-                                      Navigator.of(context).pushReplacement(
-                                        MaterialPageRoute(builder: (_) => const MainShell()),
-                                      );
-                                    }
-                                  } else if (res.isSignedIn) {
-                                    await ref.read(authProvider.notifier).login(
-                                          emailCtrl.text.trim(),
-                                          passwordCtrl.text,
+                        const SizedBox(height: 11),
+                        TextFormField(
+                          controller: emailCtrl,
+                          keyboardType: TextInputType.emailAddress,
+                          style: _fieldTextStyle(),
+                          decoration: _modernFieldDecoration(
+                            label: 'Email Address',
+                            hint: 'driver@cabiafrica.com',
+                            icon: Icons.mail_outline_rounded,
+                          ),
+                          validator: (v) =>
+                              (v == null || !v.contains('@')) ? 'Enter a valid email' : null,
+                        ),
+                        const SizedBox(height: 11),
+                        TextFormField(
+                          controller: phoneCtrl,
+                          keyboardType: TextInputType.phone,
+                          style: _fieldTextStyle(),
+                          decoration: _modernFieldDecoration(
+                            label: 'Phone Number',
+                            hint: '+254 712 345 678',
+                            icon: Icons.phone_outlined,
+                          ),
+                          validator: (v) => (v == null || v.trim().length < 9)
+                              ? 'Enter a valid phone number'
+                              : null,
+                        ),
+                        const SizedBox(height: 11),
+                        TextFormField(
+                          controller: licenseCtrl,
+                          style: _fieldTextStyle(),
+                          decoration: _modernFieldDecoration(
+                            label: 'Driving License Number',
+                            hint: 'Optional — e.g. DL-482910',
+                            icon: Icons.badge_outlined,
+                          ),
+                        ),
+                        const SizedBox(height: 11),
+                        TextFormField(
+                          controller: passwordCtrl,
+                          obscureText: obscureRegPassword,
+                          style: _fieldTextStyle(),
+                          decoration: _modernFieldDecoration(
+                            label: 'Password',
+                            hint: 'Minimum 6 characters',
+                            icon: Icons.lock_outline_rounded,
+                            suffixIcon: IconButton(
+                              icon: Icon(
+                                obscureRegPassword
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                                color: Colors.white.withValues(alpha: 0.38),
+                                size: 18,
+                              ),
+                              onPressed: () => setModalState(
+                                () => obscureRegPassword = !obscureRegPassword,
+                              ),
+                            ),
+                          ),
+                          validator: (v) =>
+                              (v == null || v.length < 6) ? 'Minimum 6 characters' : null,
+                        ),
+                        const SizedBox(height: 14),
+                        _buildSaccoOptInCard(
+                          isSelected: optInSacco,
+                          onToggle: () => setModalState(() => optInSacco = !optInSacco),
+                          onOpenTerms: () async {
+                            final Uri url = Uri.parse(AppConfig.saccoTermsUrl);
+                            if (await canLaunchUrl(url)) {
+                              await launchUrl(url, mode: LaunchMode.externalApplication);
+                            }
+                          },
+                        ),
+                        if (regError != null) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: AppTheme.errorRed.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: AppTheme.errorRed.withValues(alpha: 0.35),
+                                width: 0.5,
+                              ),
+                            ),
+                            child: Text(
+                              regError!,
+                              style: const TextStyle(color: AppTheme.errorRed, fontSize: 12.5),
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 18),
+                        ElevatedButton(
+                          onPressed: isSubmitting
+                              ? null
+                              : () async {
+                                  if (!regFormKey.currentState!.validate()) return;
+                                  setModalState(() {
+                                    isSubmitting = true;
+                                    regError = null;
+                                  });
+                                  try {
+                                    final authService = ref.read(authServiceProvider);
+                                    final res = await authService.register(
+                                      firstName: firstNameCtrl.text.trim(),
+                                      lastName: lastNameCtrl.text.trim(),
+                                      email: emailCtrl.text.trim(),
+                                      phone: phoneCtrl.text.trim(),
+                                      password: passwordCtrl.text,
+                                      licenseNumber: licenseCtrl.text.trim().isEmpty
+                                          ? null
+                                          : licenseCtrl.text.trim(),
+                                    );
+                                    if (res.isSignedIn && res.token != null) {
+                                      await ref
+                                          .read(authProvider.notifier)
+                                          .setSession(res.token!, res.user);
+                                      if (ctx.mounted) Navigator.of(ctx).pop();
+                                      if (context.mounted) {
+                                        Navigator.of(context).pushReplacement(
+                                          MaterialPageRoute(builder: (_) => const MainShell()),
                                         );
-                                    if (ctx.mounted) Navigator.of(ctx).pop();
-                                    if (mounted) {
-                                      Navigator.of(context).pushReplacement(
-                                        MaterialPageRoute(builder: (_) => const MainShell()),
-                                      );
+                                      }
+                                    } else if (res.isSignedIn) {
+                                      await ref.read(authProvider.notifier).login(
+                                            emailCtrl.text.trim(),
+                                            passwordCtrl.text,
+                                          );
+                                      if (ctx.mounted) Navigator.of(ctx).pop();
+                                      if (context.mounted) {
+                                        Navigator.of(context).pushReplacement(
+                                          MaterialPageRoute(builder: (_) => const MainShell()),
+                                        );
+                                      }
+                                    } else {
+                                      setModalState(() {
+                                        regError = res.error ?? 'Registration failed';
+                                        isSubmitting = false;
+                                      });
                                     }
-                                  } else {
+                                  } catch (e) {
                                     setModalState(() {
-                                      regError = res.error ?? 'Registration failed';
+                                      regError = _humanizeError(e);
                                       isSubmitting = false;
                                     });
                                   }
-                                } catch (e) {
-                                  setModalState(() {
-                                    regError = _humanizeError(e);
-                                    isSubmitting = false;
-                                  });
-                                }
-                              },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.primaryColor,
-                          foregroundColor: Colors.black,
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppTheme.primaryColor,
+                            foregroundColor: Colors.black,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(vertical: 15),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          child: isSubmitting
+                              ? const SizedBox(
+                                  height: 18,
+                                  width: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.black,
+                                  ),
+                                )
+                              : Text(
+                                  'CREATE ACCOUNT',
+                                  style: GoogleFonts.inter(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 13.5,
+                                    letterSpacing: 1.4,
+                                  ),
+                                ),
                         ),
-                        child: isSubmitting
-                            ? const SizedBox(
-                                height: 18,
-                                width: 18,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black),
-                              )
-                            : const Text(
-                                'CREATE ACCOUNT & AUTHENTICATE',
-                                style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1.2),
-                              ),
-                      ),
-                      const SizedBox(height: 8),
-                      TextButton(
-                        onPressed: () async {
-                          final Uri url = Uri.parse('${AppConfig.driverRegistrationUrl}?source=driver_app');
-                          if (await canLaunchUrl(url)) {
-                            await launchUrl(url, mode: LaunchMode.externalApplication);
-                          }
-                        },
-                        child: const Text(
-                          'Or complete full document onboarding on Web Portal →',
-                          style: TextStyle(color: Colors.white60, fontSize: 12),
+                        const SizedBox(height: 6),
+                        TextButton(
+                          onPressed: () async {
+                            final Uri url =
+                                Uri.parse('${AppConfig.driverRegistrationUrl}?source=driver_app');
+                            if (await canLaunchUrl(url)) {
+                              await launchUrl(url, mode: LaunchMode.externalApplication);
+                            }
+                          },
+                          child: Text(
+                            'Or complete full document onboarding on Web Portal →',
+                            style: GoogleFonts.inter(
+                              color: Colors.white.withValues(alpha: 0.55),
+                              fontSize: 12,
+                            ),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -342,6 +424,155 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           },
         );
       },
+    );
+  }
+
+  Widget _buildSaccoOptInCard({
+    required bool isSelected,
+    required VoidCallback onToggle,
+    required VoidCallback onOpenTerms,
+  }) {
+    return CustomPaint(
+      painter: _GradientBorderPainter(
+        radius: 14,
+        strokeWidth: 0.7,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: isSelected
+              ? [
+                  AppTheme.lustreGold.withValues(alpha: 0.75),
+                  AppTheme.primaryColor.withValues(alpha: 0.30),
+                  Colors.white.withValues(alpha: 0.08),
+                ]
+              : [
+                  Colors.white.withValues(alpha: 0.16),
+                  Colors.white.withValues(alpha: 0.06),
+                  Colors.white.withValues(alpha: 0.04),
+                ],
+        ),
+      ),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          gradient: LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+            colors: isSelected
+                ? [
+                    AppTheme.primaryColor.withValues(alpha: 0.11),
+                    const Color(0xFF1A1916),
+                    const Color(0xFF17171A),
+                  ]
+                : [
+                    const Color(0xFF1A1A1D),
+                    const Color(0xFF17171A),
+                  ],
+          ),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onToggle,
+            borderRadius: BorderRadius.circular(14),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+              child: Row(
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    width: 2.5,
+                    height: 20,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(2),
+                      color: isSelected
+                          ? AppTheme.primaryColor
+                          : Colors.white.withValues(alpha: 0.14),
+                      boxShadow: isSelected
+                          ? [
+                              BoxShadow(
+                                color: AppTheme.primaryColor.withValues(alpha: 0.45),
+                                blurRadius: 6,
+                              ),
+                            ]
+                          : null,
+                    ),
+                  ),
+                  const SizedBox(width: 11),
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    width: 19,
+                    height: 19,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(5.5),
+                      gradient: isSelected ? AppTheme.goldGradient : null,
+                      color: isSelected ? null : Colors.transparent,
+                      border: isSelected
+                          ? null
+                          : Border.all(
+                              color: Colors.white.withValues(alpha: 0.28),
+                              width: 0.75,
+                            ),
+                    ),
+                    child: isSelected
+                        ? const Icon(Icons.check_rounded, size: 13.5, color: Colors.black)
+                        : null,
+                  ),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Text(
+                      'Join Partner Sacco',
+                      style: GoogleFonts.inter(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13.5,
+                        color: isSelected ? Colors.white : Colors.white.withValues(alpha: 0.75),
+                        letterSpacing: 0.1,
+                      ),
+                    ),
+                  ),
+                  InkWell(
+                    onTap: onOpenTerms,
+                    borderRadius: BorderRadius.circular(20),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: AppTheme.primaryColor.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: AppTheme.primaryColor.withValues(alpha: 0.30),
+                          width: 0.5,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'T&C',
+                            style: GoogleFonts.inter(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.lustreGold,
+                              letterSpacing: 0.4,
+                            ),
+                          ),
+                          const SizedBox(width: 3),
+                          const Icon(
+                            Icons.open_in_new_rounded,
+                            size: 11,
+                            color: AppTheme.lustreGold,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -386,7 +617,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               padding: const EdgeInsets.all(4),
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                border: Border.all(color: AppTheme.primaryColor, width: 1.5),
+                                border: Border.all(color: AppTheme.primaryColor, width: 0.75),
                                 boxShadow: [
                                   BoxShadow(
                                     color: AppTheme.primaryColor.withValues(alpha: 0.1),
@@ -456,39 +687,38 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
                         // Inputs
                         Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const Text('EMAIL ADDRESS', style: TextStyle(color: AppTheme.primaryColor, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 1.5)),
-                            const SizedBox(height: 12),
                             TextFormField(
                               controller: _emailController,
-                              style: const TextStyle(color: Colors.white),
-                              decoration: _inputDecoration(
+                              keyboardType: TextInputType.emailAddress,
+                              style: _fieldTextStyle(),
+                              decoration: _modernFieldDecoration(
+                                label: 'Email Address',
                                 hint: 'driver@cabiafrica.com',
-                                icon: Icons.email_outlined,
+                                icon: Icons.mail_outline_rounded,
                               ),
                               validator: (value) =>
                                   value!.isEmpty || !value.contains('@')
                                       ? 'Invalid email address'
                                       : null,
                             ),
-                            const SizedBox(height: 24),
-                            const Text('PASSWORD', style: TextStyle(color: AppTheme.primaryColor, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 1.5)),
-                            const SizedBox(height: 12),
+                            const SizedBox(height: 14),
                             TextFormField(
                               controller: _passwordController,
-                              style: const TextStyle(color: Colors.white),
+                              style: _fieldTextStyle(),
                               obscureText: _obscurePassword,
-                              decoration: _inputDecoration(
+                              decoration: _modernFieldDecoration(
+                                label: 'Password',
                                 hint: '••••••••',
-                                icon: Icons.lock_outline,
+                                icon: Icons.lock_outline_rounded,
                                 suffixIcon: IconButton(
                                   icon: Icon(
                                     _obscurePassword
                                         ? Icons.visibility_outlined
                                         : Icons.visibility_off_outlined,
-                                    color: Colors.white24,
-                                    size: 20,
+                                    color: Colors.white.withValues(alpha: 0.38),
+                                    size: 18,
                                   ),
                                   onPressed: () => setState(
                                       () => _obscurePassword = !_obscurePassword),
@@ -499,37 +729,46 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 12),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Flexible(
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  SizedBox(
-                                    height: 24,
-                                    width: 24,
-                                    child: Checkbox(
-                                      value: _rememberMe,
-                                      onChanged: (val) => setState(
-                                          () => _rememberMe = val ?? true),
-                                      activeColor: AppTheme.primaryColor,
-                                      checkColor: Colors.black,
-                                      side: const BorderSide(color: Colors.white24),
-                                      shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(4)),
+                              child: GestureDetector(
+                                onTap: () => setState(() => _rememberMe = !_rememberMe),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    SizedBox(
+                                      height: 22,
+                                      width: 22,
+                                      child: Checkbox(
+                                        value: _rememberMe,
+                                        onChanged: (val) => setState(
+                                            () => _rememberMe = val ?? true),
+                                        activeColor: AppTheme.primaryColor,
+                                        checkColor: Colors.black,
+                                        side: BorderSide(
+                                          color: Colors.white.withValues(alpha: 0.28),
+                                          width: 0.75,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(5)),
+                                      ),
                                     ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Flexible(
-                                    child: Text(
-                                      "Remember Me",
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(color: Colors.white.withValues(alpha: 0.5), fontSize: 12),
+                                    const SizedBox(width: 8),
+                                    Flexible(
+                                      child: Text(
+                                        "Remember Me",
+                                        overflow: TextOverflow.ellipsis,
+                                        style: GoogleFonts.inter(
+                                          color: Colors.white.withValues(alpha: 0.6),
+                                          fontSize: 12.5,
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                             Flexible(
@@ -545,14 +784,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 child: Text(
                                   'Forgot Password?',
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(color: AppTheme.primaryColor.withValues(alpha: 0.8), fontSize: 12, fontWeight: FontWeight.bold),
+                                  style: GoogleFonts.inter(
+                                    color: AppTheme.primaryColor.withValues(alpha: 0.9),
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 40),
-                        
+                        const SizedBox(height: 32),
+
                         if (_isLoading)
                           const Center(child: CircularProgressIndicator(color: AppTheme.primaryColor))
                         else
@@ -561,39 +804,54 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppTheme.primaryColor,
                               foregroundColor: Colors.black,
-                              padding: const EdgeInsets.symmetric(vertical: 18),
+                              padding: const EdgeInsets.symmetric(vertical: 16),
                               shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12)),
+                                  borderRadius: BorderRadius.circular(14)),
                               elevation: 0,
                             ),
-                            child: const Text('AUTHENTICATE',
-                                style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.bold,
-                                    letterSpacing: 2)),
+                            child: Text('AUTHENTICATE',
+                                style: GoogleFonts.inter(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 1.8)),
                           ),
 
-                        const SizedBox(height: 24),
-                        
+                        const SizedBox(height: 14),
+
                         OutlinedButton(
                           onPressed: () => _showDriverRegistrationModal(context),
                           style: OutlinedButton.styleFrom(
                             foregroundColor: Colors.white,
-                            side: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
-                            padding: const EdgeInsets.symmetric(vertical: 18),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            side: BorderSide(
+                              color: Colors.white.withValues(alpha: 0.16),
+                              width: 0.5,
+                            ),
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
                           ),
-                          child: const Text('CREATE ACCOUNT', style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 2, fontSize: 12)),
+                          child: Text(
+                            'CREATE ACCOUNT',
+                            style: GoogleFonts.inter(
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.8,
+                              fontSize: 12.5,
+                            ),
+                          ),
                         ),
 
                         if (_errorMessage != null) ...[
-                          const SizedBox(height: 24),
+                          const SizedBox(height: 20),
                           Container(
-                            padding: const EdgeInsets.all(16),
+                            padding: const EdgeInsets.all(14),
                             decoration: BoxDecoration(
-                              color: AppTheme.errorRed.withValues(alpha: 0.1),
+                              color: AppTheme.errorRed.withValues(alpha: 0.08),
                               borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: AppTheme.errorRed.withValues(alpha: 0.3)),
+                              border: Border.all(
+                                color: AppTheme.errorRed.withValues(alpha: 0.35),
+                                width: 0.5,
+                              ),
                             ),
                             child: Text(
                               _errorMessage!,
@@ -627,33 +885,124 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     );
   }
 
-  InputDecoration _inputDecoration(
-      {required String hint, required IconData icon, Widget? suffixIcon}) {
+  TextStyle _fieldTextStyle() {
+    return GoogleFonts.inter(
+      color: Colors.white,
+      fontSize: 14.5,
+      fontWeight: FontWeight.w500,
+    );
+  }
+
+  InputDecoration _modernFieldDecoration({
+    required String label,
+    String? hint,
+    IconData? icon,
+    Widget? suffixIcon,
+  }) {
+    final radius = BorderRadius.circular(14);
     return InputDecoration(
+      labelText: label,
       hintText: hint,
-      hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.2), fontSize: 14),
-      prefixIcon: Icon(icon, color: Colors.white24, size: 20),
+      labelStyle: GoogleFonts.inter(
+        color: Colors.white.withValues(alpha: 0.50),
+        fontSize: 13.5,
+        fontWeight: FontWeight.w400,
+      ),
+      floatingLabelStyle: GoogleFonts.inter(
+        color: AppTheme.primaryColor,
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+      ),
+      hintStyle: GoogleFonts.inter(
+        color: Colors.white.withValues(alpha: 0.22),
+        fontSize: 13.5,
+      ),
+      prefixIcon: icon != null
+          ? Icon(icon, color: Colors.white.withValues(alpha: 0.38), size: 18)
+          : null,
+      prefixIconConstraints: icon != null
+          ? const BoxConstraints(minWidth: 42, minHeight: 42)
+          : null,
       suffixIcon: suffixIcon,
       filled: true,
-      fillColor: Colors.white.withValues(alpha: 0.03),
-      contentPadding: const EdgeInsets.all(18),
+      fillColor: const Color(0xFF1A1A1D),
+      contentPadding: EdgeInsets.symmetric(
+        horizontal: icon != null ? 14 : 16,
+        vertical: 15,
+      ),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.05)),
+        borderRadius: radius,
+        borderSide: BorderSide(
+          color: Colors.white.withValues(alpha: 0.11),
+          width: 0.5,
+        ),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.05)),
+        borderRadius: radius,
+        borderSide: BorderSide(
+          color: Colors.white.withValues(alpha: 0.11),
+          width: 0.5,
+        ),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: AppTheme.primaryColor, width: 1),
+        borderRadius: radius,
+        borderSide: BorderSide(
+          color: AppTheme.primaryColor.withValues(alpha: 0.9),
+          width: 1.0,
+        ),
       ),
       errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: AppTheme.errorRed, width: 1),
+        borderRadius: radius,
+        borderSide: BorderSide(
+          color: AppTheme.errorRed.withValues(alpha: 0.75),
+          width: 0.75,
+        ),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: radius,
+        borderSide: const BorderSide(
+          color: AppTheme.errorRed,
+          width: 1.0,
+        ),
+      ),
+      errorStyle: GoogleFonts.inter(
+        color: AppTheme.errorRed,
+        fontSize: 11.5,
       ),
     );
+  }
+}
+
+class _GradientBorderPainter extends CustomPainter {
+  final double radius;
+  final double strokeWidth;
+  final Gradient gradient;
+
+  const _GradientBorderPainter({
+    required this.radius,
+    required this.strokeWidth,
+    required this.gradient,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final rrect = RRect.fromRectAndRadius(
+      rect.deflate(strokeWidth / 2),
+      Radius.circular(radius),
+    );
+    final paint = Paint()
+      ..shader = gradient.createShader(rect)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth;
+    canvas.drawRRect(rrect, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _GradientBorderPainter oldDelegate) {
+    return oldDelegate.radius != radius ||
+        oldDelegate.strokeWidth != strokeWidth ||
+        oldDelegate.gradient != gradient;
   }
 }
 

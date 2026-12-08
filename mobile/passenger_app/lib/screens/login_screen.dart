@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:provider/provider.dart' as legacy_provider;
@@ -136,10 +135,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 24, vertical: 32),
                       decoration: BoxDecoration(
-                        color: AppTheme.surfaceContainer,
-                        borderRadius: BorderRadius.circular(14),
+                        color: const Color(0xFF141416),
+                        borderRadius: BorderRadius.circular(20),
                         border: Border.all(
-                            color: AppTheme.outlineGold, width: 0.5),
+                            color: AppTheme.outlineGold.withValues(alpha: 0.45),
+                            width: 0.5),
                         boxShadow: [
                           BoxShadow(
                             color: Colors.black.withValues(alpha: 0.45),
@@ -163,7 +163,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                   shape: BoxShape.circle,
                                   color: AppTheme.obsidianCanvas,
                                   border: Border.all(
-                                      color: AppTheme.executiveGold, width: 2),
+                                      color: AppTheme.executiveGold, width: 1.0),
                                   boxShadow: [
                                     BoxShadow(
                                       color:
@@ -193,7 +193,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                   color: AppTheme.primaryContainer,
                                   borderRadius: BorderRadius.circular(20),
                                   border: Border.all(
-                                      color: AppTheme.outlineGold),
+                                      color: AppTheme.outlineGold, width: 0.5),
                                 ),
                                 child: Text(
                                   'CABI GO PASSENGER',
@@ -229,52 +229,59 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             const SizedBox(height: 28),
 
                             // Identifier Input (Email or Phone)
-                            _buildInputContainer(
-                              child: TextFormField(
-                                controller: _identifierController,
-                                keyboardType: TextInputType.text,
-                                decoration: _buildInputDecoration(
-                                  label: 'Email or Phone Number',
-                                  icon: Icons.person_outline,
-                                  primaryColor: primaryColor,
-                                ),
-                                style: AppTheme.inter(color: Colors.white),
-                                validator: (value) {
-                                  if (value == null || value.isEmpty) {
-                                    return 'Please enter your email or phone number';
-                                  }
-                                  return null;
-                                },
+                            TextFormField(
+                              controller: _identifierController,
+                              keyboardType: TextInputType.text,
+                              decoration: _buildInputDecoration(
+                                label: 'Email or Phone Number',
+                                hint: 'you@example.com or +254...',
+                                icon: Icons.person_outline_rounded,
+                                primaryColor: primaryColor,
                               ),
+                              style: AppTheme.inter(
+                                color: Colors.white,
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              validator: (value) {
+                                if (value == null || value.isEmpty) {
+                                  return 'Please enter your email or phone number';
+                                }
+                                return null;
+                              },
                             ),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: 14),
 
                             // Password Input
-                            _buildInputContainer(
-                              child: TextFormField(
-                                controller: _passwordController,
-                                obscureText: _obscurePassword,
-                                decoration: _buildInputDecoration(
-                                  label: 'Password',
-                                  icon: Icons.lock_outline,
-                                  primaryColor: primaryColor,
-                                  suffixIcon: IconButton(
-                                    icon: Icon(
-                                      _obscurePassword
-                                          ? Icons.visibility_outlined
-                                          : Icons.visibility_off_outlined,
-                                      color: AppTheme.darkTextSecondary,
-                                    ),
-                                    onPressed: () => setState(() =>
-                                        _obscurePassword = !_obscurePassword),
+                            TextFormField(
+                              controller: _passwordController,
+                              obscureText: _obscurePassword,
+                              decoration: _buildInputDecoration(
+                                label: 'Password',
+                                hint: '••••••••',
+                                icon: Icons.lock_outline_rounded,
+                                primaryColor: primaryColor,
+                                suffixIcon: IconButton(
+                                  icon: Icon(
+                                    _obscurePassword
+                                        ? Icons.visibility_outlined
+                                        : Icons.visibility_off_outlined,
+                                    color: Colors.white.withValues(alpha: 0.38),
+                                    size: 18,
                                   ),
+                                  onPressed: () => setState(() =>
+                                      _obscurePassword = !_obscurePassword),
                                 ),
-                                style: AppTheme.inter(color: Colors.white),
-                                validator: (value) =>
-                                    (value == null || value.length < 6)
-                                        ? 'Password must be at least 6 characters'
-                                        : null,
                               ),
+                              style: AppTheme.inter(
+                                color: Colors.white,
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              validator: (value) =>
+                                  (value == null || value.length < 6)
+                                      ? 'Password must be at least 6 characters'
+                                      : null,
                             ),
                             const SizedBox(height: 12),
 
@@ -295,11 +302,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                             () => _rememberMe = val ?? true),
                                         activeColor: primaryColor,
                                         checkColor: Colors.black,
-                                        side: const BorderSide(
-                                            color: Colors.white30),
+                                        side: BorderSide(
+                                            color: Colors.white.withValues(alpha: 0.28),
+                                            width: 0.75),
                                         shape: RoundedRectangleBorder(
                                             borderRadius:
-                                                BorderRadius.circular(4)),
+                                                BorderRadius.circular(5)),
                                       ),
                                     ),
                                     const SizedBox(width: 8),
@@ -391,35 +399,80 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     );
   }
 
-  Widget _buildInputContainer({required Widget child}) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppTheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppTheme.outlineBorder),
-      ),
-      child: child,
-    );
-  }
-
   InputDecoration _buildInputDecoration({
     required String label,
+    String? hint,
     required IconData icon,
     required Color primaryColor,
     Widget? suffixIcon,
   }) {
+    final radius = BorderRadius.circular(14);
     return InputDecoration(
       labelText: label,
-      labelStyle: AppTheme.inter(color: AppTheme.darkTextSecondary, fontSize: 14),
-      floatingLabelStyle: AppTheme.inter(color: primaryColor, fontSize: 13),
-      prefixIcon: Icon(icon, color: primaryColor, size: 20),
+      hintText: hint,
+      labelStyle: AppTheme.inter(
+        color: Colors.white.withValues(alpha: 0.50),
+        fontSize: 13.5,
+        fontWeight: FontWeight.w400,
+      ),
+      floatingLabelStyle: AppTheme.inter(
+        color: primaryColor,
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+      ),
+      hintStyle: AppTheme.inter(
+        color: Colors.white.withValues(alpha: 0.22),
+        fontSize: 13.5,
+      ),
+      prefixIcon: Icon(
+        icon,
+        color: Colors.white.withValues(alpha: 0.38),
+        size: 18,
+      ),
+      prefixIconConstraints: const BoxConstraints(minWidth: 42, minHeight: 42),
       suffixIcon: suffixIcon,
-      border: InputBorder.none,
-      enabledBorder: InputBorder.none,
-      focusedBorder: InputBorder.none,
       filled: true,
-      fillColor: Colors.transparent,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      fillColor: const Color(0xFF1A1A1D),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
+      border: OutlineInputBorder(
+        borderRadius: radius,
+        borderSide: BorderSide(
+          color: Colors.white.withValues(alpha: 0.11),
+          width: 0.5,
+        ),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: radius,
+        borderSide: BorderSide(
+          color: Colors.white.withValues(alpha: 0.11),
+          width: 0.5,
+        ),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: radius,
+        borderSide: BorderSide(
+          color: primaryColor.withValues(alpha: 0.9),
+          width: 1.0,
+        ),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: radius,
+        borderSide: BorderSide(
+          color: AppTheme.errorRed.withValues(alpha: 0.75),
+          width: 0.75,
+        ),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: radius,
+        borderSide: const BorderSide(
+          color: AppTheme.errorRed,
+          width: 1.0,
+        ),
+      ),
+      errorStyle: AppTheme.inter(
+        color: AppTheme.errorRed,
+        fontSize: 11.5,
+      ),
     );
   }
 }

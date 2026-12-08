@@ -1,8 +1,8 @@
 import 'package:flutter/foundation.dart';
 
 class AppConfig {
-  // Configurable via --dart-define=IS_PRODUCTION=true; defaults to false so local dev/emulators connect to local bridge
-  static const bool isProduction = bool.fromEnvironment('IS_PRODUCTION', defaultValue: false);
+  // Defaults to kReleaseMode so release & Shorebird builds always target HTTPS production
+  static const bool isProduction = bool.fromEnvironment('IS_PRODUCTION', defaultValue: kReleaseMode);
 
   // Custom API host override via --dart-define=API_HOST=... (empty by default so production URLs are used)
   static const String customHost = String.fromEnvironment('API_HOST', defaultValue: '');
@@ -25,6 +25,8 @@ class AppConfig {
   static String get userPortalUrl => isProduction && customHost.isEmpty
       ? 'https://www.cabi.africa'
       : '$protocol://$host:3000';
+
+  static String get saccoTermsUrl => '$userPortalUrl/sacco-terms';
 
   static String get dispatchApiUrl => isProduction && customHost.isEmpty
       ? 'https://www.cabi.africa/api'
