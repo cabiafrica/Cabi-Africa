@@ -468,21 +468,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }) {
     return CustomPaint(
       painter: _GradientBorderPainter(
-        radius: 14,
-        strokeWidth: 0.7,
+        radius: 8,
+        strokeWidth: 0.55,
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: isSelected
               ? [
-                  AppTheme.lustreGold.withValues(alpha: 0.75),
-                  AppTheme.primaryColor.withValues(alpha: 0.30),
-                  Colors.white.withValues(alpha: 0.08),
+                  const Color(0xFFF3D27A).withValues(alpha: 0.65),
+                  AppTheme.primaryColor.withValues(alpha: 0.24),
+                  Colors.white.withValues(alpha: 0.06),
                 ]
               : [
-                  Colors.white.withValues(alpha: 0.16),
-                  Colors.white.withValues(alpha: 0.06),
-                  Colors.white.withValues(alpha: 0.04),
+                  Colors.white.withValues(alpha: 0.14),
+                  Colors.white.withValues(alpha: 0.05),
+                  Colors.white.withValues(alpha: 0.03),
                 ],
         ),
       ),
@@ -490,19 +490,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOut,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(8),
           gradient: LinearGradient(
             begin: Alignment.centerLeft,
             end: Alignment.centerRight,
             colors: isSelected
                 ? [
-                    AppTheme.primaryColor.withValues(alpha: 0.11),
-                    const Color(0xFF1A1916),
-                    const Color(0xFF17171A),
+                    const Color(0xFF1E1B13),
+                    const Color(0xFF161513),
+                    const Color(0xFF141416),
                   ]
                 : [
-                    const Color(0xFF1A1A1D),
                     const Color(0xFF17171A),
+                    const Color(0xFF141416),
                   ],
           ),
         ),
@@ -510,75 +510,87 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           color: Colors.transparent,
           child: InkWell(
             onTap: onToggle,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(8),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7.5),
               child: Row(
                 children: [
                   AnimatedContainer(
                     duration: const Duration(milliseconds: 180),
-                    width: 2.5,
-                    height: 20,
+                    width: 2,
+                    height: 14,
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(2),
+                      borderRadius: BorderRadius.circular(1.5),
                       color: isSelected
                           ? AppTheme.primaryColor
                           : Colors.white.withValues(alpha: 0.14),
                       boxShadow: isSelected
                           ? [
                               BoxShadow(
-                                color: AppTheme.primaryColor.withValues(alpha: 0.45),
-                                blurRadius: 6,
+                                color: AppTheme.primaryColor.withValues(alpha: 0.40),
+                                blurRadius: 5,
                               ),
                             ]
                           : null,
                     ),
                   ),
-                  const SizedBox(width: 11),
+                  const SizedBox(width: 9),
                   AnimatedContainer(
                     duration: const Duration(milliseconds: 180),
-                    width: 19,
-                    height: 19,
+                    width: 16,
+                    height: 16,
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(5.5),
-                      gradient: isSelected ? AppTheme.goldGradient : null,
+                      borderRadius: BorderRadius.circular(4.5),
+                      gradient: isSelected
+                          ? const LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                Color(0xFFF3D27A),
+                                Color(0xFFD4AF37),
+                              ],
+                            )
+                          : null,
                       color: isSelected ? null : Colors.transparent,
                       border: isSelected
                           ? null
                           : Border.all(
-                              color: Colors.white.withValues(alpha: 0.28),
-                              width: 0.75,
+                              color: Colors.white.withValues(alpha: 0.26),
+                              width: 0.6,
                             ),
                     ),
                     child: isSelected
-                        ? const Icon(Icons.check_rounded, size: 13.5, color: Colors.black)
+                        ? const Icon(
+                            Icons.check_rounded,
+                            size: 11.5,
+                            color: Color(0xFF0D0C0A),
+                          )
                         : null,
                   ),
-                  const SizedBox(width: 11),
+                  const SizedBox(width: 9),
                   Expanded(
                     child: Text(
                       'Join Partner Sacco',
                       style: GoogleFonts.inter(
                         fontWeight: FontWeight.w600,
-                        fontSize: 13.5,
-                        color: isSelected ? Colors.white : Colors.white.withValues(alpha: 0.75),
-                        letterSpacing: 0.1,
+                        fontSize: 12.5,
+                        color: isSelected
+                            ? const Color(0xFFF3EFE6)
+                            : Colors.white.withValues(alpha: 0.68),
+                        letterSpacing: 0.25,
                       ),
                     ),
                   ),
+                  Container(
+                    width: 0.5,
+                    height: 14,
+                    color: Colors.white.withValues(alpha: 0.10),
+                  ),
                   InkWell(
                     onTap: onOpenTerms,
-                    borderRadius: BorderRadius.circular(20),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: AppTheme.primaryColor.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: AppTheme.primaryColor.withValues(alpha: 0.30),
-                          width: 0.5,
-                        ),
-                      ),
+                    borderRadius: BorderRadius.circular(6),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -586,16 +598,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             'T&C',
                             style: GoogleFonts.inter(
                               fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: AppTheme.lustreGold,
-                              letterSpacing: 0.4,
+                              fontWeight: FontWeight.w600,
+                              color: const Color(0xFFE8C868),
+                              letterSpacing: 0.5,
+                              decoration: TextDecoration.underline,
+                              decorationColor: const Color(0x88E8C868),
                             ),
                           ),
                           const SizedBox(width: 3),
                           const Icon(
                             Icons.open_in_new_rounded,
-                            size: 11,
-                            color: AppTheme.lustreGold,
+                            size: 10,
+                            color: Color(0xFFE8C868),
                           ),
                         ],
                       ),
