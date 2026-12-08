@@ -316,87 +316,121 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           ),
                         ],
                         const SizedBox(height: 18),
-                        ElevatedButton(
-                          onPressed: isSubmitting
-                              ? null
-                              : () async {
-                                  if (!regFormKey.currentState!.validate()) return;
-                                  setModalState(() {
-                                    isSubmitting = true;
-                                    regError = null;
-                                  });
-                                  try {
-                                    final authService = ref.read(authServiceProvider);
-                                    final res = await authService.register(
-                                      firstName: firstNameCtrl.text.trim(),
-                                      lastName: lastNameCtrl.text.trim(),
-                                      email: emailCtrl.text.trim(),
-                                      phone: phoneCtrl.text.trim(),
-                                      password: passwordCtrl.text,
-                                      licenseNumber: licenseCtrl.text.trim().isEmpty
-                                          ? null
-                                          : licenseCtrl.text.trim(),
-                                    );
-                                    if (res.isSignedIn && res.token != null) {
-                                      await ref
-                                          .read(authProvider.notifier)
-                                          .setSession(res.token!, res.user);
-                                      if (ctx.mounted) Navigator.of(ctx).pop();
-                                      if (context.mounted) {
-                                        Navigator.of(context).pushReplacement(
-                                          MaterialPageRoute(builder: (_) => const MainShell()),
-                                        );
-                                      }
-                                    } else if (res.isSignedIn) {
-                                      await ref.read(authProvider.notifier).login(
-                                            emailCtrl.text.trim(),
-                                            passwordCtrl.text,
+                        Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(7),
+                            gradient: const LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                Color(0xFFF3D27A),
+                                Color(0xFFD4AF37),
+                                Color(0xFFB89028),
+                              ],
+                            ),
+                            border: Border.all(
+                              color: const Color(0x66FFF3C4),
+                              width: 0.6,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: AppTheme.primaryColor.withValues(alpha: 0.22),
+                                blurRadius: 16,
+                                offset: const Offset(0, 6),
+                              ),
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.45),
+                                blurRadius: 8,
+                                offset: const Offset(0, 3),
+                              ),
+                            ],
+                          ),
+                          child: ElevatedButton(
+                            onPressed: isSubmitting
+                                ? null
+                                : () async {
+                                    if (!regFormKey.currentState!.validate()) return;
+                                    setModalState(() {
+                                      isSubmitting = true;
+                                      regError = null;
+                                    });
+                                    try {
+                                      final authService = ref.read(authServiceProvider);
+                                      final res = await authService.register(
+                                        firstName: firstNameCtrl.text.trim(),
+                                        lastName: lastNameCtrl.text.trim(),
+                                        email: emailCtrl.text.trim(),
+                                        phone: phoneCtrl.text.trim(),
+                                        password: passwordCtrl.text,
+                                        licenseNumber: licenseCtrl.text.trim().isEmpty
+                                            ? null
+                                            : licenseCtrl.text.trim(),
+                                      );
+                                      if (res.isSignedIn && res.token != null) {
+                                        await ref
+                                            .read(authProvider.notifier)
+                                            .setSession(res.token!, res.user);
+                                        if (ctx.mounted) Navigator.of(ctx).pop();
+                                        if (context.mounted) {
+                                          Navigator.of(context).pushReplacement(
+                                            MaterialPageRoute(builder: (_) => const MainShell()),
                                           );
-                                      if (ctx.mounted) Navigator.of(ctx).pop();
-                                      if (context.mounted) {
-                                        Navigator.of(context).pushReplacement(
-                                          MaterialPageRoute(builder: (_) => const MainShell()),
-                                        );
+                                        }
+                                      } else if (res.isSignedIn) {
+                                        await ref.read(authProvider.notifier).login(
+                                              emailCtrl.text.trim(),
+                                              passwordCtrl.text,
+                                            );
+                                        if (ctx.mounted) Navigator.of(ctx).pop();
+                                        if (context.mounted) {
+                                          Navigator.of(context).pushReplacement(
+                                            MaterialPageRoute(builder: (_) => const MainShell()),
+                                          );
+                                        }
+                                      } else {
+                                        setModalState(() {
+                                          regError = res.error ?? 'Registration failed';
+                                          isSubmitting = false;
+                                        });
                                       }
-                                    } else {
+                                    } catch (e) {
                                       setModalState(() {
-                                        regError = res.error ?? 'Registration failed';
+                                        regError = _humanizeError(e);
                                         isSubmitting = false;
                                       });
                                     }
-                                  } catch (e) {
-                                    setModalState(() {
-                                      regError = _humanizeError(e);
-                                      isSubmitting = false;
-                                    });
-                                  }
-                                },
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppTheme.primaryColor,
-                            foregroundColor: Colors.black,
-                            elevation: 0,
-                            padding: const EdgeInsets.symmetric(vertical: 15),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
+                                  },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.transparent,
+                              disabledBackgroundColor: Colors.transparent,
+                              shadowColor: Colors.transparent,
+                              surfaceTintColor: Colors.transparent,
+                              foregroundColor: const Color(0xFF0D0C0A),
+                              elevation: 0,
+                              padding: const EdgeInsets.symmetric(vertical: 15),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(7),
+                              ),
                             ),
+                            child: isSubmitting
+                                ? const SizedBox(
+                                    height: 18,
+                                    width: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Color(0xFF0D0C0A),
+                                    ),
+                                  )
+                                : Text(
+                                    'CREATE ACCOUNT',
+                                    style: GoogleFonts.inter(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13,
+                                      letterSpacing: 2.0,
+                                      color: const Color(0xFF0D0C0A),
+                                    ),
+                                  ),
                           ),
-                          child: isSubmitting
-                              ? const SizedBox(
-                                  height: 18,
-                                  width: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.black,
-                                  ),
-                                )
-                              : Text(
-                                  'CREATE ACCOUNT',
-                                  style: GoogleFonts.inter(
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 13.5,
-                                    letterSpacing: 1.4,
-                                  ),
-                                ),
                         ),
                         const SizedBox(height: 6),
                         TextButton(
@@ -818,25 +852,40 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
                         const SizedBox(height: 14),
 
-                        OutlinedButton(
-                          onPressed: () => _showDriverRegistrationModal(context),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.white,
-                            side: BorderSide(
-                              color: Colors.white.withValues(alpha: 0.16),
-                              width: 0.5,
+                        Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(7),
+                            gradient: const LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                Color(0xFF1D1B16),
+                                Color(0xFF141416),
+                              ],
                             ),
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: AppTheme.primaryColor.withValues(alpha: 0.40),
+                              width: 0.6,
                             ),
                           ),
-                          child: Text(
-                            'CREATE ACCOUNT',
-                            style: GoogleFonts.inter(
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 1.8,
-                              fontSize: 12.5,
+                          child: OutlinedButton(
+                            onPressed: () => _showDriverRegistrationModal(context),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: const Color(0xFFEBE4D4),
+                              side: BorderSide.none,
+                              padding: const EdgeInsets.symmetric(vertical: 15),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(7),
+                              ),
+                            ),
+                            child: Text(
+                              'CREATE ACCOUNT',
+                              style: GoogleFonts.inter(
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 2.0,
+                                fontSize: 12.5,
+                                color: const Color(0xFFEBE4D4),
+                              ),
                             ),
                           ),
                         ),

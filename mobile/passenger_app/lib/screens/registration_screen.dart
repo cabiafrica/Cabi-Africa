@@ -418,22 +418,56 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
               _isLoading
                   ? Center(
                       child: CircularProgressIndicator(color: AppTheme.primaryColor))
-                  : ElevatedButton(
-                      onPressed: _submitRegistration,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: primaryColor,
-                        foregroundColor: Colors.black,
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14)),
-                        elevation: 0,
+                  : Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(7),
+                        gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            Color(0xFFF3D27A),
+                            Color(0xFFD4AF37),
+                            Color(0xFFB89028),
+                          ],
+                        ),
+                        border: Border.all(
+                          color: const Color(0x66FFF3C4),
+                          width: 0.6,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: primaryColor.withValues(alpha: 0.22),
+                            blurRadius: 16,
+                            offset: const Offset(0, 6),
+                          ),
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.45),
+                            blurRadius: 8,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
                       ),
-                      child: Text(
-                        'CREATE ACCOUNT',
-                        style: AppTheme.inter(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1.4,
+                      child: ElevatedButton(
+                        onPressed: _submitRegistration,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.transparent,
+                          disabledBackgroundColor: Colors.transparent,
+                          shadowColor: Colors.transparent,
+                          surfaceTintColor: Colors.transparent,
+                          foregroundColor: const Color(0xFF0D0C0A),
+                          padding: const EdgeInsets.symmetric(vertical: 15),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(7)),
+                          elevation: 0,
+                        ),
+                        child: Text(
+                          'CREATE ACCOUNT',
+                          style: AppTheme.inter(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 2.0,
+                            color: const Color(0xFF0D0C0A),
+                          ),
                         ),
                       ),
                     ),
