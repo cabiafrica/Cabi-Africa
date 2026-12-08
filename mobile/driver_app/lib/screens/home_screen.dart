@@ -1,7 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
+import '../config/app_config.dart';
+import '../widgets/secure_webview.dart';
+import '../widgets/profile_completion_card.dart';
+import 'my_organization_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
@@ -13,7 +20,6 @@ import '../providers/ride_request_provider.dart';
 import '../widgets/ride_request_modal.dart';
 import '../providers/auth_provider.dart';
 import '../providers/map_provider.dart';
-import '../providers/theme_provider.dart';
 import '../widgets/face_verification_modal.dart';
 import '../widgets/swipeable_online_button.dart';
 import '../widgets/sos_button.dart';
@@ -39,6 +45,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   bool _isLoading = false;
   bool _isFaceVerified = false;
   bool _isVerificationInProgress = false;
+  String? _driverOrganizationName;
+  bool _dismissedProfilePrompt = false;
   double _tripRadiusKm = 5.0; // Max radius 5.0 km
   bool _isRadiusSliderOpen = false; // Collapsible radius slider
   bool _allowBackToBack = true; // Back-to-back trip requests toggle
@@ -300,8 +308,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           if (driverProfile['isBiometricVerified'] == true) {
             _isFaceVerified = true;
           }
+          _driverOrganizationName = _extractOrganizationName(authState.user);
         });
       }
+      _loadDriverOrganization();
       _initLocation();
       _loadBackToBackPreference();
       _loadFavouritePlaces();
@@ -342,6 +352,83 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     } catch (e) {
       debugPrint('[B2B] Error loading back-to-back preference: $e');
     }
+  }
+
+  String? _extractOrganizationName(Map<String, dynamic>? user) {
+    if (user == null) return null;
+    final dp = user['driverProfile'] as Map<String, dynamic>?;
+    final candidates = [
+      dp?['organization'] is Map ? dp!['organization']['name'] : null,
+      dp?['driverGroup'] is Map ? dp!['driverGroup']['name'] : null,
+      dp?['sacco'] is Map ? dp!['sacco']['name'] : null,
+      dp?['organizationName'],
+      dp?['driverGroupName'],
+      user['organizationName'],
+      user['driverGroupName'],
+    ];
+    for (final c in candidates) {
+      final s = c?.toString().trim();
+      if (s != null && s.isNotEmpty) return s;
+    }
+    return null;
+  }
+
+  Future<void> _loadDriverOrganization() async {
+    final authState = ref.read(authProvider);
+    if (authState is! Authenticated || authState.token.isEmpty) return;
+    try {
+      final res = await http.get(
+        Uri.parse('${AppConfig.userPortalUrl}/api/driver-groups/my-membership'),
+        headers: {
+          'Authorization': 'Bearer ${authState.token}',
+          'Accept': 'application/json',
+        },
+      ).timeout(const Duration(seconds: 6));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map<String, dynamic>) {
+          final currentGroup = decoded['currentGroup'];
+          final name = (currentGroup is Map ? currentGroup['name'] : null)
+              ?.toString()
+              .trim();
+          if (mounted && name != null && name.isNotEmpty) {
+            setState(() => _driverOrganizationName = name);
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('[ORG] Membership lookup skipped: $e');
+    }
+  }
+
+  Future<void> _openCommunitySelection() async {
+    final url = '${AppConfig.userPortalUrl}/drivers/groups/browse';
+    if (kIsWeb) {
+      final uri = Uri.parse(url);
+      if (await canLaunchUrl(uri)) {
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+      }
+      return;
+    }
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => Stack(
+          children: [
+            SecureWebView(
+              title: 'Join a Driver Community',
+              url: url,
+            ),
+            Positioned(
+              top: MediaQuery.of(context).padding.top + 70,
+              right: 16,
+              child: const SosButton(size: 46),
+            ),
+          ],
+        ),
+      ),
+    );
+    _loadDriverOrganization();
   }
 
   Future<void> _toggleBackToBack() async {
@@ -1059,21 +1146,79 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     color: isDark ? Colors.white24 : Colors.black12,
                   ),
                   const SizedBox(width: 6),
-                  Text(
-                    '2NK Sacco',
-                    style: GoogleFonts.inter(
-                      color: isDark ? AppTheme.primaryLight : AppTheme.aurumBronze,
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.4,
+                  if (_driverOrganizationName != null &&
+                      _driverOrganizationName!.isNotEmpty)
+                    GestureDetector(
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => const MyOrganizationScreen()),
+                        ).then((_) => _loadDriverOrganization());
+                      },
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 112),
+                        child: Text(
+                          _driverOrganizationName!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.inter(
+                            color: isDark
+                                ? AppTheme.primaryLight
+                                : AppTheme.aurumBronze,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.3,
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    GestureDetector(
+                      onTap: _openCommunitySelection,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 2.5),
+                        decoration: BoxDecoration(
+                          color: AppTheme.primaryColor.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: AppTheme.primaryColor.withValues(alpha: 0.45),
+                            width: 0.5,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Join the Community',
+                              style: GoogleFonts.inter(
+                                color: isDark
+                                    ? AppTheme.lustreGold
+                                    : AppTheme.aurumBronze,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.2,
+                              ),
+                            ),
+                            const SizedBox(width: 3),
+                            Icon(
+                              Icons.arrow_forward_ios_rounded,
+                              size: 8,
+                              color: isDark
+                                  ? AppTheme.lustreGold
+                                  : AppTheme.aurumBronze,
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
           ),
 
-          // Top-Most Right: User Avatar & "Hi, {username}"
+          // Top-Most Right: User Avatar & "Hi {username}"
           Positioned(
             top: MediaQuery.of(context).padding.top + 12,
             right: 16,
@@ -1081,7 +1226,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               builder: (context, ref, _) {
                 final authState = ref.watch(authProvider);
                 final user = (authState is Authenticated) ? authState.user : null;
-                final rawName = (user?['preferredPublicName'] ?? user?['nickname'] ?? user?['firstName'] ?? user?['name'] ?? 'Driver').toString();
+                final rawName = (user?['preferredPublicName'] ??
+                        user?['nickname'] ??
+                        user?['username'] ??
+                        user?['firstName'] ??
+                        user?['name'] ??
+                        'Driver')
+                    .toString();
                 final username = rawName.trim().isNotEmpty ? rawName.trim().split(' ').first : 'Driver';
                 final profilePic = (user?['profilePicture'] ?? user?['avatarUrl'] ?? user?['avatar'])?.toString() ??
                     'https://i.pravatar.cc/150?u=${user?['id'] ?? 'driver'}';
@@ -1113,7 +1264,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Hi, $username',
+                          'Hi $username',
                           style: GoogleFonts.inter(
                             color: isDark ? Colors.white : AppTheme.porcelainTextPrimary,
                             fontSize: 12,
@@ -1238,6 +1389,54 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               );
             },
           ),
+
+          // Voluntary Profile Completion Bar (prompts driver to finish profile & earn badge)
+          if (!_dismissedProfilePrompt)
+            Consumer(
+              builder: (context, ref, _) {
+                final authState = ref.watch(authProvider);
+                final user =
+                    (authState is Authenticated) ? authState.user : null;
+                if (user == null) return const SizedBox.shrink();
+
+                final completion = ProfileCompletionStatus.evaluate(
+                  user,
+                  organizationName: _driverOrganizationName,
+                );
+                if (completion.isComplete) return const SizedBox.shrink();
+
+                final driverProfile = user['driverProfile'];
+                final status = (driverProfile?['status'] ?? user['status'])
+                    ?.toString()
+                    .toUpperCase();
+                final hasPendingBanner =
+                    status == 'PENDING' || status == 'PENDING_APPROVAL';
+
+                return Positioned(
+                  top: MediaQuery.of(context).padding.top +
+                      (hasPendingBanner ? 116 : 56),
+                  left: 16,
+                  right: 72,
+                  child: ProfileCompletionCard(
+                    compact: true,
+                    status: completion,
+                    onDismiss: () =>
+                        setState(() => _dismissedProfilePrompt = true),
+                    onAction: () {
+                      if (completion.needsCommunityOnly) {
+                        _openCommunitySelection();
+                      } else {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => const ProfileScreen()),
+                        );
+                      }
+                    },
+                  ),
+                );
+              },
+            ),
 
           // Main Map Right-Hand Side Options (Vertical Dock)
           Positioned(

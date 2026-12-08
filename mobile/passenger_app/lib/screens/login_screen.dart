@@ -51,7 +51,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         err.contains('wrong password') ||
         err.contains('401') ||
         err.contains('unauthorized')) {
-      return "Credentials mismatch";
+      return "Credential mismatch";
     }
 
     // Verification errors

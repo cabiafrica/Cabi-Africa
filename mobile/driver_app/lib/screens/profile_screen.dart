@@ -10,6 +10,7 @@ import 'positive_feedback_screen.dart';
 import 'driver_profile_edit_screen.dart';
 import '../services/badge_service.dart' as badge_service;
 import '../widgets/badge_showcase_widget.dart';
+import '../widgets/profile_completion_card.dart';
 import '../services/profile_service.dart';
 
 // --- MODELS ---
@@ -218,6 +219,37 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         _buildStatsRow(rating, tier, trips),
+                        const SizedBox(height: 16),
+                        ProfileCompletionCard(
+                          status: ProfileCompletionStatus.evaluate(user),
+                          onAction: () async {
+                            final status =
+                                ProfileCompletionStatus.evaluate(user);
+                            if (status.needsCommunityOnly) {
+                              Navigator.pushNamed(context, '/my_organization');
+                              return;
+                            }
+                            final result = await Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (context) => DriverProfileEditScreen(
+                                  currentName: name,
+                                  currentProfilePictureUrl: profilePic,
+                                  currentPreferredName:
+                                      (user['preferredPublicName'] ??
+                                              user['nickname'])
+                                          ?.toString(),
+                                ),
+                              ),
+                            );
+                            if (result != null &&
+                                result is Map<String, dynamic>) {
+                              ref
+                                  .read(authProvider.notifier)
+                                  .updateUser(result);
+                            }
+                          },
+                        ),
                         const SizedBox(height: 24),
                         _buildSectionTitle("VERIFIED INFORMATION"),
                         _buildProfileDetailsCard(

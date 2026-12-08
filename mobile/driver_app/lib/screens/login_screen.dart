@@ -34,7 +34,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         err.contains('wrong password') ||
         err.contains('unauthorized') ||
         err.contains('401')) {
-      return "Credentials mismatch";
+      return "Credential mismatch";
     }
     if (err.contains('email not confirmed')) {
       return "Your email hasn't been verified yet. Please check your inbox.";
@@ -93,10 +93,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final lastNameCtrl = TextEditingController();
     final emailCtrl = TextEditingController();
     final phoneCtrl = TextEditingController();
-    final licenseCtrl = TextEditingController();
     final passwordCtrl = TextEditingController();
+    final confirmPasswordCtrl = TextEditingController();
     bool isSubmitting = false;
     bool obscureRegPassword = true;
+    bool obscureConfirmPassword = true;
     String? regError;
     bool optInSacco = true;
 
@@ -252,16 +253,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         ),
                         const SizedBox(height: 11),
                         TextFormField(
-                          controller: licenseCtrl,
-                          style: _fieldTextStyle(),
-                          decoration: _modernFieldDecoration(
-                            label: 'Driving License Number',
-                            hint: 'Optional — e.g. DL-482910',
-                            icon: Icons.badge_outlined,
-                          ),
-                        ),
-                        const SizedBox(height: 11),
-                        TextFormField(
                           controller: passwordCtrl,
                           obscureText: obscureRegPassword,
                           style: _fieldTextStyle(),
@@ -284,6 +275,38 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           ),
                           validator: (v) =>
                               (v == null || v.length < 6) ? 'Minimum 6 characters' : null,
+                        ),
+                        const SizedBox(height: 11),
+                        TextFormField(
+                          controller: confirmPasswordCtrl,
+                          obscureText: obscureConfirmPassword,
+                          style: _fieldTextStyle(),
+                          decoration: _modernFieldDecoration(
+                            label: 'Confirm Password',
+                            hint: 'Re-enter your password',
+                            icon: Icons.verified_user_outlined,
+                            suffixIcon: IconButton(
+                              icon: Icon(
+                                obscureConfirmPassword
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                                color: Colors.white.withValues(alpha: 0.38),
+                                size: 18,
+                              ),
+                              onPressed: () => setModalState(
+                                () => obscureConfirmPassword = !obscureConfirmPassword,
+                              ),
+                            ),
+                          ),
+                          validator: (v) {
+                            if (v == null || v.isEmpty) {
+                              return 'Please confirm your password';
+                            }
+                            if (v != passwordCtrl.text) {
+                              return 'Passwords do not match';
+                            }
+                            return null;
+                          },
                         ),
                         const SizedBox(height: 14),
                         _buildSaccoOptInCard(
@@ -362,9 +385,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                         email: emailCtrl.text.trim(),
                                         phone: phoneCtrl.text.trim(),
                                         password: passwordCtrl.text,
-                                        licenseNumber: licenseCtrl.text.trim().isEmpty
-                                            ? null
-                                            : licenseCtrl.text.trim(),
                                       );
                                       if (res.isSignedIn && res.token != null) {
                                         await ref
