@@ -180,11 +180,16 @@ export const InactivitySentinel: React.FC<InactivitySentinelProps> = ({
 
         try {
             const BACKEND_URL = (import.meta as any).env?.VITE_AUTH_API_URL || 'https://api.cabi.africa/api';
-            await axios.post(`${BACKEND_URL}/auth/webauthn/quick-unlock`, {
-                userId: user?.id,
-                authSecret: unlockPin.trim(),
-                authType: unlockPin.length === 6 && /^\d+$/.test(unlockPin) ? 'pin' : 'password',
-            });
+            const token = localStorage.getItem('authToken');
+            await axios.post(
+                `${BACKEND_URL}/auth/webauthn/quick-unlock`,
+                {
+                    userId: user?.id,
+                    authSecret: unlockPin.trim(),
+                    authType: unlockPin.length === 6 && /^\d+$/.test(unlockPin) ? 'pin' : 'password',
+                },
+                token ? { headers: { Authorization: `Bearer ${token}` } } : undefined,
+            );
 
             // Unlock successful
             lastActivityRef.current = Date.now();
@@ -205,21 +210,29 @@ export const InactivitySentinel: React.FC<InactivitySentinelProps> = ({
 
         try {
             const BACKEND_URL = (import.meta as any).env?.VITE_AUTH_API_URL || 'https://api.cabi.africa/api';
+            const token = localStorage.getItem('authToken');
+            const authHeaders = token ? { headers: { Authorization: `Bearer ${token}` } } : undefined;
             
             // 1. Fetch challenge
-            const challengeRes = await axios.post(`${BACKEND_URL}/auth/webauthn/challenge`, {
-                identifier: user?.email || user?.id,
-            });
+            const challengeRes = await axios.post(
+                `${BACKEND_URL}/auth/webauthn/challenge`,
+                { identifier: user?.email || user?.id },
+                authHeaders,
+            );
 
             // 2. Request platform biometric signature
             const assertion = await authenticateWithPasskey(challengeRes.data.challenge);
 
             // 3. Unlock screen
-            await axios.post(`${BACKEND_URL}/auth/webauthn/quick-unlock`, {
-                userId: user?.id,
-                authSecret: assertion.id,
-                authType: 'passkey',
-            });
+            await axios.post(
+                `${BACKEND_URL}/auth/webauthn/quick-unlock`,
+                {
+                    userId: user?.id,
+                    authSecret: assertion.id,
+                    authType: 'passkey',
+                },
+                authHeaders,
+            );
 
             lastActivityRef.current = Date.now();
             setState('ACTIVE');

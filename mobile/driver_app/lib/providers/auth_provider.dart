@@ -57,7 +57,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
     final token = await _storage.read(key: 'jwt_token');
     if (token != null) {
       final res = await _authService.getMe(token);
-      if (res.isSignedIn && res.user != null) {
+      final userRole = res.user?['role']?.toString().toUpperCase();
+      if (res.isSignedIn && res.user != null && userRole == 'DRIVER') {
         state = Authenticated(token, _normalizeDriverUser(res.user!));
       } else {
         await _storage.delete(key: 'jwt_token');
@@ -94,7 +95,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         if (rememberMe) {
           await _storage.write(key: 'jwt_token', value: result.token);
         } else {
-          // Don't persist — session only; do not actively delete existing token
+          await _storage.delete(key: 'jwt_token');
         }
         final userMap = result.user != null
             ? _normalizeDriverUser(result.user!)

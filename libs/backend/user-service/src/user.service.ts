@@ -70,13 +70,17 @@ export class UserService {
 
   async registerPassenger(registerUserDto: RegisterUserDto) {
     const { firstName, lastName, email, phone, password, referrerId, referralCode, profilePhotoUrl, role, licenseNumber, orgName } = registerUserDto;
+    const normalizedEmail = (email || '').trim().toLowerCase();
+    const rawPhone = (phone || '').trim();
+    const normalizedPhone = this.normalizeResetPhone(rawPhone);
+    const phoneCandidates = Array.from(new Set([rawPhone, normalizedPhone].filter(Boolean)));
 
-    // Check if user already exists
+    // Check if user already exists (case-insensitive email + raw/E.164 phone)
     const existingUser = await this.prisma.user.findFirst({
       where: {
         OR: [
-          { email },
-          { phone }
+          { email: { equals: normalizedEmail, mode: 'insensitive' } },
+          ...phoneCandidates.map((p) => ({ phone: p })),
         ]
       }
     });
@@ -85,8 +89,8 @@ export class UserService {
       throw new ConflictException('A user with this email or phone number already exists.');
     }
 
-    // Hash password
-    const hashedPassword = await bcrypt.hash(password, 10);
+    // Hash password with cost 12
+    const hashedPassword = await bcrypt.hash(password, 12);
 
     // Map frontend roles to Prisma roles safely (never allow privilege escalation to ADMIN via registration)
     const prismaRole = role === UserRole.DRIVER ? LegacyRole.DRIVER : LegacyRole.PASSENGER;
@@ -101,10 +105,10 @@ export class UserService {
         // Create the base user
         const newUser = await tx.user.create({
           data: {
-            email,
-            phone,
+            email: normalizedEmail,
+            phone: normalizedPhone,
             password: hashedPassword,
-            fullName: `${firstName} ${lastName}`,
+            fullName: `${firstName} ${lastName}`.trim(),
             role: prismaRole,
             passportPhotoUrl: profilePhotoUrl,
             referralCode: referralCode || `CABI-${Math.random().toString(36).substring(7).toUpperCase()}`,
@@ -206,24 +210,37 @@ export class UserService {
 
   async verifyOtp(identifier: string, otpCode: string) {
     const cleanIdentifier = (identifier || '').trim();
+    const normalizedPhone = this.normalizeResetPhone(cleanIdentifier);
+    const phoneCandidates = Array.from(new Set([cleanIdentifier, normalizedPhone].filter((v) => v && v.length >= 9)));
     const rateKey = `verify-otp:${cleanIdentifier.toLowerCase()}`;
     this.checkRateLimit(rateKey);
 
     const user = await this.prisma.user.findFirst({
       where: {
         OR: [
-          { phone: cleanIdentifier },
-          { email: cleanIdentifier.toLowerCase() },
+          { email: { equals: cleanIdentifier.toLowerCase(), mode: 'insensitive' } },
+          ...phoneCandidates.map((p) => ({ phone: p })),
         ],
       },
       include: {
         driverProfile: { select: { id: true } },
+        userRoles: { include: { role: true } },
+        userPermissions: true,
       },
     });
 
     if (!user) {
       this.recordFailedAttempt(rateKey);
       throw new UnauthorizedException('Invalid verification credentials.');
+    }
+
+    // Prevent staff/admin OTP column confusion & onboarding-gate bypass
+    const isStaffAccount =
+      user.role === LegacyRole.ADMIN ||
+      user.role === LegacyRole.DISPATCHER ||
+      (user.userRoles || []).some((ur) => ur.isActive && ur.role?.isActive);
+    if (isStaffAccount) {
+      throw new UnauthorizedException('Staff and administrator accounts must verify via the Admin or Dispatch Portal.');
     }
 
     const privacy = (user.privacySettings as Record<string, any>) || {};
@@ -253,7 +270,11 @@ export class UserService {
 
     // Clear OTP and mark verified without bypassing driver/admin approval or unsuspending accounts
     const nextStatus =
-      user.role === LegacyRole.PASSENGER && user.status === 'PENDING' ? 'ACTIVE' : user.status;
+      user.role === LegacyRole.PASSENGER && (user.status === 'PENDING' || user.status === 'PROSPECT')
+        ? 'ACTIVE'
+        : user.status;
+    const nextPhoneVerified = matchesPhoneOtp ? true : user.isPhoneVerified;
+    const nextEmailVerified = matchesEmailOtp ? true : user.isEmailVerified;
 
     await this.prisma.user.update({
       where: { id: user.id },
@@ -262,8 +283,8 @@ export class UserService {
         phoneOtpExpires: null,
         forgotEmailOtp: null,
         forgotEmailOtpExpires: null,
-        isPhoneVerified: matchesPhoneOtp ? true : user.isPhoneVerified,
-        isEmailVerified: matchesEmailOtp ? true : user.isEmailVerified,
+        isPhoneVerified: nextPhoneVerified,
+        isEmailVerified: nextEmailVerified,
         status: nextStatus,
       },
     });
@@ -281,33 +302,117 @@ export class UserService {
     return {
       isSignedIn: true,
       token,
+      accessToken: token,
       user: {
         id: user.id,
         email: user.email,
         fullName: user.fullName,
         phone: user.phone,
         role: user.role,
-        isEmailVerified: true,
-        isPhoneVerified: true,
+        isEmailVerified: nextEmailVerified,
+        isPhoneVerified: nextPhoneVerified,
       },
     };
   }
 
-  async registerDriver(data: any, files?: any) {
-    const { firstName, lastName, middleName, email, phone, idNumber, password, referralCode, licenseNumber } = data;
+  async resendRegistrationOtp(rawIdentifier: string) {
+    const genericMessage = 'If an unverified account matches those details, a new 6-digit verification code has been sent.';
+    const user = await this.findUserByResetIdentifier(rawIdentifier);
+    if (!user) {
+      return { sent: true, message: genericMessage };
+    }
 
-    // 1. Check if user exists
-    const existingUser = await this.prisma.user.findFirst({
-      where: { OR: [{ email }, { phone }] }
+    const privacy = (user.privacySettings as Record<string, any>) || {};
+    if (
+      user.role === LegacyRole.ADMIN ||
+      user.role === LegacyRole.DISPATCHER ||
+      user.status === 'SUSPENDED' ||
+      user.status === 'REJECTED' ||
+      privacy.isSuspended === true ||
+      privacy.deleted === true
+    ) {
+      return { sent: true, message: genericMessage };
+    }
+
+    const throttleKey = `resend_reg_otp:${user.id}`;
+    const rec = this.failedAttempts.get(throttleKey);
+    const now = Date.now();
+    if (rec && now - rec.lastAttempt < 15 * 60 * 1000 && rec.attempts >= 3) {
+      return { sent: true, message: genericMessage };
+    }
+    this.failedAttempts.set(throttleKey, {
+      attempts: rec && now - rec.lastAttempt < 15 * 60 * 1000 ? rec.attempts + 1 : 1,
+      lastAttempt: now,
     });
-    if (existingUser) throw new ConflictException('User already exists');
+
+    const otpCode = crypto.randomInt(100000, 1000000).toString();
+    const otpExpires = new Date(now + 10 * 60 * 1000);
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        phoneOtpCode: otpCode,
+        phoneOtpExpires: otpExpires,
+        forgotEmailOtp: otpCode,
+        forgotEmailOtpExpires: otpExpires,
+      },
+    });
+
+    const deliveries: Promise<any>[] = [];
+    if (user.email) {
+      deliveries.push(
+        this.emailProvider.sendEmail(
+          user.email,
+          'Your New CABI Africa Verification Code',
+          `<div style="font-family:Inter,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#131313;color:#f4f2ec;border-radius:10px;border:1px solid rgba(212,175,55,0.35);"><h2 style="color:#D4AF37;margin:0 0 12px;">CABI Africa Verification Code</h2><p style="color:#d0c5af;font-size:14px;">Use the 6-digit code below to verify your account. It expires in 10 minutes.</p><div style="background:#1c1b1b;border:1px solid rgba(212,175,55,0.45);border-radius:8px;padding:16px;text-align:center;margin:18px 0;"><span style="font-size:28px;font-weight:800;letter-spacing:6px;color:#F3D27A;">${otpCode}</span></div></div>`,
+        ),
+      );
+    }
+    if (user.phone && !user.phone.startsWith('UNSET-')) {
+      deliveries.push(
+        this.smsProvider.sendSms(
+          user.phone,
+          `Your CABI Africa verification code is: ${otpCode}. It expires in 10 minutes.`,
+        ),
+      );
+    }
+    await Promise.race([
+      Promise.allSettled(deliveries),
+      new Promise((resolve) => setTimeout(resolve, 3000)),
+    ]);
+
+    return { sent: true, message: genericMessage };
+  }
+
+  async registerDriver(data: any, files?: any) {
+    const { firstName, lastName, middleName, email, phone, password, licenseNumber } = data || {};
+    const cleanFirst = typeof firstName === 'string' ? firstName.trim() : '';
+    const cleanLast = typeof lastName === 'string' ? lastName.trim() : '';
+    const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    const rawPhone = typeof phone === 'string' ? phone.trim() : '';
+    const normalizedPhone = this.normalizeResetPhone(rawPhone);
+    const phoneCandidates = Array.from(new Set([rawPhone, normalizedPhone].filter(Boolean)));
+
+    if (!cleanFirst || !cleanLast || !normalizedEmail || !normalizedPhone) {
+      throw new BadRequestException('First name, last name, email, and phone number are required.');
+    }
+
+    // 1. Check if user exists (case-insensitive email + normalized phone)
+    const existingUser = await this.prisma.user.findFirst({
+      where: {
+        OR: [
+          { email: { equals: normalizedEmail, mode: 'insensitive' } },
+          ...phoneCandidates.map((p) => ({ phone: p })),
+        ],
+      },
+    });
+    if (existingUser) throw new ConflictException('A user with this email or phone number already exists.');
 
     // 2. Validate & Hash password
     if (!password || typeof password !== 'string' || password.length < 8) {
       throw new BadRequestException('A valid password (minimum 8 characters) is required.');
     }
-    const hashedPassword = await bcrypt.hash(password, 10);
-    const fullName = `${firstName} ${middleName ? middleName + ' ' : ''}${lastName}`;
+    const hashedPassword = await bcrypt.hash(password, 12);
+    const fullName = `${cleanFirst} ${middleName ? String(middleName).trim() + ' ' : ''}${cleanLast}`;
 
     // 3. Handle Documents via StorageProvider (unwrap Multer file arrays & map valid DocumentType enums)
     const documentTypeMap: Record<string, string> = {
@@ -317,7 +422,7 @@ export class UserService {
       national_id: 'ID_FRONT',
       psv_badge: 'PSV_BADGE',
     };
-    const safeStorageFolder = crypto.createHash('sha256').update(String(email || phone)).digest('hex').slice(0, 16);
+    const safeStorageFolder = crypto.createHash('sha256').update(String(normalizedEmail || normalizedPhone)).digest('hex').slice(0, 16);
     const documentsData = [];
     if (files) {
       for (const [key, rawFile] of Object.entries(files)) {
@@ -332,18 +437,25 @@ export class UserService {
       }
     }
 
+    const otpCode = crypto.randomInt(100000, 1000000).toString();
+    const otpExpires = new Date(Date.now() + 10 * 60 * 1000);
+
     // 4. Create User and Profile in transaction
     const result = await this.prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
         data: {
-          email,
-          phone,
+          email: normalizedEmail,
+          phone: normalizedPhone,
           password: hashedPassword,
           fullName,
           role: LegacyRole.DRIVER,
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           status: 'PENDING' as any,
           referralCode: `CABI-D-${Math.random().toString(36).substring(7).toUpperCase()}`,
+          phoneOtpCode: otpCode,
+          phoneOtpExpires: otpExpires,
+          forgotEmailOtp: otpCode,
+          forgotEmailOtpExpires: otpExpires,
         }
       });
 
@@ -351,7 +463,9 @@ export class UserService {
       await (tx as any).driverProfile.create({
         data: {
           userId: user.id,
-          licenseNumber,
+          licenseNumber: typeof licenseNumber === 'string' && licenseNumber.trim()
+            ? licenseNumber.trim()
+            : `DL-${user.id.substring(0, 8)}`,
           documents: {
             createMany: {
               data: documentsData
@@ -360,7 +474,7 @@ export class UserService {
         }
       });
 
-      const { password: _pwd, phoneOtpCode: _otp, resetPasswordToken: _rst, ...safeUser } = user as any;
+      const { password: _pwd, phoneOtpCode: _otp, forgotEmailOtp: _eotp, resetPasswordToken: _rst, resetPasswordOtpHash: _rh, ...safeUser } = user as any;
       return safeUser;
     });
 
@@ -372,7 +486,7 @@ export class UserService {
     <p style="color: #94a3b8; font-size: 13px; text-transform: uppercase; letter-spacing: 1.5px;">Driver Application Received</p>
   </div>
   <div style="background: #18181b; padding: 24px; border-radius: 8px; border: 1px solid #3f3f46; margin-bottom: 24px;">
-    <h2 style="color: #ffffff; font-size: 16px; margin-top: 0;">Hello ${firstName},</h2>
+    <h2 style="color: #ffffff; font-size: 16px; margin-top: 0;">Hello ${cleanFirst},</h2>
     <p style="color: #cbd5e1; font-size: 14px; line-height: 1.6;">Your driver registration documents for Cabi Africa have been received and are now pending verification by our safety and compliance team.</p>
     <p style="color: #94a3b8; font-size: 13px;">We will notify you via SMS and Email once your application is reviewed.</p>
   </div>
@@ -380,18 +494,44 @@ export class UserService {
 </div>
 `;
     await Promise.allSettled([
-      this.smsProvider.sendSms(phone, `Hello ${firstName}, your driver registration documents for Cabi Africa have been received and are now pending verification.`),
-      this.emailProvider.sendEmail(email, 'Cabi Africa Driver Registration Received', driverEmailHtml),
+      this.smsProvider.sendSms(normalizedPhone, `Hello ${cleanFirst}, your driver registration documents for Cabi Africa have been received and are now pending verification.`),
+      this.emailProvider.sendEmail(normalizedEmail, 'Cabi Africa Driver Registration Received', driverEmailHtml),
     ]);
 
     return result;
   }
 
   async registerOrganization(data: any, certificateFile?: any) {
-    const { firstName, lastName, email, phone, password, orgName, founderName } = data;
+    const { firstName, lastName, email, phone, password, orgName, founderName } = data || {};
+    const cleanFirst = typeof firstName === 'string' ? firstName.trim() : '';
+    const cleanLast = typeof lastName === 'string' ? lastName.trim() : '';
+    const cleanOrgName = typeof orgName === 'string' ? orgName.trim() : '';
+    const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    const rawPhone = typeof phone === 'string' ? phone.trim() : '';
+    const normalizedPhone = this.normalizeResetPhone(rawPhone);
+    const phoneCandidates = Array.from(new Set([rawPhone, normalizedPhone].filter(Boolean)));
 
-    const hashedPassword = await bcrypt.hash(password, 10);
-    const safeOrgFolder = crypto.createHash('sha256').update(String(email || orgName)).digest('hex').slice(0, 16);
+    if (!cleanFirst || !cleanLast || !cleanOrgName || !normalizedEmail || !normalizedPhone) {
+      throw new BadRequestException('First name, last name, organization name, email, and phone number are required.');
+    }
+    if (!password || typeof password !== 'string' || password.length < 8) {
+      throw new BadRequestException('A valid password (minimum 8 characters) is required.');
+    }
+
+    const existingUser = await this.prisma.user.findFirst({
+      where: {
+        OR: [
+          { email: { equals: normalizedEmail, mode: 'insensitive' } },
+          ...phoneCandidates.map((p) => ({ phone: p })),
+        ],
+      },
+    });
+    if (existingUser) {
+      throw new ConflictException('A user with this email or phone number already exists.');
+    }
+
+    const hashedPassword = await bcrypt.hash(password, 12);
+    const safeOrgFolder = crypto.createHash('sha256').update(String(normalizedEmail || cleanOrgName)).digest('hex').slice(0, 16);
     let certUrl = '';
     if (certificateFile) {
       const file = Array.isArray(certificateFile) ? certificateFile[0] : certificateFile;
@@ -404,10 +544,10 @@ export class UserService {
     const result = await this.prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
         data: {
-          email,
-          phone,
+          email: normalizedEmail,
+          phone: normalizedPhone,
           password: hashedPassword,
-          fullName: `${firstName} ${lastName}`,
+          fullName: `${cleanFirst} ${cleanLast}`,
           role: LegacyRole.PASSENGER,
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           status: 'PENDING' as any,
@@ -418,9 +558,9 @@ export class UserService {
       const org = await (tx as any).organizations.create({
         data: {
           id: crypto.randomUUID(),
-          name: orgName,
-          founderName,
-          email: `${orgName.replace(/\s+/g, '').toLowerCase()}@cabi.com`,
+          name: cleanOrgName,
+          founderName: founderName || `${cleanFirst} ${cleanLast}`,
+          email: normalizedEmail,
           registrationNumber: `ORG-${Date.now()}`,
           registrationCertificateUrl: certUrl,
           status: 'PENDING',
@@ -440,7 +580,7 @@ export class UserService {
         }
       });
 
-      const { password: _pwd, phoneOtpCode: _otp, resetPasswordToken: _rst, ...safeUser } = user as any;
+      const { password: _pwd, phoneOtpCode: _otp, resetPasswordToken: _rst, resetPasswordOtpHash: _rh, ...safeUser } = user as any;
       return { user: safeUser, org };
     });
 
@@ -453,28 +593,34 @@ export class UserService {
   </div>
   <div style="background: #18181b; padding: 24px; border-radius: 8px; border: 1px solid #3f3f46; margin-bottom: 24px;">
     <h2 style="color: #ffffff; font-size: 16px; margin-top: 0;">Congratulations!</h2>
-    <p style="color: #cbd5e1; font-size: 14px; line-height: 1.6;">The organization <strong>${orgName}</strong> has been registered on Cabi Africa. Our enterprise compliance team will review your registration certificate shortly.</p>
+    <p style="color: #cbd5e1; font-size: 14px; line-height: 1.6;">The organization <strong>${cleanOrgName}</strong> has been registered on Cabi Africa. Our enterprise compliance team will review your registration certificate shortly.</p>
   </div>
   <p style="color: #64748b; font-size: 12px; text-align: center;">Cabi Africa Corporate & Institutional Network</p>
 </div>
 `;
     await Promise.allSettled([
-      this.smsProvider.sendSms(phone, `Congratulations! The organization ${orgName} has been registered on Cabi Africa. Our team will review your certificate shortly.`),
-      this.emailProvider.sendEmail(email, `Cabi Africa Organization Registration: ${orgName}`, orgEmailHtml),
+      this.smsProvider.sendSms(normalizedPhone, `Congratulations! The organization ${cleanOrgName} has been registered on Cabi Africa. Our team will review your certificate shortly.`),
+      this.emailProvider.sendEmail(normalizedEmail, `Cabi Africa Organization Registration: ${cleanOrgName}`, orgEmailHtml),
     ]);
 
     return result;
   }
 
   async login(identifier: string, password: string) {
-    const loginRateKey = `login:${(identifier || '').toLowerCase().trim()}`;
+    const cleanIdentifier = (identifier || '').trim();
+    const loginRateKey = `login:${cleanIdentifier.toLowerCase()}`;
     this.checkRateLimit(loginRateKey);
+
+    const normalizedPhone = this.normalizeResetPhone(cleanIdentifier);
+    const phoneCandidates = Array.from(
+      new Set([cleanIdentifier, normalizedPhone].filter((v) => v && v.length >= 9)),
+    );
 
     const user = await this.prisma.user.findFirst({
       where: {
         OR: [
-          { email: { equals: identifier, mode: 'insensitive' } },
-          { phone: identifier }
+          { email: { equals: cleanIdentifier.toLowerCase(), mode: 'insensitive' } },
+          ...phoneCandidates.map((p) => ({ phone: p })),
         ]
       },
       include: {
@@ -507,6 +653,20 @@ export class UserService {
     if (!isPasswordValid) {
       this.recordFailedAttempt(loginRateKey);
       throw new Error('Credentials mismatch');
+    }
+
+    // Block newly registered passengers who skipped OTP verification (preserves legacy accounts with no pending OTP)
+    const hasPendingSignupOtp = Boolean(user.phoneOtpCode || user.forgotEmailOtp);
+    if (
+      user.role === LegacyRole.PASSENGER &&
+      user.status === 'PROSPECT' &&
+      !user.isEmailVerified &&
+      !user.isPhoneVerified &&
+      hasPendingSignupOtp
+    ) {
+      throw new UnauthorizedException(
+        'Please verify your account using the 6-digit code sent to your email or phone before signing in.',
+      );
     }
 
     this.resetFailedAttempts(loginRateKey);
@@ -644,6 +804,17 @@ export class UserService {
     };
   }
 
+  async issueAdminChallengeForUserId(userId: string) {
+    const dbUser = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, phone: true },
+    });
+    if (!dbUser) {
+      throw new UnauthorizedException('User account not found.');
+    }
+    return this.issueAdminOtpChallenge(dbUser.id, dbUser.email, dbUser.phone);
+  }
+
   async initiateAdminLogin(identifier: string, password: string) {
     const rateKey = `admin-login:${identifier.toLowerCase().trim()}`;
     this.checkRateLimit(rateKey);
@@ -710,7 +881,10 @@ export class UserService {
       throw new UnauthorizedException('Verification code expired. Please request a new code.');
     }
 
-    const codeMatch = user.forgotEmailOtp === otpCode.trim() || user.phoneOtpCode === otpCode.trim();
+    const trimmedPin = (otpCode || '').trim();
+    const codeMatch =
+      this.constantTimeEquals(user.forgotEmailOtp, trimmedPin) ||
+      this.constantTimeEquals(user.phoneOtpCode, trimmedPin);
     if (!codeMatch) {
       this.recordFailedAttempt(otpRateKey);
       throw new UnauthorizedException('Invalid 6-digit verification code.');
@@ -722,6 +896,16 @@ export class UserService {
     const requiresOnboarding = privacy.isTemporaryPassword || privacy.onboardingCompleted === false;
 
     if (requiresOnboarding) {
+      // Consume OTP immediately so it cannot be replayed
+      await this.prisma.user.update({
+        where: { id: user.id },
+        data: {
+          forgotEmailOtp: null,
+          forgotEmailOtpExpires: null,
+          phoneOtpCode: null,
+          phoneOtpExpires: null,
+        },
+      });
       const onboardingToken = this.jwtService.sign(
         { sub: user.id, email: user.email, purpose: 'ADMIN_ONBOARDING_GATE' },
         { expiresIn: '30m' }
@@ -927,7 +1111,7 @@ export class UserService {
       });
     }
 
-    const newHashedPassword = await bcrypt.hash(body.newPassword, 10);
+    const newHashedPassword = await bcrypt.hash(body.newPassword, 12);
     const { pendingTotpSecret: _pendingSecret, pendingTotpGeneratedAt: _pendingAt, ...restPrivacy } = currentPrivacy;
 
     await this.prisma.user.update({
@@ -1091,117 +1275,11 @@ export class UserService {
     };
   }
 
-  async verifyWebAuthnAssertion(identifier: string, credentialId: string, assertionResponse?: any) {
-    const rateKey = `webauthn-verify:${(identifier || '').toLowerCase().trim()}`;
-    this.checkRateLimit(rateKey);
-
-    const user = await this.prisma.user.findFirst({
-      where: {
-        OR: [
-          { email: identifier.toLowerCase().trim() },
-          { id: identifier },
-          { phone: identifier }
-        ]
-      },
-      include: {
-        userRoles: { include: { role: true } },
-        userPermissions: true,
-        driverProfile: true,
-      }
-    });
-
-    if (!user) {
-      this.recordFailedAttempt(rateKey);
-      throw new UnauthorizedException('Authentication failed.');
-    }
-
-    const privacy = (user.privacySettings as Record<string, any>) || {};
-    if (user.status === 'SUSPENDED' || user.status === 'REJECTED' || privacy.isSuspended === true || privacy.deleted === true) {
-      throw new UnauthorizedException('Account is suspended or deactivated.');
-    }
-
-    const credentials: any[] = Array.isArray(privacy.webAuthnCredentials) ? privacy.webAuthnCredentials : [];
-    const matchingCred = credentials.find((c) => c?.id && c.id === credentialId);
-    if (!matchingCred) {
-      this.recordFailedAttempt(rateKey);
-      throw new UnauthorizedException('Unrecognized biometric credential on this account.');
-    }
-
-    // Verify stored WebAuthn challenge is active, unexpired, and matches clientDataJSON
-    const expectedChallenge: string | undefined = privacy.webAuthnChallenge;
-    const challengeExpires = privacy.webAuthnChallengeExpires ? new Date(privacy.webAuthnChallengeExpires) : null;
-    if (!expectedChallenge || !challengeExpires || new Date() > challengeExpires) {
-      this.recordFailedAttempt(rateKey);
-      throw new UnauthorizedException('WebAuthn challenge missing or expired. Please request a fresh challenge.');
-    }
-
-    const clientDataRaw = assertionResponse?.clientDataJSON || assertionResponse?.response?.clientDataJSON;
-    const authenticatorDataRaw = assertionResponse?.authenticatorData || assertionResponse?.response?.authenticatorData;
-    const signatureRaw = assertionResponse?.signature || assertionResponse?.response?.signature;
-
-    if (!clientDataRaw || !authenticatorDataRaw || !signatureRaw) {
-      this.recordFailedAttempt(rateKey);
-      throw new UnauthorizedException('Incomplete WebAuthn cryptographic assertion payload.');
-    }
-
-    let clientData: any;
-    try {
-      const decodedJson = Buffer.from(String(clientDataRaw), 'base64url').toString('utf8');
-      clientData = JSON.parse(decodedJson);
-    } catch {
-      this.recordFailedAttempt(rateKey);
-      throw new UnauthorizedException('Invalid WebAuthn clientDataJSON.');
-    }
-
-    if (clientData?.type !== 'webauthn.get' || !this.constantTimeEquals(clientData?.challenge, expectedChallenge)) {
-      this.recordFailedAttempt(rateKey);
-      throw new UnauthorizedException('WebAuthn challenge verification failed.');
-    }
-
-    // Consume challenge immediately to prevent replay
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: {
-        privacySettings: {
-          ...privacy,
-          webAuthnChallenge: null,
-          webAuthnChallengeExpires: null,
-        },
-      },
-    });
-    this.resetFailedAttempts(rateKey);
-
-    const permissions = new Set<string>();
-    const now = new Date();
-    user.userRoles.forEach((ur: PrismaUserRole & { role: PrismaRole }) => {
-      if (ur.isActive && ur.role.isActive && (!ur.expiresAt || ur.expiresAt > now)) {
-        ur.role.permissions.forEach((p: string) => permissions.add(p));
-      }
-    });
-    user.userPermissions.forEach((up: PrismaUserPermission) => {
-      if (up.isGranted) permissions.add(up.permission);
-      else permissions.delete(up.permission);
-    });
-
-    const safeUser = {
-      id: user.id,
-      email: user.email,
-      fullName: user.fullName,
-      role: user.role,
-      permissions: Array.from(permissions),
-      isIdentityVerified: true,
-      identityVerified: true,
-    };
-
-    const token = await this.generateToken(safeUser, { identityVerified: true });
-
-    return {
-      success: true,
-      unlocked: true,
-      token,
-      accessToken: token,
-      user: safeUser,
-    };
+  async verifyWebAuthnAssertion(_identifier: string, _credentialId: string, _assertionResponse?: any) {
+    // Fail closed until full FIDO2 COSE public-key & signature cryptographic verification is implemented
+    throw new UnauthorizedException(
+      'Passkey sign-in requires full FIDO2 cryptographic verification. Please sign in with email, password, and 2FA.',
+    );
   }
 
   async quickUnlockScreen(userId: string, authSecret: string, authType: 'passkey' | 'pin' | 'password') {
@@ -1318,23 +1396,25 @@ export class UserService {
     this.resetFailedAttempts(recoveryRateKey);
 
     const resetOtp = crypto.randomInt(100000, 1000000).toString();
-    await this.prisma.user.update({
+    const hashedOtp = crypto.createHash('sha256').update(`${user.id}:${resetOtp}`).digest('hex');
+    await (this.prisma.user as any).update({
       where: { id: user.id },
       data: {
-        forgotEmailOtp: resetOtp,
-        forgotEmailOtpExpires: new Date(Date.now() + 15 * 60 * 1000),
+        resetPasswordOtpHash: hashedOtp,
+        resetPasswordExpires: new Date(Date.now() + 15 * 60 * 1000),
+        resetPasswordAttempts: 0,
       },
     });
 
     await this.emailProvider.sendEmail(
-      email,
+      user.email,
       'Cabi Africa Admin Panel — Account Recovery Authorization',
-      `Your account recovery code is ${resetOtp}. Use it to reset your credentials.`
+      `Your 6-digit account recovery code is ${resetOtp}. Use it on the Reset Password page within 15 minutes.`,
     );
 
     return {
       success: true,
-      message: 'Security answers verified. A recovery PIN has been sent to your registered email.',
+      message: 'Security answers verified. A 6-digit recovery code has been sent to your registered email.',
     };
   }
 

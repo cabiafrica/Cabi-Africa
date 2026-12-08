@@ -8,6 +8,7 @@ export default function LoginPage() {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [showPassword, setShowPassword] = useState(false);
+    const [rememberMe, setRememberMe] = useState(true);
     const [isLoading, setIsLoading] = useState(false);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const { login } = useAuth();
@@ -31,6 +32,11 @@ export default function LoginPage() {
                 throw new Error(isAuthError ? 'Credentials mismatch' : (data.message || 'Authentication failed'));
             }
 
+            if (data.requiresVerification) {
+                setErrorMessage('Administrator and Dispatcher accounts require 2FA sign-in via admin.cabi.africa or dispatch.cabi.africa.');
+                return;
+            }
+
             const token = data.token || data.accessToken;
             if (!token || !data.user) {
                 throw new Error(data.message || 'Authentication failed');
@@ -38,10 +44,14 @@ export default function LoginPage() {
 
             // Perform login via context (handles storage and redirect)
             login(token, data.user);
-
-            console.log('Login successful:', data);
+            if (!rememberMe && typeof window !== 'undefined') {
+                try {
+                    sessionStorage.setItem('cabi_session_only', 'true');
+                } catch {
+                    // Ignore storage errors
+                }
+            }
         } catch (error: any) {
-            console.error('Login error:', error);
             const errStr = (error.message || '').toLowerCase();
             if (errStr.includes('credential') || errStr.includes('invalid') || errStr.includes('mismatch') || errStr.includes('401')) {
                 setErrorMessage('Credentials mismatch');
@@ -145,6 +155,8 @@ export default function LoginPage() {
                                     id="remember-me"
                                     name="remember-me"
                                     type="checkbox"
+                                    checked={rememberMe}
+                                    onChange={(e) => setRememberMe(e.target.checked)}
                                     className="h-4 w-4 rounded border-slate-300 dark:border-gray-600 text-brand-yellow focus:ring-brand-yellow bg-white dark:bg-black/50 shrink-0"
                                 />
                                 <span className="text-xs sm:text-sm">Remember me</span>

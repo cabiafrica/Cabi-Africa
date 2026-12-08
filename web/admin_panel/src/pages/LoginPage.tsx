@@ -103,8 +103,13 @@ export const LoginPage = () => {
         setOtpCode('');
       }
     } catch (err: any) {
-      if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
-        // Dev session fallback for local verification
+      if (
+        import.meta.env.DEV &&
+        !err?.response &&
+        typeof window !== 'undefined' &&
+        (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+      ) {
+        // Dev-only fallback strictly when local backend is unreachable in Vite dev mode
         login('admin-dev-token', {
           id: 'admin-local-1',
           email: email || 'admin@cabi.africa',
@@ -147,7 +152,7 @@ export const LoginPage = () => {
         email: response.user.email || email,
         fullName: response.user.fullName,
         role: response.user.role as 'admin' | 'user',
-        permissions: response.user.permissions || ['*'],
+        permissions: Array.isArray(response.user.permissions) ? response.user.permissions : [],
         identityVerified: true,
         driverProfileId: response.user.driverProfileId,
       });
@@ -272,7 +277,7 @@ export const LoginPage = () => {
         email: response.user.email || email,
         fullName: response.user.fullName,
         role: response.user.role as 'admin' | 'user',
-        permissions: response.user.permissions || ['*'],
+        permissions: Array.isArray(response.user.permissions) ? response.user.permissions : [],
         identityVerified: true,
       });
 

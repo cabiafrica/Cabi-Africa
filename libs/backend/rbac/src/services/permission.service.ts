@@ -26,17 +26,23 @@ export class PermissionService {
         if (!user) return new Set();
 
         const permissions = new Set<string>();
+        const now = new Date();
 
-        // 1. Add permissions from all assigned roles
-        if (user.role === 'ADMIN' || user.userRoles.some(ur => ur.role.type === 'SUPER_ADMIN')) {
-            Object.values(Permission).forEach(p => permissions.add(p));
+        // 1. Add permissions from active, non-expired assigned roles only
+        const activeUserRoles = user.userRoles.filter(
+            (ur) => ur.isActive && ur.role.isActive && (!ur.expiresAt || ur.expiresAt > now)
+        );
+
+        const isActiveSuperAdmin = activeUserRoles.some(
+            (ur) => ur.role.type === 'SUPER_ADMIN' || ur.role.name === 'SUPER_ADMIN'
+        );
+
+        if (isActiveSuperAdmin) {
+            Object.values(Permission).forEach((p) => permissions.add(p));
         }
 
-        for (const userRole of user.userRoles) {
-            if (!userRole.isActive || !userRole.role.isActive) continue;
-            if (userRole.expiresAt && userRole.expiresAt < new Date()) continue;
-
-            userRole.role.permissions.forEach(p => permissions.add(p));
+        for (const userRole of activeUserRoles) {
+            userRole.role.permissions.forEach((p) => permissions.add(p));
         }
 
         // 2. Apply Direct Permissions (Overrides)

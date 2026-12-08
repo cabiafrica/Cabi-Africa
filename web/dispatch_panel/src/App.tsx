@@ -130,6 +130,9 @@ function App() {
                     gain.connect(ctx.destination);
                     osc.start();
                     osc.stop(ctx.currentTime + 0.85);
+                    window.setTimeout(() => {
+                        ctx.close().catch(() => undefined);
+                    }, 1000);
                 }
             } catch {
                 // Ignore Web Audio autoplay restrictions
@@ -167,14 +170,18 @@ function App() {
         }
     }, [isAuthenticated]);
 
-    // Socket.io for Real-time Tracking
+    // Socket.io for Real-time Tracking (authenticated only)
     useEffect(() => {
+        if (!isAuthenticated || !token) return;
         const socketUrl = import.meta.env.VITE_SOCKET_URL || 'https://cabi.africa';
         const namespace = import.meta.env.VITE_TRIP_TRACKING_NAMESPACE || '/trip-tracking';
-        const socket = io(`${socketUrl}${namespace}`);
+        const socket = io(`${socketUrl}${namespace}`, {
+            auth: { token },
+        });
 
         socket.on('connect', () => {
             console.log('Connected to Dispatch Real-time Gateway');
+            socket.emit('joinDispatchMonitor');
         });
 
         socket.on('globalDriverUpdate', (data: { driverId: string; lat: number; lng: number }) => {
@@ -196,10 +203,11 @@ function App() {
         return () => {
             socket.disconnect();
         };
-    }, []);
+    }, [isAuthenticated, token]);
 
-    // Poll for updates (Hybrid Real-Time Fallback)
+    // Poll for updates (Hybrid Real-Time Fallback — authenticated only)
     useEffect(() => {
+        if (!isAuthenticated || !token) return;
         const fetchData = async () => {
             try {
                 // Fetch Metrics
@@ -288,7 +296,7 @@ function App() {
         const interval = setInterval(fetchData, 3000); // Poll every 3s for fast sync
 
         return () => clearInterval(interval);
-    }, []);
+    }, [isAuthenticated, token]);
 
     const handleAssignDriver = async (rideId: string, driverId: string) => {
         try {

@@ -27,7 +27,7 @@ interface ChallengeResponse {
 }
 
 export const LoginPage = () => {
-    const [step, setStep] = useState<'credentials' | 'verification'>('credentials');
+    const [step, setStep] = useState<'credentials' | 'verification' | 'onboarding' | 'forgot' | 'reset'>('credentials');
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [showPassword, setShowPassword] = useState(false);
@@ -35,6 +35,9 @@ export const LoginPage = () => {
     const [error, setError] = useState<string | null>(null);
     const [challenge, setChallenge] = useState<ChallengeResponse | null>(null);
     const [otpCode, setOtpCode] = useState('');
+    const [resetCode, setResetCode] = useState('');
+    const [newPassword, setNewPassword] = useState('');
+    const [confirmPassword, setConfirmPassword] = useState('');
     const [resending, setResending] = useState(false);
     const [resendSuccess, setResendSuccess] = useState<string | null>(null);
     const [inactivityNotice, setInactivityNotice] = useState<string | null>(null);
@@ -139,6 +142,10 @@ export const LoginPage = () => {
             });
 
             const data = response.data;
+            if (data?.requiresOnboarding) {
+                setStep('onboarding');
+                return;
+            }
             if (data && data.token) {
                 const user = data.user;
                 login(data.token, {
@@ -156,6 +163,67 @@ export const LoginPage = () => {
         } catch (err: any) {
             console.error('OTP verification error:', err.response?.data || err.message);
             setError(err.response?.data?.message || 'Invalid or expired 6-digit verification PIN.');
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    const handleForgotSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!email.trim()) {
+            setError('Please enter your operator email address.');
+            return;
+        }
+        setIsLoading(true);
+        setError(null);
+        setResendSuccess(null);
+        try {
+            const BACKEND_URL = getBackendUrl();
+            const res = await axios.post(`${BACKEND_URL}/auth/forgot-password`, {
+                identifier: email.trim(),
+            });
+            setResendSuccess(
+                res.data?.message ||
+                    'If an account with those details exists, a password reset link and 6-digit verification code have been sent.'
+            );
+            setStep('reset');
+        } catch (err: any) {
+            setError(err.response?.data?.message || 'Unable to send reset code. Please try again.');
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    const handleResetSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setError(null);
+        setResendSuccess(null);
+        if (!resetCode.trim()) {
+            setError('Please enter the 6-digit code or reset token from your email.');
+            return;
+        }
+        if (newPassword !== confirmPassword) {
+            setError('Passwords do not match.');
+            return;
+        }
+        setIsLoading(true);
+        try {
+            const BACKEND_URL = getBackendUrl();
+            const cleanCode = resetCode.trim();
+            const isOtp = /^\d{6}$/.test(cleanCode);
+            await axios.post(`${BACKEND_URL}/auth/reset-password`, {
+                identifier: email.trim(),
+                ...(isOtp ? { otp: cleanCode } : { token: cleanCode }),
+                newPassword,
+            });
+            setPassword('');
+            setResetCode('');
+            setNewPassword('');
+            setConfirmPassword('');
+            setStep('credentials');
+            setResendSuccess('Password updated successfully. You can now sign in with your new password.');
+        } catch (err: any) {
+            setError(err.response?.data?.message || 'Invalid or expired verification code.');
         } finally {
             setIsLoading(false);
         }
@@ -201,7 +269,13 @@ export const LoginPage = () => {
                     <p className="text-gray-400">
                         {step === 'credentials'
                             ? 'Sign in to access control center'
-                            : 'Dual-channel identity verification required'}
+                            : step === 'verification'
+                            ? 'Dual-channel identity verification required'
+                            : step === 'onboarding'
+                            ? 'First-time security activation required'
+                            : step === 'forgot'
+                            ? 'Recover your operator password'
+                            : 'Enter your 6-digit code and choose a new password'}
                     </p>
                 </div>
 
@@ -267,10 +341,24 @@ export const LoginPage = () => {
                                 </div>
                             </div>
 
+                            <div className="flex justify-end">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setError(null);
+                                        setResendSuccess(null);
+                                        setStep('forgot');
+                                    }}
+                                    className="text-xs text-amber-400 hover:text-amber-300 hover:underline transition-colors"
+                                >
+                                    Forgot password?
+                                </button>
+                            </div>
+
                             <button
                                 type="submit"
                                 disabled={isLoading}
-                                className="w-full py-3 px-4 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-500 hover:to-amber-600 text-black font-bold rounded-[3px] shadow-lg shadow-amber-500/20 transition-all disabled:opacity-50 disabled:cursor-not-allowed mt-4 flex items-center justify-center space-x-2"
+                                className="w-full py-3 px-4 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-500 hover:to-amber-600 text-black font-bold rounded-[3px] shadow-lg shadow-amber-500/20 transition-all disabled:opacity-50 disabled:cursor-not-allowed mt-2 flex items-center justify-center space-x-2"
                             >
                                 {isLoading ? (
                                     <>
@@ -305,7 +393,7 @@ export const LoginPage = () => {
                                 </button>
                             )}
                         </form>
-                    ) : (
+                    ) : step === 'verification' ? (
                         <form onSubmit={handleVerifySubmit} className="space-y-5">
                             <div className="flex items-center space-x-3 pb-2 border-b border-white/10">
                                 <div className="p-2.5 bg-amber-500/15 text-amber-400 rounded-[3px] border border-amber-500/30">
@@ -390,6 +478,163 @@ export const LoginPage = () => {
                                     <span>Resend Code</span>
                                 </button>
                             </div>
+                        </form>
+                    ) : step === 'onboarding' ? (
+                        <div className="space-y-5">
+                            <div className="flex items-center space-x-3 pb-2 border-b border-white/10">
+                                <div className="p-2.5 bg-amber-500/15 text-amber-400 rounded-[3px] border border-amber-500/30">
+                                    <ShieldCheck className="w-6 h-6" />
+                                </div>
+                                <div>
+                                    <h2 className="text-base font-bold text-white">Complete Security Setup</h2>
+                                    <p className="text-xs text-gray-400">New staff accounts must set a permanent password &amp; MFA</p>
+                                </div>
+                            </div>
+                            <p className="text-xs text-gray-300 leading-relaxed">
+                                Your identity was verified, and your account requires one-time security onboarding (permanent password, security questions, and Authenticator MFA) before launching the Dispatch Console.
+                            </p>
+                            <a
+                                href={`https://admin.cabi.africa/login?email=${encodeURIComponent(email.trim())}`}
+                                className="w-full py-3 px-4 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-500 hover:to-amber-600 text-black font-bold rounded-[3px] shadow-lg shadow-amber-500/20 transition-all flex items-center justify-center space-x-2"
+                            >
+                                <ShieldCheck className="w-5 h-5" />
+                                <span>Complete Setup on Admin Portal</span>
+                            </a>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setStep('credentials');
+                                    setOtpCode('');
+                                    setError(null);
+                                }}
+                                className="w-full text-xs text-gray-400 hover:text-white flex items-center justify-center space-x-1 transition-colors"
+                            >
+                                <ArrowLeft className="w-3.5 h-3.5" />
+                                <span>Back to Sign In</span>
+                            </button>
+                        </div>
+                    ) : step === 'forgot' ? (
+                        <form onSubmit={handleForgotSubmit} className="space-y-4">
+                            <div>
+                                <label className="block text-xs uppercase tracking-wider font-semibold text-gray-300 mb-1.5">
+                                    Operator / Dispatcher Email
+                                </label>
+                                <input
+                                    type="email"
+                                    value={email}
+                                    onChange={(e) => setEmail(e.target.value)}
+                                    className="w-full px-4 py-3 bg-brand-black/60 border border-white/15 rounded-[3px] focus:ring-1 focus:ring-amber-500 focus:border-amber-500 text-white placeholder-gray-500 transition-all outline-none"
+                                    placeholder="operator@cabi.africa"
+                                    required
+                                />
+                            </div>
+                            <button
+                                type="submit"
+                                disabled={isLoading}
+                                className="w-full py-3 px-4 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-500 hover:to-amber-600 text-black font-bold rounded-[3px] shadow-lg shadow-amber-500/20 transition-all disabled:opacity-50 flex items-center justify-center space-x-2"
+                            >
+                                {isLoading ? <RefreshCw className="w-5 h-5 animate-spin" /> : <Mail className="w-5 h-5" />}
+                                <span>{isLoading ? 'Sending...' : 'Send Reset Code'}</span>
+                            </button>
+                            <div className="flex items-center justify-between pt-1 text-xs">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setError(null);
+                                        setResendSuccess(null);
+                                        setStep('credentials');
+                                    }}
+                                    className="text-gray-400 hover:text-white flex items-center space-x-1"
+                                >
+                                    <ArrowLeft className="w-3.5 h-3.5" />
+                                    <span>Back to Sign In</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setError(null);
+                                        setStep('reset');
+                                    }}
+                                    className="text-amber-400 hover:underline"
+                                >
+                                    Already have a code?
+                                </button>
+                            </div>
+                        </form>
+                    ) : (
+                        <form onSubmit={handleResetSubmit} className="space-y-4">
+                            <div>
+                                <label className="block text-xs uppercase tracking-wider font-semibold text-gray-300 mb-1.5">
+                                    Operator Email
+                                </label>
+                                <input
+                                    type="email"
+                                    value={email}
+                                    onChange={(e) => setEmail(e.target.value)}
+                                    className="w-full px-4 py-2.5 bg-brand-black/60 border border-white/15 rounded-[3px] text-white outline-none focus:border-amber-500"
+                                    placeholder="operator@cabi.africa"
+                                    required
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-xs uppercase tracking-wider font-semibold text-gray-300 mb-1.5">
+                                    6-Digit Code or Reset Token
+                                </label>
+                                <input
+                                    type="text"
+                                    value={resetCode}
+                                    onChange={(e) => setResetCode(e.target.value)}
+                                    className="w-full px-4 py-2.5 bg-brand-black/60 border border-white/15 rounded-[3px] text-white font-mono outline-none focus:border-amber-500"
+                                    placeholder="000000"
+                                    required
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-xs uppercase tracking-wider font-semibold text-gray-300 mb-1.5">
+                                    New Password
+                                </label>
+                                <input
+                                    type="password"
+                                    value={newPassword}
+                                    onChange={(e) => setNewPassword(e.target.value)}
+                                    className="w-full px-4 py-2.5 bg-brand-black/60 border border-white/15 rounded-[3px] text-white outline-none focus:border-amber-500"
+                                    placeholder="Min 8 chars, upper, lower, number, symbol"
+                                    required
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-xs uppercase tracking-wider font-semibold text-gray-300 mb-1.5">
+                                    Confirm New Password
+                                </label>
+                                <input
+                                    type="password"
+                                    value={confirmPassword}
+                                    onChange={(e) => setConfirmPassword(e.target.value)}
+                                    className="w-full px-4 py-2.5 bg-brand-black/60 border border-white/15 rounded-[3px] text-white outline-none focus:border-amber-500"
+                                    placeholder="Re-enter password"
+                                    required
+                                />
+                            </div>
+                            <button
+                                type="submit"
+                                disabled={isLoading}
+                                className="w-full py-3 px-4 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-500 hover:to-amber-600 text-black font-bold rounded-[3px] shadow-lg shadow-amber-500/20 transition-all disabled:opacity-50 flex items-center justify-center space-x-2"
+                            >
+                                {isLoading ? <RefreshCw className="w-5 h-5 animate-spin" /> : <Lock className="w-5 h-5" />}
+                                <span>{isLoading ? 'Updating...' : 'Update Password'}</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setError(null);
+                                    setResendSuccess(null);
+                                    setStep('credentials');
+                                }}
+                                className="w-full text-xs text-gray-400 hover:text-white flex items-center justify-center space-x-1 pt-1"
+                            >
+                                <ArrowLeft className="w-3.5 h-3.5" />
+                                <span>Back to Sign In</span>
+                            </button>
                         </form>
                     )}
                 </div>

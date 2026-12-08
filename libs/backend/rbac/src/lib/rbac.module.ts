@@ -25,7 +25,8 @@ function resolveJwtSecret(): string {
     PrismaModule,
     JwtModule.register({
       secret: resolveJwtSecret(),
-      signOptions: { expiresIn: '7d' },
+      signOptions: { expiresIn: '7d', algorithm: 'HS256' },
+      verifyOptions: { algorithms: ['HS256'] },
     }),
   ],
   providers: [PermissionService, JwtAuthGuard],

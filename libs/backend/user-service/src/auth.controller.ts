@@ -44,6 +44,16 @@ export class AuthController {
     return this.userService.verifyOtp(identifier, verifyOtpDto.otpCode);
   }
 
+  @Post('resend-otp')
+  @Public()
+  async resendOtp(@Body() body: { phone?: string; email?: string; identifier?: string }) {
+    const identifier = (body?.identifier || body?.email || body?.phone || '').trim();
+    if (!identifier) {
+      throw new BadRequestException('Phone or email is required to resend a verification code.');
+    }
+    return this.userService.resendRegistrationOtp(identifier);
+  }
+
   @Post('login')
   @Public()
   async login(@Body(new ValidationPipe()) loginDto: LoginDto) {
@@ -59,8 +69,8 @@ export class AuthController {
         ));
 
       if (hasStaffAccess) {
-        // Enforce dual-channel (Email + SMS) 2FA for anyone accessing in an admin or dispatch capacity
-        return await this.userService.initiateAdminLogin(loginDto.email, loginDto.password);
+        // Enforce dual-channel (Email + SMS) 2FA without double-verifying password
+        return await this.userService.issueAdminChallengeForUserId(user.id);
       }
 
       const token = await this.userService.generateToken(user);
@@ -122,8 +132,8 @@ export class AuthController {
 
   @Post('admin/onboarding/totp-setup')
   @Public()
-  async setupTotp(@Body() body: { challengeToken?: string; onboardingToken?: string }) {
-    const token = body.onboardingToken || body.challengeToken;
+  async setupTotp(@Body() body: { onboardingToken?: string }) {
+    const token = body?.onboardingToken;
     if (!token) {
       throw new UnauthorizedException('Onboarding token is required.');
     }
@@ -133,11 +143,10 @@ export class AuthController {
   @Post('admin/onboarding/complete')
   @Public()
   async completeOnboarding(@Body() body: {
-    challengeToken?: string;
-    onboardingToken?: string;
+    onboardingToken: string;
     newPassword: string;
     securityQuestions: Array<{ questionId: string; question: string; answer: string }>;
-    totpSecret: string;
+    totpSecret?: string;
     totpCode: string;
     biometricCredential?: any;
   }) {
@@ -154,17 +163,16 @@ export class AuthController {
   }
 
   @Post('webauthn/challenge')
-  @Public()
-  async getWebAuthnChallenge(@Body() body: { identifier: string }) {
-    if (!body?.identifier) throw new BadRequestException('Identifier (email, ID, or phone) is required.');
-    return this.userService.generateWebAuthnChallenge(body.identifier);
+  async getWebAuthnChallenge(@Req() req: any) {
+    const userId = this.extractAuthenticatedUserId(req);
+    return this.userService.generateWebAuthnChallenge(userId);
   }
 
   @Post('webauthn/register')
-  @Public()
-  async registerWebAuthnCredential(@Body() body: { userId: string; credential: any }) {
-    if (!body?.userId || !body?.credential) throw new BadRequestException('User ID and credential are required.');
-    return this.userService.registerWebAuthnCredential(body.userId, body.credential);
+  async registerWebAuthnCredential(@Req() req: any, @Body() body: { userId?: string; credential: any }) {
+    const userId = this.extractAuthenticatedUserId(req, body?.userId);
+    if (!body?.credential) throw new BadRequestException('Credential is required.');
+    return this.userService.registerWebAuthnCredential(userId, body.credential);
   }
 
   @Post('webauthn/verify')
@@ -175,12 +183,12 @@ export class AuthController {
   }
 
   @Post('webauthn/quick-unlock')
-  @Public()
-  async quickUnlockScreen(@Body() body: { userId: string; authSecret: string; authType: 'passkey' | 'pin' | 'password' }) {
-    if (!body?.userId || !body?.authSecret || !body?.authType) {
-      throw new BadRequestException('User ID, authentication secret, and type are required for quick unlock.');
+  async quickUnlockScreen(@Req() req: any, @Body() body: { userId?: string; authSecret: string; authType: 'passkey' | 'pin' | 'password' }) {
+    const userId = this.extractAuthenticatedUserId(req, body?.userId);
+    if (!body?.authSecret || !body?.authType) {
+      throw new BadRequestException('Authentication secret and type are required for quick unlock.');
     }
-    return this.userService.quickUnlockScreen(body.userId, body.authSecret, body.authType);
+    return this.userService.quickUnlockScreen(userId, body.authSecret, body.authType);
   }
 
   @Post('forgot-password')

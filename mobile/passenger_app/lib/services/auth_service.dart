@@ -58,6 +58,12 @@ class AuthService {
       final data = jsonDecode(response.body);
 
       if (response.statusCode == 200 || response.statusCode == 201) {
+        if (data['requiresVerification'] == true) {
+          return AuthResult(
+            isSignedIn: false,
+            error: 'Administrator and Dispatcher accounts must sign in via admin.cabi.africa or dispatch.cabi.africa.',
+          );
+        }
         final token = data['accessToken'] ?? data['token'];
         if (token is String && token.isNotEmpty) {
           AuthService.activeToken = token;
@@ -110,10 +116,11 @@ class AuthService {
             Uri.parse('$baseUrl/auth/register'),
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({
-              'firstName': firstName,
-              'lastName': lastName,
-              'email': email ??
-                  '${phone.trim()}@cabi.africa', // Fallback email if using phone registration
+              'firstName': firstName.trim(),
+              'lastName': lastName.trim(),
+              'email': (email != null && email.trim().isNotEmpty)
+                  ? email.trim().toLowerCase()
+                  : '${phone.trim().replaceAll(RegExp(r'\s+'), '')}@cabi.africa',
               'phone': phone.trim(),
               'password': password,
               'role': 'passenger',
@@ -248,6 +255,29 @@ class AuthService {
           error: errorData['message'] ?? 'Invalid OTP',
         );
       }
+    } catch (e) {
+      return AuthResult(isSignedIn: false, error: 'Connection failed: $e');
+    }
+  }
+
+  Future<AuthResult> resendOtp({required String identifier}) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/auth/resend-otp'),
+            headers: {'Content-Type': 'application/json'},
+            body: json.encode({'identifier': identifier.trim()}),
+          )
+          .timeout(const Duration(seconds: 12));
+
+      final data = json.decode(response.body);
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return AuthResult(isSignedIn: false, error: null);
+      }
+      return AuthResult(
+        isSignedIn: false,
+        error: data['message']?.toString() ?? 'Could not resend verification code.',
+      );
     } catch (e) {
       return AuthResult(isSignedIn: false, error: 'Connection failed: $e');
     }

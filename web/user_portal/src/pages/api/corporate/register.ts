@@ -135,12 +135,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             console.warn('Corporate admin Prisma sync skipped:', (dbErr as any)?.message);
         }
 
-        // Issue cryptographically signed JWT session token
+        // Issue cryptographically signed corporate session token (never platform ADMIN role)
         const token = signUserToken({
             sub: authUserId,
             id: authUserId,
             email: account.businessEmail,
-            role: 'ADMIN',
+            role: 'CORPORATE_ADMIN',
             phone: account.phone,
         });
 

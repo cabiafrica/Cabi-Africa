@@ -20,33 +20,32 @@ export default function CorporateLoginPage() {
         setErrorMessage(null);
 
         try {
-            // Check for demo account
-            if (email.toLowerCase().includes('nexus') || email.toLowerCase().includes('demo') || email.toLowerCase() === 'corporate@nexusafrica.io') {
-                localStorage.setItem('cabi_corp_org_id', 'corp-nexus-tech-01');
-                localStorage.setItem('cabi_corp_company', 'Nexus Innovations Africa Ltd');
-                localStorage.setItem('cabi_corp_admin', 'David Kiprono');
-                router.push('/corporate/dashboard?orgId=corp-nexus-tech-01');
-                return;
+            const res = await fetch('/api/corporate/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email: email.trim(), password }),
+            });
+            const data = await res.json();
+            if (!res.ok || !data.success || !data.token || !data.account?.id) {
+                throw new Error(data.message || 'Invalid corporate email or password.');
             }
 
-            // Normal login lookup
-            const res = await fetch(`/api/corporate/overview?orgId=corp-nexus-tech-01`);
-            const data = await res.json();
-            if (data.success) {
-                localStorage.setItem('cabi_corp_org_id', 'corp-nexus-tech-01');
-                localStorage.setItem('cabi_corp_company', data.data.account?.companyName || 'Corporate Account');
-                router.push('/corporate/dashboard?orgId=corp-nexus-tech-01');
-            } else {
-                throw new Error('Corporate account not found');
+            localStorage.setItem('authToken', data.token);
+            localStorage.setItem('cabi_corp_org_id', data.account.id);
+            localStorage.setItem('cabi_corp_company', data.account.companyName || 'Corporate Account');
+            if (data.admin?.fullName) {
+                localStorage.setItem('cabi_corp_admin', data.admin.fullName);
             }
+            router.push(`/corporate/dashboard?orgId=${encodeURIComponent(data.account.id)}`);
         } catch (err: any) {
-            setErrorMessage(err.message || 'Failed to sign in. Please verify your corporate email.');
+            setErrorMessage(err.message || 'Failed to sign in. Please verify your corporate email and password.');
         } finally {
             setIsLoading(false);
         }
     };
 
     const handleDemoLogin = () => {
+        if (process.env.NODE_ENV === 'production') return;
         localStorage.setItem('cabi_corp_org_id', 'corp-nexus-tech-01');
         localStorage.setItem('cabi_corp_company', 'Nexus Innovations Africa Ltd');
         localStorage.setItem('cabi_corp_admin', 'David Kiprono');
@@ -138,27 +137,31 @@ export default function CorporateLoginPage() {
                         </button>
                     </form>
 
-                    {/* Quick Demo Access Divider */}
-                    <div className="relative my-6">
-                        <div className="absolute inset-0 flex items-center">
-                            <div className="w-full border-t border-slate-200 dark:border-white/10" />
-                        </div>
-                        <div className="relative flex justify-center text-xs uppercase">
-                            <span className="bg-white dark:bg-surface-dark px-2 text-slate-500 dark:text-gray-500 font-semibold tracking-wider">
-                                Instant Demo Preview
-                            </span>
-                        </div>
-                    </div>
+                    {process.env.NODE_ENV !== 'production' && (
+                        <>
+                            {/* Quick Demo Access Divider (Development Only) */}
+                            <div className="relative my-6">
+                                <div className="absolute inset-0 flex items-center">
+                                    <div className="w-full border-t border-slate-200 dark:border-white/10" />
+                                </div>
+                                <div className="relative flex justify-center text-xs uppercase">
+                                    <span className="bg-white dark:bg-surface-dark px-2 text-slate-500 dark:text-gray-500 font-semibold tracking-wider">
+                                        Dev Demo Preview
+                                    </span>
+                                </div>
+                            </div>
 
-                    {/* 1-Click Demo Button */}
-                    <button
-                        type="button"
-                        onClick={handleDemoLogin}
-                        className="w-full flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-xl bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 border border-brand-yellow/30 hover:border-brand-yellow text-xs font-semibold text-slate-800 dark:text-gray-200 transition-all group"
-                    >
-                        <Sparkles className="w-4 h-4 text-brand-yellow group-hover:rotate-12 transition-transform" />
-                        <span>Launch Demo Enterprise (Nexus Innovations Africa)</span>
-                    </button>
+                            {/* 1-Click Demo Button (Development Only) */}
+                            <button
+                                type="button"
+                                onClick={handleDemoLogin}
+                                className="w-full flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-xl bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 border border-brand-yellow/30 hover:border-brand-yellow text-xs font-semibold text-slate-800 dark:text-gray-200 transition-all group"
+                            >
+                                <Sparkles className="w-4 h-4 text-brand-yellow group-hover:rotate-12 transition-transform" />
+                                <span>Launch Demo Enterprise (Nexus Innovations Africa)</span>
+                            </button>
+                        </>
+                    )}
 
                     <div className="text-center mt-6 pt-4 border-t border-slate-200 dark:border-white/10 text-xs text-slate-500 dark:text-gray-400">
                         Don't have a corporate account yet?{' '}

@@ -42,27 +42,31 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     try {
-        const primaryIdentifier = normalizedPhone || normalizedEmail;
-        const code = await generateAndStoreOtp(primaryIdentifier, cleanPurpose);
+        // Issue strictly channel-bound OTPs so a phone OTP is NEVER cross-delivered to an unverified email
         const channels: string[] = [];
+        let devCode: string | undefined;
 
         if (normalizedPhone) {
+            const phoneCode = await generateAndStoreOtp(normalizedPhone, cleanPurpose);
+            devCode = phoneCode;
             await sendSmsMessage(
                 normalizedPhone,
-                `Your CABI Africa verification code is ${code}. It expires in 10 minutes.`
+                `Your CABI Africa verification code is ${phoneCode}. It expires in 10 minutes.`
             );
             channels.push('sms');
         }
 
         if (normalizedEmail) {
+            const emailCode = await generateAndStoreOtp(normalizedEmail, cleanPurpose);
+            if (!devCode) devCode = emailCode;
             await sendEmailMessage({
                 to: normalizedEmail,
                 subject: 'Your CABI Africa Verification Code',
-                text: `Your CABI Africa verification code is ${code}. Valid for 10 minutes.`,
+                text: `Your CABI Africa verification code is ${emailCode}. Valid for 10 minutes.`,
                 html: `<div style="font-family:sans-serif;padding:24px;background:#0a0a0c;color:#f8fafc;border-radius:12px;">
                     <h2 style="color:#d4af37;margin:0 0 12px;">CABI Africa Verification</h2>
                     <p>Use the 6-digit code below to verify your account:</p>
-                    <div style="font-size:32px;font-weight:900;letter-spacing:6px;color:#d4af37;margin:16px 0;">${code}</div>
+                    <div style="font-size:32px;font-weight:900;letter-spacing:6px;color:#d4af37;margin:16px 0;">${emailCode}</div>
                     <p style="font-size:12px;color:#94a3b8;">This code expires in 10 minutes.</p>
                 </div>`,
             });
@@ -73,7 +77,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             sent: true,
             channels,
             message: `Verification code sent via ${channels.join(' and ')}.`,
-            ...(process.env.NODE_ENV !== 'production' ? { devOtp: code } : {}),
+            ...(process.env.NODE_ENV !== 'production' ? { devOtp: devCode } : {}),
         });
     } catch (error: any) {
         console.error('send-otp error:', error?.message || error);

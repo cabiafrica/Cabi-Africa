@@ -21,7 +21,11 @@ export const ProtectedRoute = ({ requiredRole, requiredPermission, children }: P
     return <Alert severity="error">You do not have permission to access this page.</Alert>;
   }
 
-  if (requiredPermission && !user?.permissions?.includes(requiredPermission)) {
+  const hasWildcard =
+    user?.permissions?.includes('*') ||
+    String(user?.role || '').toUpperCase() === 'SUPER_ADMIN';
+
+  if (requiredPermission && !hasWildcard && !user?.permissions?.includes(requiredPermission)) {
     return <Alert severity="error">You do not have the required permission ({requiredPermission}) to access this page.</Alert>;
   }
 

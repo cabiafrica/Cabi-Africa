@@ -84,16 +84,43 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
         if (dbUser && dbUser.password) {
             const status = String(dbUser.status || '').toUpperCase();
-            if (status === 'SUSPENDED' || status === 'BANNED') {
+            const privacy = (dbUser.privacySettings as Record<string, any>) || {};
+            if (
+                status === 'SUSPENDED' ||
+                status === 'BANNED' ||
+                status === 'REJECTED' ||
+                privacy.isSuspended === true ||
+                privacy.deleted === true
+            ) {
                 return res.status(403).json({
-                    message: 'This account is currently suspended. Please contact Cabi Africa support.',
+                    message: 'This account is currently suspended or deactivated. Please contact Cabi Africa support.',
+                });
+            }
+
+            // Never bypass staff/admin 2FA via direct DB fallback
+            const dbRole = String(dbUser.role || '').toUpperCase();
+            if (dbRole === 'ADMIN' || dbRole === 'DISPATCHER') {
+                return res.status(503).json({
+                    message: 'Staff authentication requires the security gateway. Please sign in via admin.cabi.africa or dispatch.cabi.africa.',
                 });
             }
 
             const isMatch = await bcrypt.compare(password, dbUser.password);
             if (isMatch) {
+                const hasPendingSignupOtp = Boolean(dbUser.phoneOtpCode || dbUser.forgotEmailOtp);
+                if (
+                    dbRole === 'PASSENGER' &&
+                    status === 'PROSPECT' &&
+                    !dbUser.isEmailVerified &&
+                    !dbUser.isPhoneVerified &&
+                    hasPendingSignupOtp
+                ) {
+                    return res.status(401).json({
+                        message: 'Please verify your account using the 6-digit code sent to your email or phone before signing in.',
+                    });
+                }
                 const nameParts = (dbUser.fullName || 'Cabi User').split(' ');
-                const role = dbUser.driverProfile ? 'driver' : 'passenger';
+                const role = dbRole === 'DRIVER' || dbUser.driverProfile ? 'DRIVER' : 'PASSENGER';
                 const token = signUserToken({
                     sub: dbUser.id,
                     id: dbUser.id,

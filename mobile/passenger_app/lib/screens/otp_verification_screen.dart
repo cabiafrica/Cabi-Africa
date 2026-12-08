@@ -26,7 +26,32 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
   final _formKey = GlobalKey<FormState>();
   final _otpController = TextEditingController();
   bool _isLoading = false;
+  bool _isResending = false;
   late final AuthService _authService;
+
+  @override
+  void dispose() {
+    _otpController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _resendOtp() async {
+    if (_isResending) return;
+    setState(() => _isResending = true);
+    try {
+      final result = await _authService.resendOtp(identifier: widget.phone);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result.error ?? 'A new 6-digit verification code has been sent.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isResending = false);
+    }
+  }
 
   @override
   void initState() {
@@ -170,6 +195,16 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                         ),
                   const SizedBox(height: 16),
                   TextButton(
+                    onPressed: _isResending ? null : _resendOtp,
+                    child: Text(
+                      _isResending ? 'Sending new code...' : 'Resend Verification Code',
+                      style: const TextStyle(
+                        color: AppTheme.primaryColor,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  TextButton(
                     onPressed: () {
                       Navigator.of(context).pushReplacement(
                         MaterialPageRoute(builder: (_) => const LoginScreen()),
@@ -177,7 +212,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                     },
                     child: const Text(
                       'Sign in with password instead',
-                      style: TextStyle(color: AppTheme.primaryColor),
+                      style: TextStyle(color: Colors.white70),
                     ),
                   ),
                 ],

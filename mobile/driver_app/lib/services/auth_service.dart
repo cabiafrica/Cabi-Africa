@@ -44,6 +44,12 @@ class AuthService {
       final data = jsonDecode(response.body);
 
       if (response.statusCode == 200 || response.statusCode == 201) {
+        if (data['requiresVerification'] == true) {
+          return AuthResult(
+            isSignedIn: false,
+            error: 'Administrator and Dispatcher accounts must sign in via admin.cabi.africa or dispatch.cabi.africa.',
+          );
+        }
         final token = data['accessToken'] ?? data['token'];
         return AuthResult(
           isSignedIn: token != null,
@@ -110,16 +116,15 @@ class AuthService {
           );
         }
 
-        // Backend created driver profile; auto sign-in to grant immediate access to pending approval dashboard
-        final loginRes = await signIn(email, password);
-        if (loginRes.isSignedIn) {
+        // Backend created driver profile; attempt sign-in to access pending approval dashboard
+        final loginRes = await signIn(email.trim().toLowerCase(), password);
+        if (loginRes.isSignedIn && loginRes.token != null) {
           return loginRes;
         }
 
         return AuthResult(
-          isSignedIn: true,
-          user: data is Map<String, dynamic> ? data : null,
-          token: null,
+          isSignedIn: false,
+          error: loginRes.error ?? 'Account created. Please verify your code and sign in.',
         );
       } else {
         String errorMessage = 'Registration failed';
