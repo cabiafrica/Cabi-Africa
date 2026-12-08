@@ -25,10 +25,13 @@ class MenuScreen extends ConsumerWidget {
 
     if (authState is Authenticated && authState.user != null) {
       final user = authState.user!;
-      final fullName = "${user['firstName'] ?? ''} ${user['lastName'] ?? ''}".trim();
-      userName = fullName.isNotEmpty
-          ? fullName
-          : (user['name'] ?? user['email'] ?? 'Driver Partner').toString();
+      final firstLast = "${user['firstName'] ?? ''} ${user['lastName'] ?? ''}".trim();
+      final backendFullName = (user['fullName'] ?? user['name'] ?? '').toString().trim();
+      userName = backendFullName.isNotEmpty
+          ? backendFullName
+          : firstLast.isNotEmpty
+              ? firstLast
+              : (user['email'] ?? 'Driver Partner').toString();
       userEmail = user['email']?.toString();
       userPhone = (user['phone'] ?? user['phoneNumber'])?.toString();
       userId = user['id']?.toString();
@@ -424,7 +427,7 @@ class MenuScreen extends ConsumerWidget {
                         ),
                         const SizedBox(width: 5),
                         Text(
-                          phone ?? '+254 700 000 000',
+                          (phone != null && phone.trim().isNotEmpty) ? phone : 'Phone not set',
                           style: GoogleFonts.inter(
                             color: isDark ? Colors.white70 : Colors.black87,
                             fontSize: 11.5,

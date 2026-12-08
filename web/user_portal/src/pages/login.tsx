@@ -42,15 +42,8 @@ export default function LoginPage() {
                 throw new Error(data.message || 'Authentication failed');
             }
 
-            // Perform login via context (handles storage and redirect)
-            login(token, data.user);
-            if (!rememberMe && typeof window !== 'undefined') {
-                try {
-                    sessionStorage.setItem('cabi_session_only', 'true');
-                } catch {
-                    // Ignore storage errors
-                }
-            }
+            // Perform login via context (handles localStorage vs sessionStorage and redirect)
+            login(token, data.user, rememberMe);
         } catch (error: any) {
             const errStr = (error.message || '').toLowerCase();
             if (errStr.includes('credential') || errStr.includes('invalid') || errStr.includes('mismatch') || errStr.includes('401')) {

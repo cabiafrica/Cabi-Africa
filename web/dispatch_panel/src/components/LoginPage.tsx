@@ -623,18 +623,28 @@ export const LoginPage = () => {
                                 {isLoading ? <RefreshCw className="w-5 h-5 animate-spin" /> : <Lock className="w-5 h-5" />}
                                 <span>{isLoading ? 'Updating...' : 'Update Password'}</span>
                             </button>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setError(null);
-                                    setResendSuccess(null);
-                                    setStep('credentials');
-                                }}
-                                className="w-full text-xs text-gray-400 hover:text-white flex items-center justify-center space-x-1 pt-1"
-                            >
-                                <ArrowLeft className="w-3.5 h-3.5" />
-                                <span>Back to Sign In</span>
-                            </button>
+                            <div className="flex items-center justify-between pt-1 text-xs">
+                                <button
+                                    type="button"
+                                    disabled={isLoading}
+                                    onClick={(e) => handleForgotSubmit(e as any)}
+                                    className="text-amber-400 hover:underline font-medium disabled:opacity-50"
+                                >
+                                    Resend Code
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setError(null);
+                                        setResendSuccess(null);
+                                        setStep('credentials');
+                                    }}
+                                    className="text-gray-400 hover:text-white flex items-center space-x-1"
+                                >
+                                    <ArrowLeft className="w-3.5 h-3.5" />
+                                    <span>Back to Sign In</span>
+                                </button>
+                            </div>
                         </form>
                     )}
                 </div>

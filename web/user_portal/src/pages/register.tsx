@@ -143,7 +143,9 @@ export default function Register() {
     };
 
     const handleVerifyOtp = async () => {
-        const identifier = watch('phone') || watch('email');
+        const phone = (watch('phone') || '').trim();
+        const email = (watch('email') || '').trim();
+        const identifier = phone || email;
         if (!identifier || !otpCode.trim()) {
             setOtpError('Enter the 6-digit OTP code.');
             return;
@@ -154,7 +156,7 @@ export default function Register() {
             const res = await fetch('/api/auth/verify-otp', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ identifier, code: otpCode.trim(), purpose: 'registration' }),
+                body: JSON.stringify({ identifier, phone, email, code: otpCode.trim(), purpose: 'registration' }),
             });
             const data = await res.json();
             if (!res.ok || !data.verified) throw new Error(data.message || 'Invalid OTP');
@@ -165,6 +167,18 @@ export default function Register() {
         } finally {
             setOtpLoading(false);
         }
+    };
+
+    const resetRoleState = (nextRole: UserRole | null) => {
+        setRole(nextRole);
+        setDriverStep(1);
+        setSubmitError(null);
+        setOtpSent(false);
+        setOtpCode('');
+        setOtpVerified(false);
+        setOtpLoading(false);
+        setOtpMessage(null);
+        setOtpError(null);
     };
 
     const onSubmit = async (data: any) => {
@@ -264,7 +278,7 @@ export default function Register() {
 
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-4 gap-6">
                                 {/* Passenger Card */}
-                                <button onClick={() => setRole('passenger')} className="group p-6 rounded-2xl bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 hover:bg-slate-100/70 dark:hover:bg-white/10 transition-all hover:-translate-y-2 shadow-sm hover:shadow-lg hover:border-brand-yellow/50 text-left">
+                                <button onClick={() => resetRoleState('passenger')} className="group p-6 rounded-2xl bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 hover:bg-slate-100/70 dark:hover:bg-white/10 transition-all hover:-translate-y-2 shadow-sm hover:shadow-lg hover:border-brand-yellow/50 text-left">
                                     <div className="h-14 w-14 bg-slate-100 dark:bg-black rounded-full flex items-center justify-center mb-4 group-hover:scale-110 transition-transform text-xl text-slate-600 dark:text-gray-300 group-hover:text-brand-yellow border border-slate-200 dark:border-white/10">
                                         <User className="w-7 h-7" />
                                     </div>
@@ -273,7 +287,7 @@ export default function Register() {
                                 </button>
 
                                 {/* Driver Card */}
-                                <button onClick={() => setRole('driver')} className="group p-6 rounded-2xl bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 hover:bg-slate-100/70 dark:hover:bg-white/10 transition-all hover:-translate-y-2 shadow-sm hover:shadow-lg hover:border-[#D4AF37]/50 text-left">
+                                <button onClick={() => resetRoleState('driver')} className="group p-6 rounded-2xl bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 hover:bg-slate-100/70 dark:hover:bg-white/10 transition-all hover:-translate-y-2 shadow-sm hover:shadow-lg hover:border-[#D4AF37]/50 text-left">
                                     <div className="h-14 w-14 bg-slate-100 dark:bg-black rounded-full flex items-center justify-center mb-4 group-hover:scale-110 transition-transform text-xl text-slate-600 dark:text-gray-300 group-hover:text-[#FACC15] border border-slate-200 dark:border-white/10">
                                         <Car className="w-7 h-7" />
                                     </div>
@@ -282,7 +296,7 @@ export default function Register() {
                                 </button>
 
                                 {/* Vehicle Owner Card */}
-                                <button onClick={() => setRole('vehicle_owner')} className="group p-6 rounded-2xl bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 hover:bg-slate-100/70 dark:hover:bg-white/10 transition-all hover:-translate-y-2 shadow-sm hover:shadow-lg hover:border-brand-yellow/50 text-left relative overflow-hidden">
+                                <button onClick={() => resetRoleState('vehicle_owner')} className="group p-6 rounded-2xl bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 hover:bg-slate-100/70 dark:hover:bg-white/10 transition-all hover:-translate-y-2 shadow-sm hover:shadow-lg hover:border-brand-yellow/50 text-left relative overflow-hidden">
                                     <div className="absolute top-0 right-0 bg-brand-yellow text-black text-[10px] font-bold px-2 py-1 rounded-bl-lg">EARN</div>
                                     <div className="h-14 w-14 bg-slate-100 dark:bg-black rounded-full flex items-center justify-center mb-4 group-hover:scale-110 transition-transform text-xl text-slate-600 dark:text-gray-300 group-hover:text-brand-yellow border border-slate-200 dark:border-white/10">
                                         <Key className="w-7 h-7" />
@@ -311,7 +325,7 @@ export default function Register() {
                     ) : (
                         // STEP 2: REGISTRATION FORM
                         <div className="animate-slide-up w-full max-w-xl mx-auto bg-white dark:bg-black/40 backdrop-blur-md p-5 sm:p-8 md:p-12 rounded-3xl border border-slate-200 dark:border-white/10 shadow-xl">
-                            <button onClick={() => { setRole(null); setDriverStep(1); setSubmitError(null); }} className="text-slate-500 hover:text-slate-900 dark:text-gray-500 dark:hover:text-white mb-6 flex items-center gap-2 text-sm font-medium transition-colors">
+                            <button onClick={() => resetRoleState(null)} className="text-slate-500 hover:text-slate-900 dark:text-gray-500 dark:hover:text-white mb-6 flex items-center gap-2 text-sm font-medium transition-colors">
                                 ← Back to roles
                             </button>
 
@@ -378,7 +392,8 @@ export default function Register() {
 
                                         <div className="space-y-2">
                                             <label className="text-xs uppercase tracking-wider text-gray-500 font-bold">Email Address</label>
-                                            <input type="email" {...register('email', { required: true })} className="w-full bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/10 rounded-xl px-4 py-3.5 focus:outline-none focus:border-brand-yellow focus:ring-1 focus:ring-brand-yellow transition-all duration-300 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500" placeholder="john@example.com" />
+                                            <input type="email" {...register('email', { required: 'Email address is required', pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: 'Enter a valid email address' } })} className="w-full bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/10 rounded-xl px-4 py-3.5 focus:outline-none focus:border-brand-yellow focus:ring-1 focus:ring-brand-yellow transition-all duration-300 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500" placeholder="john@example.com" />
+                                            {errors.email && <span className="text-red-500 text-xs block">{errors.email.message as string}</span>}
                                         </div>
 
                                         <div className="space-y-2">
@@ -436,22 +451,25 @@ export default function Register() {
 
                                         <div className="space-y-2">
                                             <label className="text-xs uppercase tracking-wider text-gray-500 font-bold">Email Address</label>
-                                            <input type="email" {...register('email', { required: true })} className="w-full bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/10 rounded-xl px-4 py-3.5 focus:outline-none focus:border-[#D4AF37] focus:ring-1 focus:ring-[#D4AF37] transition-all duration-300 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500" placeholder="john@example.com" />
+                                            <input type="email" {...register('email', { required: 'Email address is required', pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: 'Enter a valid email address' } })} className="w-full bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/10 rounded-xl px-4 py-3.5 focus:outline-none focus:border-[#D4AF37] focus:ring-1 focus:ring-[#D4AF37] transition-all duration-300 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500" placeholder="john@example.com" />
+                                            {errors.email && <span className="text-red-500 text-xs block">{errors.email.message as string}</span>}
                                         </div>
 
                                         <div className="grid grid-cols-2 gap-4">
                                             <div className="space-y-2">
                                                 <label className="text-xs uppercase tracking-wider text-gray-500 font-bold">Gender</label>
-                                                <select {...register('gender', { required: true })} className="w-full bg-slate-50 dark:bg-brand-dark/50 border border-slate-300 dark:border-gray-700 rounded-lg px-4 py-3 focus:outline-none focus:border-[#D4AF37] focus:ring-1 focus:ring-[#D4AF37] transition-all text-slate-700 dark:text-gray-300">
+                                                <select {...register('gender', { required: 'Gender is required' })} className="w-full bg-slate-50 dark:bg-brand-dark/50 border border-slate-300 dark:border-gray-700 rounded-lg px-4 py-3 focus:outline-none focus:border-[#D4AF37] focus:ring-1 focus:ring-[#D4AF37] transition-all text-slate-700 dark:text-gray-300">
                                                     <option value="">Select Gender</option>
                                                     <option value="male">Male</option>
                                                     <option value="female">Female</option>
                                                     <option value="other">Other</option>
                                                 </select>
+                                                {errors.gender && <span className="text-red-500 text-xs block">{errors.gender.message as string}</span>}
                                             </div>
                                             <div className="space-y-2">
                                                 <label className="text-xs uppercase tracking-wider text-gray-500 font-bold">Date of Birth</label>
-                                                <input type="date" {...register('dob', { required: true })} className="w-full bg-slate-50 dark:bg-brand-dark/50 border border-slate-300 dark:border-gray-700 rounded-lg px-4 py-3 focus:outline-none focus:border-[#D4AF37] focus:ring-1 focus:ring-[#D4AF37] transition-all text-slate-700 dark:text-gray-300" />
+                                                <input type="date" {...register('dob', { required: 'Date of birth is required' })} className="w-full bg-slate-50 dark:bg-brand-dark/50 border border-slate-300 dark:border-gray-700 rounded-lg px-4 py-3 focus:outline-none focus:border-[#D4AF37] focus:ring-1 focus:ring-[#D4AF37] transition-all text-slate-700 dark:text-gray-300" />
+                                                {errors.dob && <span className="text-red-500 text-xs block">{errors.dob.message as string}</span>}
                                             </div>
                                         </div>
 
@@ -471,13 +489,15 @@ export default function Register() {
                                             </div>
                                             <div className="space-y-2">
                                                 <label className="text-xs uppercase tracking-wider text-gray-500 font-bold">ID Number</label>
-                                                <input {...register('idNumber', { required: true })} className="w-full bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/10 rounded-xl px-4 py-3.5 focus:outline-none focus:border-[#D4AF37] focus:ring-1 focus:ring-[#D4AF37] transition-all duration-300 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500" placeholder="12345678" />
+                                                <input {...register('idNumber', { required: 'National ID number is required' })} className="w-full bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/10 rounded-xl px-4 py-3.5 focus:outline-none focus:border-[#D4AF37] focus:ring-1 focus:ring-[#D4AF37] transition-all duration-300 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500" placeholder="12345678" />
+                                                {errors.idNumber && <span className="text-red-500 text-xs block">{errors.idNumber.message as string}</span>}
                                             </div>
                                         </div>
 
                                         <div className="space-y-2">
                                             <label className="text-xs uppercase tracking-wider text-gray-500 font-bold">License Number</label>
-                                            <input {...register('licenseNumber', { required: true })} className="w-full bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/10 rounded-xl px-4 py-3.5 focus:outline-none focus:border-[#D4AF37] focus:ring-1 focus:ring-[#D4AF37] transition-all duration-300 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500" placeholder="DL-1234567" />
+                                            <input {...register('licenseNumber', { required: 'Driving license number is required' })} className="w-full bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/10 rounded-xl px-4 py-3.5 focus:outline-none focus:border-[#D4AF37] focus:ring-1 focus:ring-[#D4AF37] transition-all duration-300 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500" placeholder="DL-1234567" />
+                                            {errors.licenseNumber && <span className="text-red-500 text-xs block">{errors.licenseNumber.message as string}</span>}
                                         </div>
 
                                         {/* Next Button for Step 1 */}

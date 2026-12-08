@@ -57,9 +57,15 @@ export default function ResetPasswordPage() {
 
   const handleResetSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (password.length < 8) {
+    if (
+      password.length < 8 ||
+      !/[A-Z]/.test(password) ||
+      !/[a-z]/.test(password) ||
+      !/\d/.test(password) ||
+      !/[^A-Za-z0-9]/.test(password)
+    ) {
       setStatus('error');
-      setFeedbackMessage('Password must be at least 8 characters long.');
+      setFeedbackMessage('Password must be at least 8 characters and include uppercase, lowercase, a number, and a symbol.');
       return;
     }
     if (password !== confirmPassword) {
@@ -217,6 +223,9 @@ export default function ResetPasswordPage() {
                     {showPassword ? 'Hide' : 'Show'}
                   </button>
                 </div>
+                <p className="mt-1.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                  Min 8 characters with uppercase, lowercase, number, and symbol.
+                </p>
               </div>
 
               <div>
@@ -252,6 +261,42 @@ export default function ResetPasswordPage() {
               >
                 {status === 'loading' ? 'Resetting...' : 'Reset Password'}
               </button>
+
+              <div className="flex items-center justify-between pt-1 text-xs">
+                {mode === 'otp_reset' ? (
+                  <button
+                    type="button"
+                    disabled={status === 'loading'}
+                    onClick={(e) => handleRequestReset(e as any)}
+                    className="font-bold text-[#D4AF37] hover:underline disabled:opacity-50"
+                  >
+                    Resend Code
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('request');
+                      setStatus('idle');
+                      setFeedbackMessage('');
+                    }}
+                    className="font-bold text-[#D4AF37] hover:underline"
+                  >
+                    Request New Link
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('request');
+                    setStatus('idle');
+                    setFeedbackMessage('');
+                  }}
+                  className="text-neutral-500 hover:text-slate-900 dark:hover:text-white"
+                >
+                  Change Email / Phone
+                </button>
+              </div>
             </form>
           )}
         </div>

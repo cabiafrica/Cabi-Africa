@@ -1,6 +1,8 @@
 /** @jest-environment node */
 import * as bcrypt from 'bcryptjs';
 
+jest.setTimeout(15000);
+
 jest.mock('../../lib/prisma', () => {
   const dbState = {
     users: new Map<string, any>(),

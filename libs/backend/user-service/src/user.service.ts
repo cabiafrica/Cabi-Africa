@@ -698,10 +698,14 @@ export class UserService {
       permissions.add('DISPATCH_RIDE_MONITOR');
     }
 
+    const nameParts = (user.fullName || '').trim().split(/\s+/).filter(Boolean);
     return {
       id: user.id,
       email: user.email,
+      phone: user.phone && !user.phone.startsWith('UNSET-') ? user.phone : undefined,
       fullName: user.fullName,
+      firstName: nameParts[0] || undefined,
+      lastName: nameParts.slice(1).join(' ') || undefined,
       role: user.role,
       permissions: Array.from(permissions),
       driverProfile: user.driverProfile,
@@ -1766,7 +1770,21 @@ export class UserService {
         ),
       );
     }
-    await Promise.allSettled(deliveries);
+    const dispatchPromise = Promise.allSettled(deliveries).catch((err) => {
+      console.warn('Password reset notification dispatch warning:', err?.message || err);
+    });
+    let dispatchTimer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        dispatchPromise,
+        new Promise<void>((resolve) => {
+          dispatchTimer = setTimeout(resolve, 2500);
+          dispatchTimer.unref?.();
+        }),
+      ]);
+    } finally {
+      if (dispatchTimer) clearTimeout(dispatchTimer);
+    }
 
     return {
       sent: true,

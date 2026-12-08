@@ -9,7 +9,10 @@ import {
     ForbiddenException,
 } from '@nestjs/common';
 import * as jwt from 'jsonwebtoken';
+import { Public } from '@cabi/backend/rbac';
 import { SettingsService } from './settings.service';
+
+const PUBLIC_SYSTEM_KEYS = new Set(['tours_url']);
 import { UpdateUserSettingsDto, UpdateRidePreferencesDto, UpdateDriverSavingsPreferenceDto, UpdateSystemSettingDto } from './dto/update-user-settings.dto';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody } from '@nestjs/swagger';
 
@@ -127,9 +130,12 @@ export class SettingsController {
     }
 
     @Get('system/:key')
+    @Public()
     @ApiOperation({ summary: 'Get system setting by key' })
     async getSystemSetting(@Req() req: any, @Param('key') key: string) {
-        this.assertAdmin(req);
+        if (!PUBLIC_SYSTEM_KEYS.has(key)) {
+            this.assertAdmin(req);
+        }
         const value = await this.settingsService.getSystemSetting(key);
         return { key, value };
     }

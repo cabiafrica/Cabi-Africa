@@ -13,15 +13,22 @@ export default function CorporateJoinPage() {
     const [isLoading, setIsLoading] = useState(true);
     const [inviteData, setInviteData] = useState<any>(null);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
+    const [actionError, setActionError] = useState<string | null>(null);
+    const [requiresLogin, setRequiresLogin] = useState(false);
     const [isAccepting, setIsAccepting] = useState(false);
     const [isAccepted, setIsAccepted] = useState(false);
 
     useEffect(() => {
-        if (!token) return;
+        if (!router.isReady) return;
+        if (typeof token !== 'string' || !token.trim()) {
+            setErrorMessage('No invitation token was provided in this link. Please open the full invitation link sent by your company administrator.');
+            setIsLoading(false);
+            return;
+        }
 
         const fetchInvite = async () => {
             try {
-                const res = await fetch(`/api/corporate/invite/${token}`);
+                const res = await fetch(`/api/corporate/invite/${encodeURIComponent(token.trim())}`);
                 const json = await res.json();
                 if (json.success) {
                     setInviteData(json.data);
@@ -36,23 +43,27 @@ export default function CorporateJoinPage() {
         };
 
         fetchInvite();
-    }, [token]);
+    }, [router.isReady, token]);
 
     const handleAccept = async () => {
+        setActionError(null);
+        setRequiresLogin(false);
         const authToken =
             typeof window !== 'undefined'
                 ? localStorage.getItem('authToken') ||
+                  sessionStorage.getItem('authToken') ||
                   localStorage.getItem('token') ||
                   localStorage.getItem('cabi_corp_token')
                 : null;
         if (!authToken) {
-            setErrorMessage('Please sign in with your invited Cabi Africa account before accepting this corporate invitation.');
+            setRequiresLogin(true);
+            setActionError('Please sign in with your invited Cabi Africa account to accept this corporate invitation.');
             return;
         }
 
         setIsAccepting(true);
         try {
-            const res = await fetch(`/api/corporate/invite/${token}`, {
+            const res = await fetch(`/api/corporate/invite/${encodeURIComponent(String(token))}`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -64,10 +75,13 @@ export default function CorporateJoinPage() {
             if (res.ok && json.success) {
                 setIsAccepted(true);
             } else {
-                setErrorMessage(json.message || 'Failed to accept invitation.');
+                if (res.status === 401 || res.status === 403) {
+                    setRequiresLogin(true);
+                }
+                setActionError(json.message || 'Failed to accept invitation.');
             }
         } catch (err) {
-            setErrorMessage('Network error while accepting invitation.');
+            setActionError('Network error while accepting invitation.');
         } finally {
             setIsAccepting(false);
         }
@@ -190,6 +204,28 @@ export default function CorporateJoinPage() {
                                     <span>Out-of-policy trips supported via Grace Business Justification</span>
                                 </div>
                             </div>
+
+                            {actionError && (
+                                <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs text-left space-y-2">
+                                    <p>{actionError}</p>
+                                    {requiresLogin && (
+                                        <div className="flex flex-wrap gap-2 pt-1">
+                                            <Link
+                                                href={`/login?redirect=${encodeURIComponent(`/corporate/join?token=${String(token || '')}`)}`}
+                                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-brand-yellow text-black font-bold text-xs"
+                                            >
+                                                Sign In to Accept
+                                            </Link>
+                                            <Link
+                                                href="/register"
+                                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/10 text-white font-bold text-xs"
+                                            >
+                                                Create Account
+                                            </Link>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
 
                             <button
                                 onClick={handleAccept}

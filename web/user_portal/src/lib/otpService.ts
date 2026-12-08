@@ -40,7 +40,11 @@ export async function sendEmailMessage(params: {
         port,
         secure: port === 465,
         auth: { user, pass },
-    });
+        family: 4,
+        connectionTimeout: 8000,
+        greetingTimeout: 8000,
+        socketTimeout: 10000,
+    } as any);
 
     await transporter.sendMail({
         from,

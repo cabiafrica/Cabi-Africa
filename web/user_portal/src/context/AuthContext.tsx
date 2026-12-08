@@ -7,7 +7,7 @@ export interface AuthUser {
     email: string;
     firstName?: string;
     lastName?: string;
-    role: 'passenger' | 'driver' | 'admin';
+    role: 'passenger' | 'driver' | 'admin' | 'vehicle_owner';
     permissions?: string[];
     referralCode?: string;
     [key: string]: any;
@@ -16,7 +16,7 @@ export interface AuthUser {
 interface AuthContextType {
     isAuthenticated: boolean;
     user: AuthUser | null;
-    login: (token: string, userData: AuthUser) => void;
+    login: (token: string, userData: AuthUser, rememberMe?: boolean) => void;
     logout: () => void;
     updateUser: (userData: AuthUser) => void;
     loading: boolean;
@@ -31,9 +31,18 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const [loading, setLoading] = useState(true);
     const router = useRouter();
 
+    const getActiveStorage = () => {
+        if (typeof window === 'undefined') return null;
+        if (sessionStorage.getItem('authToken') && !localStorage.getItem('authToken')) {
+            return sessionStorage;
+        }
+        return localStorage;
+    };
+
     const refreshProfile = async () => {
-        const token = localStorage.getItem('authToken');
-        const userDataString = localStorage.getItem('authUser');
+        const storage = getActiveStorage();
+        const token = storage?.getItem('authToken');
+        const userDataString = storage?.getItem('authUser');
         if (!token || !userDataString) return;
 
         try {
@@ -41,7 +50,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             const response = await apiClient.get(`/settings/user/${currentUser.id}`);
 
             const freshUser = { ...currentUser, ...response.data };
-            localStorage.setItem('authUser', JSON.stringify(freshUser));
+            storage?.setItem('authUser', JSON.stringify(freshUser));
             setUser(freshUser);
         } catch (error) {
             console.error("Failed to refresh profile", error);
@@ -49,9 +58,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     };
 
     useEffect(() => {
-        // On initial load, check localStorage for existing session
-        const token = localStorage.getItem('authToken');
-        const userDataString = localStorage.getItem('authUser');
+        // On initial load, check localStorage or sessionStorage for existing session
+        const storage = getActiveStorage();
+        const token = storage?.getItem('authToken');
+        const userDataString = storage?.getItem('authUser');
 
         if (token && userDataString) {
             try {
@@ -61,7 +71,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                 // Trigger background refresh if token exists
                 apiClient.get(`/settings/user/${parsedUser.id}`).then(res => {
                     const freshUser = { ...parsedUser, ...res.data };
-                    localStorage.setItem('authUser', JSON.stringify(freshUser));
+                    storage?.setItem('authUser', JSON.stringify(freshUser));
                     setUser(freshUser);
                 }).catch(e => console.error("Background profile sync failed", e));
 
@@ -69,18 +79,29 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                 console.error("Failed to parse auth user", e);
                 localStorage.removeItem('authToken');
                 localStorage.removeItem('authUser');
+                sessionStorage.removeItem('authToken');
+                sessionStorage.removeItem('authUser');
             }
         }
         setLoading(false);
     }, []);
 
-    const login = (token: string, userData: AuthUser) => {
+    const login = (token: string, userData: AuthUser, rememberMe = true) => {
         const normalizedUser: AuthUser = {
             ...userData,
             driverProfileId: userData.driverProfileId || userData.driverProfile?.id,
         };
-        localStorage.setItem('authToken', token);
-        localStorage.setItem('authUser', JSON.stringify(normalizedUser));
+        if (rememberMe) {
+            sessionStorage.removeItem('authToken');
+            sessionStorage.removeItem('authUser');
+            localStorage.setItem('authToken', token);
+            localStorage.setItem('authUser', JSON.stringify(normalizedUser));
+        } else {
+            localStorage.removeItem('authToken');
+            localStorage.removeItem('authUser');
+            sessionStorage.setItem('authToken', token);
+            sessionStorage.setItem('authUser', JSON.stringify(normalizedUser));
+        }
         setUser(normalizedUser);
 
         // Fetch fresh settings immediately
@@ -95,8 +116,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         }
 
         // Redirect based on role (case-insensitive for backend enums)
-        if (String(normalizedUser.role || '').toLowerCase() === 'driver') {
+        const lowerRole = String(normalizedUser.role || '').toLowerCase();
+        if (lowerRole === 'driver') {
             router.push('/drivers/dashboard');
+        } else if (lowerRole === 'vehicle_owner' || normalizedUser.fleetManagerId) {
+            router.push('/fleet/dashboard');
         } else {
             router.push('/dashboard');
         }
@@ -105,9 +129,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const logout = () => {
         localStorage.removeItem('authToken');
         localStorage.removeItem('authUser');
-        // Clean up legacy keys if they exist
+        sessionStorage.removeItem('authToken');
+        sessionStorage.removeItem('authUser');
+        // Clean up legacy & corporate keys if they exist
         localStorage.removeItem('token');
         localStorage.removeItem('user');
+        localStorage.removeItem('cabi_corp_token');
 
         setUser(null);
         router.push('/');

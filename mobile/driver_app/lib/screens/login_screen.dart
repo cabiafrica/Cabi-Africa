@@ -258,7 +258,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           style: _fieldTextStyle(),
                           decoration: _modernFieldDecoration(
                             label: 'Password',
-                            hint: 'Minimum 6 characters',
+                            hint: '8+ chars: A-Z, a-z, 0-9 & symbol',
                             icon: Icons.lock_outline_rounded,
                             suffixIcon: IconButton(
                               icon: Icon(
@@ -273,8 +273,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               ),
                             ),
                           ),
-                          validator: (v) =>
-                              (v == null || v.length < 6) ? 'Minimum 6 characters' : null,
+                          validator: (v) {
+                            if (v == null || v.length < 8) {
+                              return 'Minimum 8 characters required';
+                            }
+                            final strong = RegExp(r'^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$');
+                            if (!strong.hasMatch(v)) {
+                              return 'Include uppercase, lowercase, number & symbol';
+                            }
+                            return null;
+                          },
                         ),
                         const SizedBox(height: 11),
                         TextFormField(

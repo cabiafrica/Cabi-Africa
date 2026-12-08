@@ -45,11 +45,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         }
     }
 
-    const { identifier, code, purpose = 'registration' } = req.body ?? {};
+    const { identifier, email, phone, code, purpose = 'registration' } = req.body ?? {};
     const rawId = typeof identifier === 'string' ? identifier.trim() : '';
     const cleanCode = typeof code === 'string' ? code.trim() : '';
+    const normalizedEmail = typeof email === 'string' && email.trim() ? normalizeEmail(email) : '';
+    const normalizedPhone = typeof phone === 'string' && phone.trim() ? normalizePhone(phone) : '';
 
-    if (!rawId || !cleanCode) {
+    if ((!rawId && !normalizedEmail && !normalizedPhone) || !cleanCode) {
         return res.status(400).json({ verified: false, message: 'Identifier and OTP code are required.' });
     }
 
@@ -57,10 +59,24 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return res.status(400).json({ verified: false, message: 'Verification code must be a 6-digit number.' });
     }
 
-    const normalizedIdentifier = rawId.includes('@') ? normalizeEmail(rawId) : normalizePhone(rawId);
+    const candidates = Array.from(
+        new Set(
+            [
+                rawId ? (rawId.includes('@') ? normalizeEmail(rawId) : normalizePhone(rawId)) : '',
+                normalizedEmail,
+                normalizedPhone,
+            ].filter(Boolean)
+        )
+    );
 
     try {
-        const valid = await verifyStoredOtp(normalizedIdentifier, String(purpose), cleanCode, false);
+        let valid = false;
+        for (const candidate of candidates) {
+            if (await verifyStoredOtp(candidate, String(purpose), cleanCode, false)) {
+                valid = true;
+                break;
+            }
+        }
         if (!valid) {
             return res.status(400).json({ verified: false, message: 'Invalid or expired verification code.' });
         }

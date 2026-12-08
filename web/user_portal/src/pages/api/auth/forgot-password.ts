@@ -62,12 +62,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             (process.env.NODE_ENV === 'production' ? 'https://cabi.africa' : 'http://localhost:3000');
         const resetUrl = `${baseUrl.replace(/\/+$/, '')}/reset-password?token=${encodeURIComponent(token)}`;
 
+        const deliveries: Promise<unknown>[] = [];
         if (user.email) {
-            await sendEmailMessage({
-                to: user.email,
-                subject: 'Reset Your CABI Africa Password',
-                text: `Reset your password using this link: ${resetUrl}\nOr use OTP code: ${otp} (valid for 10 minutes).`,
-                html: `<div style="font-family:sans-serif;padding:24px;background:#0a0a0c;color:#f8fafc;border-radius:12px;">
+            deliveries.push(
+                sendEmailMessage({
+                    to: user.email,
+                    subject: 'Reset Your CABI Africa Password',
+                    text: `Reset your password using this link: ${resetUrl}\nOr use OTP code: ${otp} (valid for 10 minutes).`,
+                    html: `<div style="font-family:sans-serif;padding:24px;background:#0a0a0c;color:#f8fafc;border-radius:12px;">
                     <h2 style="color:#d4af37;margin:0 0 12px;">Reset Your CABI Password</h2>
                     <p>Click the button below to set a new password (link expires in 1 hour):</p>
                     <p style="margin:20px 0;">
@@ -77,14 +79,30 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
                     </p>
                     <p style="font-size:13px;color:#cbd5e1;">Or enter verification code: <strong style="color:#d4af37;">${otp}</strong></p>
                 </div>`,
-            });
+                }).catch((err: any) => console.warn('forgot-password email warning:', err?.message || err))
+            );
         }
 
         if (user.phone) {
-            await sendSmsMessage(
-                user.phone,
-                `CABI Africa password reset OTP: ${otp}. Valid for 10 minutes.`
+            deliveries.push(
+                sendSmsMessage(
+                    user.phone,
+                    `CABI Africa password reset OTP: ${otp}. Valid for 10 minutes.`
+                ).catch((err: any) => console.warn('forgot-password SMS warning:', err?.message || err))
             );
+        }
+
+        let dispatchTimer: NodeJS.Timeout | undefined;
+        try {
+            await Promise.race([
+                Promise.allSettled(deliveries),
+                new Promise<void>((resolve) => {
+                    dispatchTimer = setTimeout(resolve, 2500);
+                    dispatchTimer.unref?.();
+                }),
+            ]);
+        } finally {
+            if (dispatchTimer) clearTimeout(dispatchTimer);
         }
 
         return res.status(200).json({

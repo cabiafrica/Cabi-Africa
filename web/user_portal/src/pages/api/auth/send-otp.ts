@@ -44,14 +44,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     try {
         // Issue strictly channel-bound OTPs so a phone OTP is NEVER cross-delivered to an unverified email
         const channels: string[] = [];
+        const deliveries: Promise<unknown>[] = [];
         let devCode: string | undefined;
 
         if (normalizedPhone) {
             const phoneCode = await generateAndStoreOtp(normalizedPhone, cleanPurpose);
             devCode = phoneCode;
-            await sendSmsMessage(
-                normalizedPhone,
-                `Your CABI Africa verification code is ${phoneCode}. It expires in 10 minutes.`
+            deliveries.push(
+                sendSmsMessage(
+                    normalizedPhone,
+                    `Your CABI Africa verification code is ${phoneCode}. It expires in 10 minutes.`
+                ).catch((err: any) => console.warn('send-otp SMS warning:', err?.message || err))
             );
             channels.push('sms');
         }
@@ -59,18 +62,34 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (normalizedEmail) {
             const emailCode = await generateAndStoreOtp(normalizedEmail, cleanPurpose);
             if (!devCode) devCode = emailCode;
-            await sendEmailMessage({
-                to: normalizedEmail,
-                subject: 'Your CABI Africa Verification Code',
-                text: `Your CABI Africa verification code is ${emailCode}. Valid for 10 minutes.`,
-                html: `<div style="font-family:sans-serif;padding:24px;background:#0a0a0c;color:#f8fafc;border-radius:12px;">
+            deliveries.push(
+                sendEmailMessage({
+                    to: normalizedEmail,
+                    subject: 'Your CABI Africa Verification Code',
+                    text: `Your CABI Africa verification code is ${emailCode}. Valid for 10 minutes.`,
+                    html: `<div style="font-family:sans-serif;padding:24px;background:#0a0a0c;color:#f8fafc;border-radius:12px;">
                     <h2 style="color:#d4af37;margin:0 0 12px;">CABI Africa Verification</h2>
                     <p>Use the 6-digit code below to verify your account:</p>
                     <div style="font-size:32px;font-weight:900;letter-spacing:6px;color:#d4af37;margin:16px 0;">${emailCode}</div>
                     <p style="font-size:12px;color:#94a3b8;">This code expires in 10 minutes.</p>
                 </div>`,
-            });
+                }).catch((err: any) => console.warn('send-otp email warning:', err?.message || err))
+            );
             channels.push('email');
+        }
+
+        // Bounded wait so slow SMTP/SMS gateways never hang the signup UI
+        let dispatchTimer: NodeJS.Timeout | undefined;
+        try {
+            await Promise.race([
+                Promise.allSettled(deliveries),
+                new Promise<void>((resolve) => {
+                    dispatchTimer = setTimeout(resolve, 2500);
+                    dispatchTimer.unref?.();
+                }),
+            ]);
+        } finally {
+            if (dispatchTimer) clearTimeout(dispatchTimer);
         }
 
         return res.status(200).json({

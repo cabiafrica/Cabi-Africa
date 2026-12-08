@@ -127,7 +127,7 @@ class AuthService {
               'referralCode': referralCode,
             }),
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 25));
 
       final data = jsonDecode(response.body);
 
@@ -394,7 +394,7 @@ class AuthService {
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode(body),
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 25));
 
       final data = jsonDecode(response.body);
 
@@ -439,7 +439,7 @@ class AuthService {
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode(body),
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 25));
 
       final data = jsonDecode(response.body);
 

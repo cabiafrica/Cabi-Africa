@@ -101,7 +101,11 @@ export class ProductionEmailProvider implements EmailProvider {
             port,
             secure,
             auth: { user, pass },
-          });
+            family: 4,
+            connectionTimeout: 8000,
+            greetingTimeout: 8000,
+            socketTimeout: 10000,
+          } as any);
           this.logger.log(`[EmailProvider] Configured live SMTP transport (${host}:${port})`);
         } else if (process.env.NODE_ENV === 'production') {
           this.transporter = nodemailer.createTransport({ jsonTransport: true });
