@@ -1855,7 +1855,7 @@ extension _HomeScreenPanels on _HomeScreenState {
 
                       const SizedBox(height: 22),
 
-                      // Re-thought 2x2 Available Fleets Showroom Grid with Corresponding Vehicle Backgrounds
+                      // Available Fleets 2x2 Grid (Executive Showcase Layout with Faded Vehicle Backgrounds)
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
@@ -1878,17 +1878,19 @@ extension _HomeScreenPanels on _HomeScreenState {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 18),
                       Row(
                         children: [
                           _buildStitchFleetCard(
                             title: 'CabiGo',
-                            subtitle: 'Standard • 3 mins',
-                            tag: 'AFFORDABLE',
+                            subtitle: 'Everyday swift sedan',
+                            tag: 'Standard',
+                            etaLabel: '2m',
+                            priceLabel: '350/-',
                             capacityLabel: '4 seats',
                             imageAsset: 'assets/images/lite.png',
-                            icon: Icons.directions_car_rounded,
-                            accentColor: const Color(0xFFE5A93C),
+                            icon: Icons.directions_car_outlined,
+                            accentColor: const Color(0xFF38BDF8),
                             isDark: isDark,
                             isSelected: (_selectedVehicleId ?? 'standard') == 'standard',
                             onSurfaceColor: onSurfaceColor,
@@ -1901,12 +1903,14 @@ extension _HomeScreenPanels on _HomeScreenState {
                           const SizedBox(width: 10),
                           _buildStitchFleetCard(
                             title: 'CabiX Comfort',
-                            subtitle: 'Executive SUV • 4 mins',
-                            tag: 'EXECUTIVE',
-                            capacityLabel: '6 seats',
+                            subtitle: 'Executive spacious ride',
+                            tag: 'Executive',
+                            etaLabel: '4m',
+                            priceLabel: '550/-',
+                            capacityLabel: '4 seats',
                             imageAsset: 'assets/images/xl.png',
-                            icon: Icons.airline_seat_recline_extra_rounded,
-                            accentColor: const Color(0xFF38BDF8),
+                            icon: Icons.verified_user_outlined,
+                            accentColor: const Color(0xFFEAB308),
                             isDark: isDark,
                             isSelected: _selectedVehicleId == 'comfort',
                             onSurfaceColor: onSurfaceColor,
@@ -1918,17 +1922,19 @@ extension _HomeScreenPanels on _HomeScreenState {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 20),
                       Row(
                         children: [
                           _buildStitchFleetCard(
                             title: 'Cabi Lux',
-                            subtitle: 'VIP Black Series',
-                            tag: 'VIP CAPTAIN',
-                            capacityLabel: '4 seats',
+                            subtitle: 'Mercedes & BMW fleet',
+                            tag: 'VIP',
+                            etaLabel: '7m',
+                            priceLabel: '1,200/-',
+                            capacityLabel: 'Top Tier',
                             imageAsset: 'assets/images/standard.png',
-                            icon: Icons.local_taxi_rounded,
-                            accentColor: const Color(0xFFD4AF37),
+                            icon: Icons.workspace_premium_outlined,
+                            accentColor: const Color(0xFFE5C158),
                             isDark: isDark,
                             isSelected: _selectedVehicleId == 'lux',
                             onSurfaceColor: onSurfaceColor,
@@ -1941,12 +1947,14 @@ extension _HomeScreenPanels on _HomeScreenState {
                           const SizedBox(width: 10),
                           _buildStitchFleetCard(
                             title: 'Cabi Boda',
-                            subtitle: 'Fastest city beat',
-                            tag: 'BIKE FLEET',
-                            capacityLabel: '1 rider',
+                            subtitle: 'Beat Nairobi traffic',
+                            tag: 'Fastest',
+                            etaLabel: '1m',
+                            priceLabel: '180/-',
+                            capacityLabel: '1 helmet',
                             imageAsset: 'assets/images/boda.png',
                             icon: Icons.two_wheeler_rounded,
-                            accentColor: const Color(0xFF10B981),
+                            accentColor: const Color(0xFFF59E0B),
                             isDark: isDark,
                             isSelected: _selectedVehicleId == 'boda',
                             onSurfaceColor: onSurfaceColor,
@@ -3736,6 +3744,8 @@ extension _HomeScreenPanels on _HomeScreenState {
     required String title,
     required String subtitle,
     required String tag,
+    required String etaLabel,
+    required String priceLabel,
     required String capacityLabel,
     required String imageAsset,
     required IconData icon,
@@ -3746,339 +3756,324 @@ extension _HomeScreenPanels on _HomeScreenState {
     bool isSelected = false,
     required VoidCallback onTap,
   }) {
-    final cardBaseStart = isDark
-        ? Color.lerp(const Color(0xFF1D1C1B), accentColor, isSelected ? 0.14 : 0.06)!
-        : Color.lerp(const Color(0xFFFFFFFF), accentColor, isSelected ? 0.10 : 0.04)!;
-    final cardBaseEnd = isDark
-        ? const Color(0xFF121111)
-        : Color.lerp(const Color(0xFFF7F4EE), accentColor, 0.06)!;
+    final activeBorderColor = isSelected
+        ? AppTheme.primaryColor
+        : (isDark
+            ? Colors.white.withValues(alpha: 0.11)
+            : AppTheme.porcelainOutline);
+    final baseCardColor = isDark ? const Color(0xFF1A1816) : Colors.white;
+    final subtitleColor = isDark
+        ? const Color(0xFFACA79E)
+        : AppTheme.porcelainTextSecondary;
+    final fareColor = isDark ? const Color(0xFFF2CA50) : AppTheme.aurumBronze;
 
     return Expanded(
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(7),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 220),
-            height: 142,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [cardBaseStart, cardBaseEnd],
-              ),
-              borderRadius: BorderRadius.circular(7),
-              border: Border.all(
-                color: isSelected
-                    ? accentColor
-                    : (isDark
-                        ? Colors.white.withValues(alpha: 0.12)
-                        : AppTheme.porcelainOutline),
-                width: isSelected ? 0.9 : 0.45,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: isSelected
-                      ? accentColor.withValues(alpha: isDark ? 0.28 : 0.18)
-                      : Colors.black.withValues(alpha: isDark ? 0.28 : 0.06),
-                  blurRadius: isSelected ? 14 : 8,
-                  offset: const Offset(0, 4),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(8),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 220),
+                decoration: BoxDecoration(
+                  color: baseCardColor,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: activeBorderColor,
+                    width: isSelected ? 1.2 : 0.5,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: isSelected
+                          ? AppTheme.primaryColor.withValues(alpha: isDark ? 0.22 : 0.16)
+                          : Colors.black.withValues(alpha: isDark ? 0.30 : 0.06),
+                      blurRadius: isSelected ? 14 : 8,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(6.5),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  // Layer 1: Ambient showroom radial spotlight behind the vehicle
-                  Positioned(
-                    right: -24,
-                    bottom: -24,
-                    width: 152,
-                    height: 122,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: RadialGradient(
-                          center: const Alignment(0.15, 0.15),
-                          radius: 0.82,
-                          colors: [
-                            accentColor.withValues(alpha: isDark ? 0.26 : 0.16),
-                            accentColor.withValues(alpha: isDark ? 0.08 : 0.04),
-                            Colors.transparent,
-                          ],
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(7.5),
+                  child: Stack(
+                    children: [
+                      // Layer 1: Full-bleed faded corresponding section vehicle background
+                      Positioned.fill(
+                        child: Opacity(
+                          opacity: isDark ? 0.19 : 0.16,
+                          child: Transform.scale(
+                            scale: 1.18,
+                            child: Image.asset(
+                              imageAsset,
+                              fit: BoxFit.cover,
+                              alignment: Alignment.center,
+                              color: isDark ? const Color(0xFFD9D2C5) : null,
+                              colorBlendMode: BlendMode.multiply,
+                              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ),
 
-                  // Layer 2: Corresponding vehicle photographic background (feathered into showroom stage)
-                  Positioned(
-                    right: -12,
-                    bottom: -10,
-                    width: 126,
-                    height: 98,
-                    child: ShaderMask(
-                      shaderCallback: (Rect bounds) {
-                        return const LinearGradient(
-                          begin: Alignment.centerLeft,
-                          end: Alignment.centerRight,
-                          colors: [
-                            Colors.transparent,
-                            Color(0xDDFFFFFF),
-                            Colors.white,
-                          ],
-                          stops: [0.0, 0.34, 0.72],
-                        ).createShader(bounds);
-                      },
-                      blendMode: BlendMode.dstIn,
-                      child: ShaderMask(
-                        shaderCallback: (Rect bounds) {
-                          return const LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.transparent,
-                              Colors.white,
-                              Colors.white,
-                            ],
-                            stops: [0.0, 0.25, 1.0],
-                          ).createShader(bounds);
-                        },
-                        blendMode: BlendMode.dstIn,
-                        child: Container(
-                          decoration: isDark
-                              ? BoxDecoration(
-                                  gradient: RadialGradient(
-                                    center: const Alignment(0.1, 0.1),
-                                    radius: 0.75,
-                                    colors: [
-                                      Color.lerp(const Color(0xFFD8D3C8), accentColor, 0.18)!,
-                                      Color.lerp(const Color(0xFF47433D), accentColor, 0.12)!,
-                                      const Color(0xFF151414),
+                      // Layer 2: Soft tonal fade veil blending the picture cleanly into card surface
+                      Positioned.fill(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: isDark
+                                  ? [
+                                      const Color(0xCC181614),
+                                      Color.lerp(const Color(0xA6181614), accentColor, isSelected ? 0.09 : 0.03)!,
+                                      const Color(0xDB141210),
+                                    ]
+                                  : [
+                                      const Color(0xD9FFFFFF),
+                                      Color.lerp(const Color(0xB8FAF7F2), accentColor, isSelected ? 0.07 : 0.03)!,
+                                      const Color(0xE0F6F2EA),
+                                    ],
+                            ),
+                          ),
+                        ),
+                      ),
+
+                      // Layer 3: Structured card content matching executive fleet layout
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 14, 12, 11),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            // Top Row: Framed Fleet Icon Box + Live ETA Dot
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Container(
+                                  width: 34,
+                                  height: 34,
+                                  decoration: BoxDecoration(
+                                    color: accentColor.withValues(alpha: isDark ? 0.12 : 0.10),
+                                    borderRadius: BorderRadius.circular(7),
+                                    border: Border.all(
+                                      color: accentColor.withValues(alpha: isSelected ? 0.65 : 0.35),
+                                      width: 0.6,
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    icon,
+                                    size: 18,
+                                    color: isDark
+                                        ? accentColor
+                                        : HSLColor.fromColor(accentColor)
+                                            .withLightness(
+                                              (HSLColor.fromColor(accentColor).lightness - 0.16).clamp(0.18, 0.44),
+                                            )
+                                            .toColor(),
+                                  ),
+                                ),
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        width: 5.5,
+                                        height: 5.5,
+                                        decoration: BoxDecoration(
+                                          color: accentColor,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        etaLabel,
+                                        style: AppTheme.inter(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: isDark
+                                              ? accentColor
+                                              : HSLColor.fromColor(accentColor)
+                                                  .withLightness(
+                                                    (HSLColor.fromColor(accentColor).lightness - 0.16).clamp(0.18, 0.44),
+                                                  )
+                                                  .toColor(),
+                                        ),
+                                      ),
                                     ],
                                   ),
-                                )
-                              : null,
-                          child: Image.asset(
-                            imageAsset,
-                            fit: BoxFit.contain,
-                            alignment: Alignment.bottomRight,
-                            color: isDark
-                                ? Color.lerp(const Color(0xFFE8E4DC), accentColor, 0.10)
-                                : null,
-                            colorBlendMode: BlendMode.multiply,
-                            errorBuilder: (_, __, ___) => Align(
-                              alignment: Alignment.bottomRight,
-                              child: Padding(
-                                padding: const EdgeInsets.all(14),
-                                child: Icon(
-                                  icon,
-                                  size: 56,
-                                  color: accentColor.withValues(alpha: 0.25),
                                 ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-
-                  // Layer 3: Directional typography protection scrim on left & top
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.centerLeft,
-                        end: Alignment.centerRight,
-                        stops: const [0.0, 0.56, 1.0],
-                        colors: isDark
-                            ? [
-                                const Color(0xEE141313),
-                                const Color(0x99141313),
-                                Colors.transparent,
-                              ]
-                            : [
-                                const Color(0xEEFFFFFF),
-                                const Color(0x88FAF7F2),
-                                Colors.transparent,
                               ],
-                      ),
-                    ),
-                  ),
-
-                  // Layer 4: Crisp selected accent hairline along the top edge
-                  if (isSelected)
-                    Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      height: 2,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              accentColor,
-                              accentColor.withValues(alpha: 0.25),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-
-                  // Layer 5: Structured foreground fleet details & recreated micro-CTA
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(11, 10, 10, 10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Top Row: Micro tag + Capacity / Selected Indicator
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
-                              decoration: BoxDecoration(
-                                color: accentColor.withValues(alpha: isDark ? 0.18 : 0.13),
-                                borderRadius: BorderRadius.circular(3.5),
-                                border: Border.all(
-                                  color: accentColor.withValues(alpha: 0.45),
-                                  width: 0.4,
-                                ),
-                              ),
-                              child: Text(
-                                tag,
-                                style: AppTheme.inter(
-                                  fontSize: 8.5,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 0.6,
-                                  color: isDark
-                                      ? Color.lerp(accentColor, Colors.white, 0.22)!
-                                      : HSLColor.fromColor(accentColor)
-                                          .withLightness(
-                                              (HSLColor.fromColor(accentColor).lightness - 0.16).clamp(0.15, 0.45))
-                                          .toColor(),
-                                ),
-                              ),
                             ),
-                            if (isSelected)
-                              Container(
-                                width: 18,
-                                height: 18,
-                                decoration: BoxDecoration(
-                                  color: accentColor,
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: const Icon(
-                                  Icons.check_rounded,
-                                  size: 12,
-                                  color: Color(0xFF141000),
-                                ),
-                              )
-                            else
-                              Text(
-                                capacityLabel,
-                                style: AppTheme.inter(
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: isDark
-                                      ? Colors.white.withValues(alpha: 0.58)
-                                      : Colors.black54,
-                                ),
+                            const SizedBox(height: 11),
+
+                            // Fleet Title & Tagline
+                            Text(
+                              title,
+                              style: AppTheme.inter(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.25,
+                                color: onSurfaceColor,
                               ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              subtitle,
+                              style: AppTheme.inter(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w500,
+                                color: subtitleColor,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(height: 11),
+
+                            // Hairline Divider
+                            Container(
+                              height: 0.5,
+                              color: isSelected
+                                  ? AppTheme.primaryColor.withValues(alpha: 0.30)
+                                  : (isDark
+                                      ? Colors.white.withValues(alpha: 0.12)
+                                      : AppTheme.porcelainOutline),
+                            ),
+                            const SizedBox(height: 10),
+
+                            // Bottom Row: Gold Fare + Capacity / Tier Badge
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Text(
+                                  priceLabel,
+                                  style: AppTheme.inter(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.2,
+                                    color: fareColor,
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4.5),
+                                  decoration: BoxDecoration(
+                                    gradient: isSelected
+                                        ? const LinearGradient(
+                                            begin: Alignment.topLeft,
+                                            end: Alignment.bottomRight,
+                                            colors: [
+                                              Color(0xFFF3D27A),
+                                              Color(0xFFD4AF37),
+                                              Color(0xFFB89028),
+                                            ],
+                                          )
+                                        : null,
+                                    color: isSelected
+                                        ? null
+                                        : (isDark
+                                            ? Colors.white.withValues(alpha: 0.05)
+                                            : const Color(0xFFF4F1EC)),
+                                    borderRadius: BorderRadius.circular(4.5),
+                                    border: Border.all(
+                                      color: isSelected
+                                          ? const Color(0xFFFFE59E).withValues(alpha: 0.6)
+                                          : (isDark
+                                              ? Colors.white.withValues(alpha: 0.14)
+                                              : AppTheme.porcelainOutline),
+                                      width: 0.45,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    capacityLabel,
+                                    style: AppTheme.inter(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: isSelected
+                                          ? const Color(0xFF1C1400)
+                                          : (isDark ? const Color(0xFFD0CBC2) : AppTheme.porcelainTextPrimary),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ],
                         ),
-                        const SizedBox(height: 8),
-
-                        // Fleet Title & Subtitle
-                        Text(
-                          title,
-                          style: AppTheme.inter(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.2,
-                            color: onSurfaceColor,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const SizedBox(height: 2),
-                        SizedBox(
-                          width: 112,
-                          child: Text(
-                            subtitle,
-                            style: AppTheme.inter(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w500,
-                              color: isDark ? AppTheme.warmStone : Colors.black54,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const Spacer(),
-
-                        // Bottom-left recreated compact action button
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4.5),
-                          decoration: BoxDecoration(
-                            gradient: isSelected
-                                ? LinearGradient(
-                                    colors: [
-                                      Color.lerp(accentColor, Colors.white, 0.20)!,
-                                      accentColor,
-                                    ],
-                                  )
-                                : null,
-                            color: isSelected
-                                ? null
-                                : (isDark
-                                    ? Colors.black.withValues(alpha: 0.42)
-                                    : Colors.white.withValues(alpha: 0.86)),
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(
-                              color: isSelected
-                                  ? accentColor
-                                  : accentColor.withValues(alpha: 0.45),
-                              width: 0.4,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                isSelected ? 'SELECTED' : 'SELECT',
-                                style: AppTheme.inter(
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 0.6,
-                                  color: isSelected
-                                      ? const Color(0xFF141000)
-                                      : onSurfaceColor,
-                                ),
-                              ),
-                              const SizedBox(width: 3),
-                              Icon(
-                                isSelected
-                                    ? Icons.bolt_rounded
-                                    : Icons.arrow_forward_rounded,
-                                size: 10.5,
-                                color: isSelected
-                                    ? const Color(0xFF141000)
-                                    : accentColor,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ),
-        ),
+
+          // Floating Top-Right Category Pill Overlapping Card Edge
+          Positioned(
+            top: -10,
+            right: 6,
+            child: IgnorePointer(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3.5),
+                decoration: BoxDecoration(
+                  gradient: isSelected
+                      ? const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            Color(0xFFF3D27A),
+                            Color(0xFFD4AF37),
+                            Color(0xFFB89028),
+                          ],
+                        )
+                      : null,
+                  color: isSelected
+                      ? null
+                      : Color.lerp(
+                          isDark ? const Color(0xFF161514) : Colors.white,
+                          accentColor,
+                          isDark ? 0.24 : 0.16,
+                        ),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: isSelected
+                        ? const Color(0xFFFFE59E).withValues(alpha: 0.7)
+                        : accentColor.withValues(alpha: 0.55),
+                    width: 0.55,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: isDark ? 0.38 : 0.10),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Text(
+                  tag,
+                  style: AppTheme.inter(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.2,
+                    color: isSelected
+                        ? const Color(0xFF1C1400)
+                        : (isDark
+                            ? Color.lerp(accentColor, Colors.white, 0.35)!
+                            : HSLColor.fromColor(accentColor)
+                                .withLightness(
+                                  (HSLColor.fromColor(accentColor).lightness - 0.18).clamp(0.16, 0.42),
+                                )
+                                .toColor()),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
