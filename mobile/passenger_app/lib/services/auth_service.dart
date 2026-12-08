@@ -336,15 +336,26 @@ class AuthService {
     }
   }
 
+  String _extractApiMessage(dynamic data, String fallback) {
+    if (data is Map && data['message'] != null) {
+      final msg = data['message'];
+      if (msg is List) return msg.join(' ');
+      return msg.toString();
+    }
+    return fallback;
+  }
+
   Future<AuthResult> forgotPassword(String identifier) async {
     try {
-      final isEmail = RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(identifier);
-      
-      final Map<String, dynamic> body = {};
+      final clean = identifier.trim();
+      final isEmail = RegExp(r'^[\w\-\.\+]+@([\w\-]+\.)+[\w\-]{2,}$').hasMatch(clean);
+      final compactPhone = clean.replaceAll(RegExp(r'[\s\-().]'), '');
+
+      final Map<String, dynamic> body = {'identifier': isEmail ? clean.toLowerCase() : compactPhone};
       if (isEmail) {
-        body['email'] = identifier;
+        body['email'] = clean.toLowerCase();
       } else {
-        body['phone'] = identifier.replaceAll(RegExp(r'\s+'), '');
+        body['phone'] = compactPhone;
       }
 
       final response = await http
@@ -353,48 +364,68 @@ class AuthService {
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode(body),
           )
-          .timeout(const Duration(seconds: 10));
+          .timeout(const Duration(seconds: 15));
 
       final data = jsonDecode(response.body);
 
       if (response.statusCode == 200 || response.statusCode == 201) {
-        return AuthResult(isSignedIn: false, user: data);
+        return AuthResult(
+          isSignedIn: false,
+          user: data is Map<String, dynamic> ? data : {'message': data.toString()},
+        );
       } else {
         return AuthResult(
           isSignedIn: false,
-          error: data['message']?.toString() ?? 'Failed to request reset',
+          error: _extractApiMessage(data, 'Failed to request password reset'),
         );
       }
     } catch (e) {
-      return AuthResult(isSignedIn: false, error: 'Connection error: $e');
+      return AuthResult(isSignedIn: false, error: 'Connection error. Please check your network and try again.');
     }
   }
 
-  Future<AuthResult> resetPassword(String token, String newPassword) async {
+  Future<AuthResult> resetPassword(
+    String tokenOrOtp,
+    String newPassword, {
+    String? identifier,
+  }) async {
     try {
+      final cleanCode = tokenOrOtp.trim();
+      final isOtp = RegExp(r'^\d{6}$').hasMatch(cleanCode);
+      final Map<String, dynamic> body = {
+        'token': cleanCode,
+        'newPassword': newPassword,
+      };
+      if (isOtp) {
+        body['otp'] = cleanCode;
+      }
+      if (identifier != null && identifier.trim().isNotEmpty) {
+        body['identifier'] = identifier.trim();
+      }
+
       final response = await http
           .post(
             Uri.parse('$baseUrl/auth/reset-password'),
             headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'token': token,
-              'newPassword': newPassword,
-            }),
+            body: jsonEncode(body),
           )
-          .timeout(const Duration(seconds: 10));
+          .timeout(const Duration(seconds: 15));
 
       final data = jsonDecode(response.body);
 
       if (response.statusCode == 200 || response.statusCode == 201) {
-        return AuthResult(isSignedIn: false, user: data);
+        return AuthResult(
+          isSignedIn: false,
+          user: data is Map<String, dynamic> ? data : {'message': data.toString()},
+        );
       } else {
         return AuthResult(
           isSignedIn: false,
-          error: data['message']?.toString() ?? 'Failed to reset password',
+          error: _extractApiMessage(data, 'Failed to reset password'),
         );
       }
     } catch (e) {
-      return AuthResult(isSignedIn: false, error: 'Connection error: $e');
+      return AuthResult(isSignedIn: false, error: 'Connection error. Please check your network and try again.');
     }
   }
 

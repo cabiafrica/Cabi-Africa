@@ -27,6 +27,10 @@ export async function sendEmailMessage(params: {
     const from = process.env.SMTP_FROM || 'CABI Africa <no-reply@cabi.africa>';
 
     if (!host || !user || !pass) {
+        if (process.env.NODE_ENV === 'production') {
+            console.warn(`[Email Not Configured] SMTP_* missing; skipped live email to ${params.to} (content redacted).`);
+            return { delivered: false, mode: 'sandbox' };
+        }
         console.log(`[Email Sandbox] To: ${params.to} | Subject: ${params.subject}\n${params.text || ''}`);
         return { delivered: true, mode: 'sandbox' };
     }
@@ -74,6 +78,10 @@ export async function sendSmsMessage(
     const formattedPhone = formatToE164(phone);
 
     if (!username || !apiKey) {
+        if (process.env.NODE_ENV === 'production') {
+            console.warn(`[SMS Not Configured] AT_USERNAME/AT_API_KEY missing; skipped live SMS to ${formattedPhone} (content redacted).`);
+            return { delivered: false, mode: 'sandbox' };
+        }
         console.log(`[SMS Sandbox] To: ${formattedPhone} | Message: ${message}`);
         return { delivered: true, mode: 'sandbox' };
     }

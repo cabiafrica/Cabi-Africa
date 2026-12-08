@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { useParams, useNavigate, Link as RouterLink } from 'react-router-dom';
+import { useParams, useSearchParams, useNavigate, Link as RouterLink } from 'react-router-dom';
 import {
   Box,
   Button,
@@ -23,7 +23,11 @@ import VisibilityOff from '@mui/icons-material/VisibilityOff';
 import { resetPassword } from './api/authService';
 
 export const ResetPasswordPage = () => {
-  const { token } = useParams<{ token: string }>();
+  const { token: paramToken } = useParams<{ token: string }>();
+  const [searchParams] = useSearchParams();
+  const urlToken = paramToken || searchParams.get('token') || '';
+  const [tokenInput, setTokenInput] = useState(urlToken);
+  const [identifierInput, setIdentifierInput] = useState(searchParams.get('email') || '');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [validation, setValidation] = useState({
@@ -57,17 +61,25 @@ export const ResetPasswordPage = () => {
     setSuccessMessage(null);
 
     try {
-      if (!token) {
-        throw new Error('Reset token is missing from the URL.');
+      const activeToken = (urlToken || tokenInput).trim();
+      if (!activeToken) {
+        throw new Error('Please enter the reset token or 6-digit verification code.');
       }
-      // In a real app, this would call the backend.
-      // await resetPassword(token, password);
-      console.log(`[Mock] Password reset submitted for token ${token}`);
-      setSuccessMessage('Your password has been reset successfully. You will be redirected to login shortly.');
-      
-      setTimeout(() => navigate('/login'), 4000);
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Failed to reset password. The link may be invalid or expired.');
+      if (/^\d{6}$/.test(activeToken) && !identifierInput.trim()) {
+        throw new Error('Please enter your account email address to verify the 6-digit code.');
+      }
+      const response = await resetPassword(activeToken, password, identifierInput.trim() || undefined);
+      setSuccessMessage(
+        response?.message ||
+          'Your password has been reset successfully. You will be redirected to login shortly.'
+      );
+      setTimeout(() => navigate('/login'), 3000);
+    } catch (err: unknown) {
+      const apiMsg = (err as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message;
+      const resolvedMsg = Array.isArray(apiMsg)
+        ? apiMsg.join(' ')
+        : apiMsg || (err instanceof Error ? err.message : 'Failed to reset password. The link or code may be invalid or expired.');
+      setError(resolvedMsg);
     } finally {
       setLoading(false);
     }
@@ -108,6 +120,25 @@ export const ResetPasswordPage = () => {
           <Alert severity="success">{successMessage}</Alert>
         ) : (
           <>
+            {!urlToken && (
+              <>
+                <TextField
+                  label="Account Email"
+                  type="email"
+                  value={identifierInput}
+                  onChange={(e) => setIdentifierInput(e.target.value)}
+                  fullWidth
+                  placeholder="admin@cabi.africa"
+                />
+                <TextField
+                  label="Reset Token or 6-Digit Code"
+                  value={tokenInput}
+                  onChange={(e) => setTokenInput(e.target.value)}
+                  required
+                  fullWidth
+                />
+              </>
+            )}
             <TextField
               label="New Password"
               type={showPassword ? 'text' : 'password'}

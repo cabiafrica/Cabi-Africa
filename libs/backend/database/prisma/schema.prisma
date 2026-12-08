@@ -34,7 +34,10 @@ model User {
   forgotEmailOtp         String?
   forgotEmailOtpExpires  DateTime?
   resetPasswordToken     String?
+  resetPasswordOtpHash   String?
   resetPasswordExpires   DateTime?
+  resetPasswordAttempts  Int                        @default(0)
+  passwordChangedAt      DateTime?
   phoneOtpCode           String?
   phoneOtpExpires        DateTime?
   isTwoFactorEnabled     Boolean                    @default(false)
@@ -91,6 +94,7 @@ model User {
   @@index([phone])
   @@index([lastActiveAt])
   @@index([isTwoFactorEnabled])
+  @@index([resetPasswordToken])
   @@map("users")
 }
 

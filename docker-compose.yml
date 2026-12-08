@@ -119,6 +119,16 @@ services:
       JWT_SECRET: ${JWT_SECRET:-cabi-production-jwt-secret-minimum-32-chars-long-secure-key-2026}
       JWT_EXPIRATION: ${JWT_EXPIRATION:-24h}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:-internal-service-api-key-cabi-africa-production-2026}
+      SITE_URL: ${SITE_URL:-https://cabi.africa}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-"Cabi Africa" <no-reply@cabi.africa>}
+      AT_USERNAME: ${AT_USERNAME:-}
+      AT_API_KEY: ${AT_API_KEY:-}
+      AT_SENDER_ID: ${AT_SENDER_ID:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -211,6 +221,15 @@ services:
       JWT_SECRET: ${JWT_SECRET:-cabi-production-jwt-secret-minimum-32-chars-long-secure-key-2026}
       PORT: 8080
       UPLOAD_STORAGE_DIR: /data/uploads
+      NEXT_PUBLIC_SITE_URL: ${SITE_URL:-https://cabi.africa}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-CABI Africa <no-reply@cabi.africa>}
+      AT_USERNAME: ${AT_USERNAME:-}
+      AT_API_KEY: ${AT_API_KEY:-}
+      AT_SENDER_ID: ${AT_SENDER_ID:-}
     volumes:
       - uploads_data:/data/uploads
     depends_on:

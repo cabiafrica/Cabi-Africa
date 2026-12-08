@@ -61,8 +61,14 @@ export class ProductionSmsProvider implements SmsProvider {
       }
     }
 
-    // Local / Sandbox Fallback Logger
-    this.logger.log(`📱 [SMS DISPATCH] To: ${formattedPhone} | Message: ${message}`);
+    // Local / Sandbox Fallback Logger (never log plaintext OTPs or tokens in production)
+    if (process.env.NODE_ENV === 'production') {
+      this.logger.warn(
+        `📱 [SMS NOT CONFIGURED] AT_USERNAME/AT_API_KEY missing; skipped live SMS to ${formattedPhone} (content redacted).`,
+      );
+      return { success: false, error: 'SMS provider not configured', messageId: `unconfigured_sms_${Date.now()}` };
+    }
+    this.logger.log(`📱 [SMS SANDBOX] To: ${formattedPhone} | Message: ${message}`);
     return { success: true, messageId: `mock_sms_${Date.now()}` };
   }
 
@@ -97,6 +103,11 @@ export class ProductionEmailProvider implements EmailProvider {
             auth: { user, pass },
           });
           this.logger.log(`[EmailProvider] Configured live SMTP transport (${host}:${port})`);
+        } else if (process.env.NODE_ENV === 'production') {
+          this.transporter = nodemailer.createTransport({ jsonTransport: true });
+          this.logger.warn(
+            '[EmailProvider] SMTP_HOST/SMTP_USER/SMTP_PASS not configured in production; emails will not be delivered externally.',
+          );
         } else {
           try {
             const testAccount = await nodemailer.createTestAccount();

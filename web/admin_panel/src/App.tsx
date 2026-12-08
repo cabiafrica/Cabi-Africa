@@ -2,6 +2,8 @@ import { useState, useEffect, useMemo, lazy, Suspense, ReactNode } from 'react';
 import { useLocation, Routes, Route, useNavigate, Navigate } from 'react-router-dom';
 import { useAuth } from './hooks/useAuth';
 import { LoginPage } from './pages/LoginPage';
+import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
+import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import cabiLogo from './assets/cabi_logo_white.png';
 import { Header } from './components/layout/Header';
 import { CommandPalette, CommandItem } from './components/layout/CommandPalette';
@@ -342,7 +344,16 @@ function App() {
     );
   }
 
-  if (!isAuthenticated || user?.identityVerified !== true) return <LoginPage />;
+  if (!isAuthenticated || user?.identityVerified !== true) {
+    return (
+      <Routes>
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
+        <Route path="*" element={<LoginPage />} />
+      </Routes>
+    );
+  }
 
   const toggleMenu = (label: string) => {
     setExpandedMenus(prev =>

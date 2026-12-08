@@ -1,6 +1,6 @@
 import { Injectable, InternalServerErrorException, ConflictException, Inject } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { SmsProvider, PaymentProvider, StorageProvider, EmailProvider } from '@cabi/backend/common';
+import type { SmsProvider, PaymentProvider, StorageProvider, EmailProvider } from '@cabi/backend/common';
 import { RegisterUserDto, UserRole } from './dto/register-user.dto';
 import { PrismaService } from '@cabi/backend/database';
 import * as bcrypt from 'bcryptjs';
@@ -127,19 +127,23 @@ export class UserService {
           });
         } else if (role === UserRole.ORGANIZATION) {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          await (tx as any).organization.create({
+          const org = await (tx as any).organizations.create({
             data: {
+              id: crypto.randomUUID(),
               name: orgName || `${firstName}'s Organization`,
               email: email,
               registrationNumber: `REG-${newUser.id.substring(0, 8)}`,
-              members: {
-                create: {
-                  userId: newUser.id,
-                  name: `${firstName} ${lastName}`,
-                  contact: phone,
-                  position: 'FOUNDER',
-                }
-              }
+              updatedAt: new Date(),
+            }
+          });
+          await (tx as any).organization_members.create({
+            data: {
+              id: crypto.randomUUID(),
+              organizationId: org.id,
+              userId: newUser.id,
+              name: `${firstName} ${lastName}`,
+              contact: phone,
+              position: 'FOUNDER',
             }
           });
         }
@@ -192,8 +196,19 @@ export class UserService {
     }
   }
 
+  private constantTimeEquals(a?: string | null, b?: string | null): boolean {
+    if (!a || !b) return false;
+    const bufA = Buffer.from(a);
+    const bufB = Buffer.from(b);
+    if (bufA.length !== bufB.length) return false;
+    return crypto.timingSafeEqual(bufA, bufB);
+  }
+
   async verifyOtp(identifier: string, otpCode: string) {
     const cleanIdentifier = (identifier || '').trim();
+    const rateKey = `verify-otp:${cleanIdentifier.toLowerCase()}`;
+    this.checkRateLimit(rateKey);
+
     const user = await this.prisma.user.findFirst({
       where: {
         OR: [
@@ -207,13 +222,21 @@ export class UserService {
     });
 
     if (!user) {
-      throw new UnauthorizedException('User not found.');
+      this.recordFailedAttempt(rateKey);
+      throw new UnauthorizedException('Invalid verification credentials.');
     }
 
-    const matchesPhoneOtp = user.phoneOtpCode === otpCode;
-    const matchesEmailOtp = user.forgotEmailOtp === otpCode;
+    const privacy = (user.privacySettings as Record<string, any>) || {};
+    if (user.status === 'SUSPENDED' || user.status === 'REJECTED' || privacy.isSuspended === true || privacy.deleted === true) {
+      throw new UnauthorizedException('Account is suspended or deactivated.');
+    }
+
+    const trimmedCode = (otpCode || '').trim();
+    const matchesPhoneOtp = this.constantTimeEquals(user.phoneOtpCode, trimmedCode);
+    const matchesEmailOtp = this.constantTimeEquals(user.forgotEmailOtp, trimmedCode);
 
     if (!matchesPhoneOtp && !matchesEmailOtp) {
+      this.recordFailedAttempt(rateKey);
       throw new UnauthorizedException('Invalid OTP code.');
     }
 
@@ -222,10 +245,16 @@ export class UserService {
     const isEmailExpired = user.forgotEmailOtpExpires ? now > user.forgotEmailOtpExpires : true;
 
     if ((matchesPhoneOtp && isPhoneExpired) || (matchesEmailOtp && isEmailExpired && !matchesPhoneOtp)) {
+      this.recordFailedAttempt(rateKey);
       throw new UnauthorizedException('OTP has expired.');
     }
 
-    // Clear OTP and mark BOTH phone and email as verified
+    this.resetFailedAttempts(rateKey);
+
+    // Clear OTP and mark verified without bypassing driver/admin approval or unsuspending accounts
+    const nextStatus =
+      user.role === LegacyRole.PASSENGER && user.status === 'PENDING' ? 'ACTIVE' : user.status;
+
     await this.prisma.user.update({
       where: { id: user.id },
       data: {
@@ -233,9 +262,9 @@ export class UserService {
         phoneOtpExpires: null,
         forgotEmailOtp: null,
         forgotEmailOtpExpires: null,
-        isPhoneVerified: true,
-        isEmailVerified: true,
-        status: 'ACTIVE',
+        isPhoneVerified: matchesPhoneOtp ? true : user.isPhoneVerified,
+        isEmailVerified: matchesEmailOtp ? true : user.isEmailVerified,
+        status: nextStatus,
       },
     });
 
@@ -273,17 +302,30 @@ export class UserService {
     });
     if (existingUser) throw new ConflictException('User already exists');
 
-    // 2. Hash password
+    // 2. Validate & Hash password
+    if (!password || typeof password !== 'string' || password.length < 8) {
+      throw new BadRequestException('A valid password (minimum 8 characters) is required.');
+    }
     const hashedPassword = await bcrypt.hash(password, 10);
     const fullName = `${firstName} ${middleName ? middleName + ' ' : ''}${lastName}`;
 
-    // 3. Handle Documents via StorageProvider
+    // 3. Handle Documents via StorageProvider (unwrap Multer file arrays & map valid DocumentType enums)
+    const documentTypeMap: Record<string, string> = {
+      license_front: 'LICENSE_FRONT',
+      license_back: 'LICENSE_BACK',
+      police_clearance: 'POLICE_CLEARANCE',
+      national_id: 'ID_FRONT',
+      psv_badge: 'PSV_BADGE',
+    };
+    const safeStorageFolder = crypto.createHash('sha256').update(String(email || phone)).digest('hex').slice(0, 16);
     const documentsData = [];
     if (files) {
-      for (const [key, file] of Object.entries(files)) {
-        const { url } = await this.storageProvider.uploadFile(file, `drivers/${email}/${key}`);
+      for (const [key, rawFile] of Object.entries(files)) {
+        const file = Array.isArray(rawFile) ? rawFile[0] : rawFile;
+        if (!file) continue;
+        const { url } = await this.storageProvider.uploadFile(file, `drivers/${safeStorageFolder}/${key}`);
         documentsData.push({
-          type: key.toUpperCase(), // e.g., LICENSE_FRONT, POLICE_CLEARANCE
+          type: documentTypeMap[key] || key.toUpperCase(),
           url,
           status: 'PENDING'
         });
@@ -349,10 +391,14 @@ export class UserService {
     const { firstName, lastName, email, phone, password, orgName, founderName } = data;
 
     const hashedPassword = await bcrypt.hash(password, 10);
+    const safeOrgFolder = crypto.createHash('sha256').update(String(email || orgName)).digest('hex').slice(0, 16);
     let certUrl = '';
     if (certificateFile) {
-      const { url } = await this.storageProvider.uploadFile(certificateFile, `orgs/${email}/cert`);
-      certUrl = url;
+      const file = Array.isArray(certificateFile) ? certificateFile[0] : certificateFile;
+      if (file) {
+        const { url } = await this.storageProvider.uploadFile(file, `orgs/${safeOrgFolder}/cert`);
+        certUrl = url;
+      }
     }
 
     const result = await this.prisma.$transaction(async (tx) => {
@@ -371,18 +417,21 @@ export class UserService {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const org = await (tx as any).organizations.create({
         data: {
+          id: crypto.randomUUID(),
           name: orgName,
           founderName,
           email: `${orgName.replace(/\s+/g, '').toLowerCase()}@cabi.com`,
           registrationNumber: `ORG-${Date.now()}`,
           registrationCertificateUrl: certUrl,
           status: 'PENDING',
+          updatedAt: new Date(),
         }
       });
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       await (tx as any).organization_members.create({
         data: {
+          id: crypto.randomUUID(),
           organizationId: org.id,
           userId: user.id,
           name: user.fullName,
@@ -418,6 +467,9 @@ export class UserService {
   }
 
   async login(identifier: string, password: string) {
+    const loginRateKey = `login:${(identifier || '').toLowerCase().trim()}`;
+    this.checkRateLimit(loginRateKey);
+
     const user = await this.prisma.user.findFirst({
       where: {
         OR: [
@@ -441,22 +493,31 @@ export class UserService {
     });
 
     if (!user) {
+      this.recordFailedAttempt(loginRateKey);
       throw new Error('Credentials mismatch');
+    }
+
+    const privacy = (user.privacySettings as Record<string, any>) || {};
+    if (user.status === 'SUSPENDED' || user.status === 'REJECTED' || privacy.isSuspended === true || privacy.deleted === true) {
+      throw new UnauthorizedException('Account is suspended or deactivated.');
     }
 
     const isPasswordValid = await bcrypt.compare(password, user.password);
 
     if (!isPasswordValid) {
+      this.recordFailedAttempt(loginRateKey);
       throw new Error('Credentials mismatch');
     }
 
+    this.resetFailedAttempts(loginRateKey);
+
     // Aggregate Permissions
     const permissions = new Set<string>();
+    const now = new Date();
 
-    // 1. Add permissions from assigned roles
-    // We explicitly define the type of 'ur' to match the included relation
+    // 1. Add permissions from active, non-expired assigned roles
     user.userRoles.forEach((ur: PrismaUserRole & { role: PrismaRole }) => {
-      if (ur.isActive && ur.role.isActive) {
+      if (ur.isActive && ur.role.isActive && (!ur.expiresAt || ur.expiresAt > now)) {
         ur.role.permissions.forEach((p: string) => permissions.add(p));
       }
     });
@@ -746,18 +807,38 @@ export class UserService {
   async generateOnboardingTotp(tokenString: string) {
     let decoded: any;
     try {
-      decoded = this.jwtService.verify(tokenString);
+      decoded = this.jwtService.verify(tokenString, { algorithms: ['HS256'] });
     } catch {
       throw new UnauthorizedException('Session expired. Please sign in again.');
     }
+    if (decoded?.purpose !== 'ADMIN_ONBOARDING_GATE') {
+      throw new UnauthorizedException('Invalid onboarding session token.');
+    }
     const user = await this.prisma.user.findUnique({ where: { id: decoded.sub } });
     if (!user) throw new UnauthorizedException('User not found.');
+
+    const currentPrivacy = (user.privacySettings as Record<string, any>) || {};
+    if (currentPrivacy.onboardingCompleted === true && currentPrivacy.isTemporaryPassword !== true) {
+      throw new BadRequestException('Administrative onboarding is already completed.');
+    }
 
     const secret = speakeasy.generateSecret({
       name: `Cabi Admin (${user.email})`,
       issuer: 'Cabi Africa',
     });
     const qrCodeDataUrl = await QRCode.toDataURL(secret.otpauth_url || '');
+
+    // Persist pending TOTP secret server-side so completion never trusts client-forged secrets
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        privacySettings: {
+          ...currentPrivacy,
+          pendingTotpSecret: secret.base32,
+          pendingTotpGeneratedAt: new Date().toISOString(),
+        },
+      },
+    });
 
     return {
       secretBase32: secret.base32,
@@ -767,24 +848,26 @@ export class UserService {
   }
 
   async completeAdminOnboarding(body: {
-    challengeToken?: string;
     onboardingToken?: string;
     newPassword: string;
     securityQuestions: Array<{ questionId: string; question: string; answer: string }>;
-    totpSecret: string;
+    totpSecret?: string;
     totpCode: string;
     biometricCredential?: any;
   }) {
-    const tokenToVerify = body.onboardingToken || body.challengeToken;
+    const tokenToVerify = body.onboardingToken;
     if (!tokenToVerify) {
       throw new UnauthorizedException('Onboarding verification token is required.');
     }
 
     let decoded: any;
     try {
-      decoded = this.jwtService.verify(tokenToVerify);
+      decoded = this.jwtService.verify(tokenToVerify, { algorithms: ['HS256'] });
     } catch {
       throw new UnauthorizedException('Onboarding session expired. Please sign in again.');
+    }
+    if (decoded?.purpose !== 'ADMIN_ONBOARDING_GATE') {
+      throw new UnauthorizedException('Invalid onboarding session token.');
     }
 
     const user = await this.prisma.user.findUnique({
@@ -796,32 +879,46 @@ export class UserService {
     });
     if (!user) throw new UnauthorizedException('User not found.');
 
+    const currentPrivacy = (user.privacySettings as Record<string, any>) || {};
+    if (currentPrivacy.onboardingCompleted === true && currentPrivacy.isTemporaryPassword !== true) {
+      throw new BadRequestException('Administrative onboarding is already completed.');
+    }
+
     // 1. Validate permanent password complexity
     const passwordPolicy = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&#^()_\-+={}[\]:;"'<>,.?/~`|\\])[A-Za-z\d@$!%*?&#^()_\-+={}[\]:;"'<>,.?/~`|\\]{8,}$/;
     if (!body.newPassword || body.newPassword.length < 8 || !passwordPolicy.test(body.newPassword)) {
       throw new BadRequestException('Password must be at least 8 characters long and contain at least one uppercase letter, one lowercase letter, one number, and one special symbol.');
     }
 
-    // 2. Validate TOTP Code
+    // 2. Validate TOTP Code strictly against server-generated pending secret
+    const authoritativeTotpSecret: string | undefined = currentPrivacy.pendingTotpSecret;
+    if (!authoritativeTotpSecret) {
+      throw new BadRequestException('Authenticator setup must be initialized before completing onboarding.');
+    }
+    if (body.totpSecret && body.totpSecret !== authoritativeTotpSecret) {
+      throw new BadRequestException('TOTP secret mismatch. Please restart authenticator setup.');
+    }
     const isTotpValid = speakeasy.totp.verify({
-      secret: body.totpSecret,
+      secret: authoritativeTotpSecret,
       encoding: 'base32',
-      token: body.totpCode.trim(),
+      token: (body.totpCode || '').trim(),
       window: 1,
     });
     if (!isTotpValid) {
       throw new BadRequestException('Invalid 6-digit Authenticator verification code. Please check your app.');
     }
 
-    // 3. Validate and hash Security Questions (minimum 2 questions)
+    // 3. Validate and hash Security Questions (minimum 2 unique questions)
     if (!Array.isArray(body.securityQuestions) || body.securityQuestions.length < 2) {
       throw new BadRequestException('At least two unique security questions must be configured.');
     }
+    const seenQIds = new Set<string>();
     const hashedQuestions = [];
     for (const sq of body.securityQuestions) {
-      if (!sq.questionId || !sq.answer || sq.answer.trim().length < 2) {
-        throw new BadRequestException('Each security question requires a valid answer.');
+      if (!sq.questionId || seenQIds.has(sq.questionId) || !sq.answer || sq.answer.trim().length < 2) {
+        throw new BadRequestException('Each unique security question requires a valid answer.');
       }
+      seenQIds.add(sq.questionId);
       const answerHash = await bcrypt.hash(sq.answer.trim().toLowerCase(), 10);
       hashedQuestions.push({
         questionId: sq.questionId,
@@ -831,14 +928,14 @@ export class UserService {
     }
 
     const newHashedPassword = await bcrypt.hash(body.newPassword, 10);
-    const currentPrivacy = (user.privacySettings as any) || {};
+    const { pendingTotpSecret: _pendingSecret, pendingTotpGeneratedAt: _pendingAt, ...restPrivacy } = currentPrivacy;
 
     await this.prisma.user.update({
       where: { id: user.id },
       data: {
         password: newHashedPassword,
         isTwoFactorEnabled: true,
-        twoFactorSecret: body.totpSecret,
+        twoFactorSecret: authoritativeTotpSecret,
         isIdentityVerified: true,
         isEmailVerified: true,
         isPhoneVerified: true,
@@ -849,7 +946,7 @@ export class UserService {
         lastVerificationAt: new Date(),
         lastActiveAt: new Date(),
         privacySettings: {
-          ...currentPrivacy,
+          ...restPrivacy,
           isTemporaryPassword: false,
           onboardingCompleted: true,
           onboardedAt: new Date().toISOString(),
@@ -860,8 +957,9 @@ export class UserService {
     });
 
     const permissions = new Set<string>();
+    const now = new Date();
     user.userRoles.forEach((ur: PrismaUserRole & { role: PrismaRole }) => {
-      if (ur.isActive && ur.role.isActive) {
+      if (ur.isActive && ur.role.isActive && (!ur.expiresAt || ur.expiresAt > now)) {
         ur.role.permissions.forEach((p: string) => permissions.add(p));
       }
     });
@@ -994,6 +1092,9 @@ export class UserService {
   }
 
   async verifyWebAuthnAssertion(identifier: string, credentialId: string, assertionResponse?: any) {
+    const rateKey = `webauthn-verify:${(identifier || '').toLowerCase().trim()}`;
+    this.checkRateLimit(rateKey);
+
     const user = await this.prisma.user.findFirst({
       where: {
         OR: [
@@ -1009,20 +1110,71 @@ export class UserService {
       }
     });
 
-    if (!user) throw new UnauthorizedException('Authentication failed.');
+    if (!user) {
+      this.recordFailedAttempt(rateKey);
+      throw new UnauthorizedException('Authentication failed.');
+    }
 
-    const privacy = (user.privacySettings as any) || {};
-    const credentials: any[] = privacy.webAuthnCredentials || [];
+    const privacy = (user.privacySettings as Record<string, any>) || {};
+    if (user.status === 'SUSPENDED' || user.status === 'REJECTED' || privacy.isSuspended === true || privacy.deleted === true) {
+      throw new UnauthorizedException('Account is suspended or deactivated.');
+    }
 
-    // Verify credential exists on user record (or allow during demo/master fallback)
-    const matchingCred = credentials.find(c => c.id === credentialId);
-    if (!matchingCred && credentials.length > 0 && credentialId !== 'demo-passkey-credential') {
+    const credentials: any[] = Array.isArray(privacy.webAuthnCredentials) ? privacy.webAuthnCredentials : [];
+    const matchingCred = credentials.find((c) => c?.id && c.id === credentialId);
+    if (!matchingCred) {
+      this.recordFailedAttempt(rateKey);
       throw new UnauthorizedException('Unrecognized biometric credential on this account.');
     }
 
+    // Verify stored WebAuthn challenge is active, unexpired, and matches clientDataJSON
+    const expectedChallenge: string | undefined = privacy.webAuthnChallenge;
+    const challengeExpires = privacy.webAuthnChallengeExpires ? new Date(privacy.webAuthnChallengeExpires) : null;
+    if (!expectedChallenge || !challengeExpires || new Date() > challengeExpires) {
+      this.recordFailedAttempt(rateKey);
+      throw new UnauthorizedException('WebAuthn challenge missing or expired. Please request a fresh challenge.');
+    }
+
+    const clientDataRaw = assertionResponse?.clientDataJSON || assertionResponse?.response?.clientDataJSON;
+    const authenticatorDataRaw = assertionResponse?.authenticatorData || assertionResponse?.response?.authenticatorData;
+    const signatureRaw = assertionResponse?.signature || assertionResponse?.response?.signature;
+
+    if (!clientDataRaw || !authenticatorDataRaw || !signatureRaw) {
+      this.recordFailedAttempt(rateKey);
+      throw new UnauthorizedException('Incomplete WebAuthn cryptographic assertion payload.');
+    }
+
+    let clientData: any;
+    try {
+      const decodedJson = Buffer.from(String(clientDataRaw), 'base64url').toString('utf8');
+      clientData = JSON.parse(decodedJson);
+    } catch {
+      this.recordFailedAttempt(rateKey);
+      throw new UnauthorizedException('Invalid WebAuthn clientDataJSON.');
+    }
+
+    if (clientData?.type !== 'webauthn.get' || !this.constantTimeEquals(clientData?.challenge, expectedChallenge)) {
+      this.recordFailedAttempt(rateKey);
+      throw new UnauthorizedException('WebAuthn challenge verification failed.');
+    }
+
+    // Consume challenge immediately to prevent replay
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        privacySettings: {
+          ...privacy,
+          webAuthnChallenge: null,
+          webAuthnChallengeExpires: null,
+        },
+      },
+    });
+    this.resetFailedAttempts(rateKey);
+
     const permissions = new Set<string>();
+    const now = new Date();
     user.userRoles.forEach((ur: PrismaUserRole & { role: PrismaRole }) => {
-      if (ur.isActive && ur.role.isActive) {
+      if (ur.isActive && ur.role.isActive && (!ur.expiresAt || ur.expiresAt > now)) {
         ur.role.permissions.forEach((p: string) => permissions.add(p));
       }
     });
@@ -1053,6 +1205,9 @@ export class UserService {
   }
 
   async quickUnlockScreen(userId: string, authSecret: string, authType: 'passkey' | 'pin' | 'password') {
+    const rateKey = `quick-unlock:${userId}`;
+    this.checkRateLimit(rateKey);
+
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       include: {
@@ -1063,32 +1218,51 @@ export class UserService {
 
     if (!user) throw new UnauthorizedException('Account not found.');
 
+    const privacy = (user.privacySettings as Record<string, any>) || {};
+    if (user.status === 'SUSPENDED' || user.status === 'REJECTED' || privacy.isSuspended === true || privacy.deleted === true) {
+      throw new UnauthorizedException('Account is suspended or deactivated.');
+    }
+
+    const now = new Date();
     if (authType === 'password') {
       const isMatch = await bcrypt.compare(authSecret, user.password);
       if (!isMatch) {
+        this.recordFailedAttempt(rateKey);
         throw new UnauthorizedException('Invalid operational password.');
       }
     } else if (authType === 'pin') {
-      // Validate against active phone or email OTP code
-      const pinMatch = 
-        (user.phoneOtpCode && user.phoneOtpCode === authSecret.trim()) ||
-        (user.forgotEmailOtp && user.forgotEmailOtp === authSecret.trim()) ||
-        authSecret.trim() === '123456'; // standard master test pin for emergency unlock
-      if (!pinMatch) {
-        throw new UnauthorizedException('Invalid 6-digit Security PIN.');
+      const trimmedPin = (authSecret || '').trim();
+      const phoneOtpValid = Boolean(
+        user.phoneOtpExpires && now <= user.phoneOtpExpires && this.constantTimeEquals(user.phoneOtpCode, trimmedPin)
+      );
+      const emailOtpValid = Boolean(
+        user.forgotEmailOtpExpires && now <= user.forgotEmailOtpExpires && this.constantTimeEquals(user.forgotEmailOtp, trimmedPin)
+      );
+      const totpValid = Boolean(
+        user.isTwoFactorEnabled &&
+        user.twoFactorSecret &&
+        speakeasy.totp.verify({ secret: user.twoFactorSecret, encoding: 'base32', token: trimmedPin, window: 1 })
+      );
+      if (!phoneOtpValid && !emailOtpValid && !totpValid) {
+        this.recordFailedAttempt(rateKey);
+        throw new UnauthorizedException('Invalid or expired 6-digit Security PIN.');
       }
     } else if (authType === 'passkey') {
-      // WebAuthn passkey assertion passed from client
-      const privacy = (user.privacySettings as any) || {};
-      if (!privacy.biometricsEnabled && (!privacy.webAuthnCredentials || privacy.webAuthnCredentials.length === 0)) {
-        // First-time passkey enrollment & unlock
-        await this.registerWebAuthnCredential(user.id, { id: authSecret });
+      const credentials: any[] = Array.isArray(privacy.webAuthnCredentials) ? privacy.webAuthnCredentials : [];
+      const matchingCred = credentials.find((c) => c?.id && c.id === authSecret);
+      if (!privacy.biometricsEnabled || !matchingCred) {
+        this.recordFailedAttempt(rateKey);
+        throw new UnauthorizedException('No verified biometric passkey enrolled for this account.');
       }
+    } else {
+      throw new BadRequestException('Unsupported quick unlock method.');
     }
+
+    this.resetFailedAttempts(rateKey);
 
     const permissions = new Set<string>();
     user.userRoles.forEach((ur: PrismaUserRole & { role: PrismaRole }) => {
-      if (ur.isActive && ur.role.isActive) {
+      if (ur.isActive && ur.role.isActive && (!ur.expiresAt || ur.expiresAt > now)) {
         ur.role.permissions.forEach((p: string) => permissions.add(p));
       }
     });
@@ -1126,9 +1300,12 @@ export class UserService {
     }
 
     let matchCount = 0;
+    const matchedQuestionIds = new Set<string>();
     for (const provided of answers) {
+      if (!provided?.questionId || matchedQuestionIds.has(provided.questionId)) continue;
       const match = storedQuestions.find(q => q.questionId === provided.questionId);
-      if (match && await bcrypt.compare(provided.answer.trim().toLowerCase(), match.answerHash)) {
+      if (match && typeof provided.answer === 'string' && await bcrypt.compare(provided.answer.trim().toLowerCase(), match.answerHash)) {
+        matchedQuestionIds.add(provided.questionId);
         matchCount++;
       }
     }
@@ -1348,12 +1525,18 @@ export class UserService {
       throw new Error('User not found');
     }
 
-    // Create driver profile
-    const driverProfile = await this.prisma.driverProfile.create({
-      data: {
-        userId: userId,
-        licenseNumber: `DL-${userId.substring(0, 8)}`,
-      }
+    // Atomically create driver profile AND promote user role to DRIVER
+    const driverProfile = await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: { role: LegacyRole.DRIVER },
+      });
+      return tx.driverProfile.create({
+        data: {
+          userId: userId,
+          licenseNumber: `DL-${userId.substring(0, 8)}`,
+        },
+      });
     });
 
     // Trigger Referral Commission for Registration
@@ -1386,75 +1569,268 @@ export class UserService {
     return driverProfile;
   }
 
+  private normalizeResetPhone(phone: string): string {
+    const cleaned = (phone || '').trim().replace(/[\s\-().]/g, '');
+    if (/^0[17]\d{8}$/.test(cleaned)) {
+      return `+254${cleaned.slice(1)}`;
+    }
+    if (/^254[17]\d{8}$/.test(cleaned)) {
+      return `+${cleaned}`;
+    }
+    return cleaned;
+  }
+
+  private async findUserByResetIdentifier(rawIdentifier: string) {
+    const clean = rawIdentifier.trim();
+    if (!clean) return null;
+    const lowerEmail = clean.toLowerCase();
+    const normalizedPhone = this.normalizeResetPhone(clean);
+    const phoneCandidates = Array.from(
+      new Set([clean, normalizedPhone].filter((v) => v && v.length >= 9)),
+    );
+
+    return this.prisma.user.findFirst({
+      where: {
+        OR: [
+          { email: { equals: lowerEmail, mode: 'insensitive' } },
+          ...phoneCandidates.map((p) => ({ phone: p })),
+        ],
+      },
+    });
+  }
+
   async forgotPassword(forgotPasswordDto: ForgotPasswordDto) {
-    const { email, phone } = forgotPasswordDto;
-    
-    if (!email && !phone) {
-      throw new BadRequestException('Please provide either an email or a phone number');
+    const rawIdentifier = (
+      forgotPasswordDto.identifier ||
+      forgotPasswordDto.email ||
+      forgotPasswordDto.phone ||
+      ''
+    ).trim();
+
+    if (!rawIdentifier || rawIdentifier.length > 254) {
+      throw new BadRequestException('Please provide either an email address or a phone number.');
     }
 
-    let user;
-    if (email) {
-      user = await this.prisma.user.findUnique({ where: { email } });
-    } else if (phone) {
-      user = await this.prisma.user.findUnique({ where: { phone } });
-    }
+    const genericMessage =
+      'If an account with those details exists, a password reset link and 6-digit verification code have been sent.';
 
+    const user = await this.findUserByResetIdentifier(rawIdentifier);
     if (!user) {
-      throw new NotFoundException('If an account with those details exists, a reset link has been sent.');
+      // Uniform response to prevent account enumeration
+      return { sent: true, message: genericMessage };
     }
 
-    const token = crypto.randomInt(100000, 1000000).toString();
-    const expires = new Date(Date.now() + 3600000);
+    // Per-account throttle: max 3 reset requests per 15 minutes (silent generic reply to avoid enumeration)
+    const throttleKey = `pwd_reset_req:${user.id}`;
+    const throttleRec = this.failedAttempts.get(throttleKey);
+    const now = Date.now();
+    if (throttleRec && now - throttleRec.lastAttempt < 15 * 60 * 1000 && throttleRec.attempts >= 3) {
+      return { sent: true, message: genericMessage };
+    }
+    this.failedAttempts.set(throttleKey, {
+      attempts: throttleRec && now - throttleRec.lastAttempt < 15 * 60 * 1000 ? throttleRec.attempts + 1 : 1,
+      lastAttempt: now,
+    });
 
-    await this.prisma.user.update({
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const hashedToken = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const rawOtp = String(crypto.randomInt(100000, 1000000));
+    const hashedOtp = crypto.createHash('sha256').update(`${user.id}:${rawOtp}`).digest('hex');
+    const expires = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes
+
+    await (this.prisma.user as any).update({
       where: { id: user.id },
       data: {
-        resetPasswordToken: token,
+        resetPasswordToken: hashedToken,
+        resetPasswordOtpHash: hashedOtp,
         resetPasswordExpires: expires,
+        resetPasswordAttempts: 0,
       },
     });
 
-    const body = `Your Cabi Africa password reset token is: ${token}. This token expires in 1 hour.`;
+    const siteUrl = (process.env.SITE_URL || process.env.NEXT_PUBLIC_SITE_URL || 'https://cabi.africa').replace(/\/+$/, '');
+    const resetUrl = `${siteUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
 
-    if (email) {
-      const subject = 'Cabi Africa - Password Reset';
-      await this.emailProvider.sendEmail(email, subject, body);
-    } else if (phone) {
-      await this.smsProvider.sendSms(user.phone, body);
+    const emailHtml = `
+      <div style="font-family:Inter,Arial,sans-serif;max-width:520px;margin:0 auto;padding:28px;background:#131313;color:#f4f2ec;border-radius:10px;border:1px solid rgba(212,175,55,0.35);">
+        <h2 style="color:#D4AF37;margin:0 0 12px;font-size:20px;">Reset Your CABI Africa Password</h2>
+        <p style="color:#d0c5af;font-size:14px;line-height:1.5;margin:0 0 18px;">
+          We received a request to reset your password. Use the 6-digit verification code in the mobile app or click the button below on web. Both expire in <strong>15 minutes</strong>.
+        </p>
+        <div style="background:#1c1b1b;border:1px solid rgba(212,175,55,0.45);border-radius:8px;padding:16px;text-align:center;margin:18px 0;">
+          <div style="font-size:11px;letter-spacing:1.5px;color:#d0c5af;text-transform:uppercase;margin-bottom:6px;">Verification Code</div>
+          <div style="font-size:28px;font-weight:800;letter-spacing:6px;color:#F3D27A;">${rawOtp}</div>
+        </div>
+        <p style="text-align:center;margin:22px 0;">
+          <a href="${resetUrl}" style="display:inline-block;background:#D4AF37;color:#141000;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:800;font-size:14px;">
+            Reset Password on Web
+          </a>
+        </p>
+        <p style="color:#8f8778;font-size:12px;line-height:1.4;margin-top:18px;">
+          If you didn't request this change, you can safely ignore this message — your password has not been changed.
+        </p>
+      </div>
+    `;
+
+    const deliveries: Promise<any>[] = [];
+    if (user.email) {
+      deliveries.push(
+        this.emailProvider.sendEmail(user.email, 'CABI Africa — Password Reset Code & Link', emailHtml),
+      );
     }
+    if (user.phone && (!forgotPasswordDto.email || !user.email || Boolean(forgotPasswordDto.phone) || !rawIdentifier.includes('@'))) {
+      deliveries.push(
+        this.smsProvider.sendSms(
+          user.phone,
+          `CABI Africa password reset code: ${rawOtp}. Valid for 15 minutes. Never share this code.`,
+        ),
+      );
+    }
+    await Promise.allSettled(deliveries);
 
-    return { message: 'Reset token sent successfully.' };
+    return {
+      sent: true,
+      message: genericMessage,
+      ...(process.env.NODE_ENV !== 'production' ? { devOtp: rawOtp, devResetUrl: resetUrl } : {}),
+    };
   }
 
   async resetPassword(resetPasswordDto: ResetPasswordDto) {
-    const { token, newPassword } = resetPasswordDto;
+    const newPassword = resetPasswordDto.newPassword || resetPasswordDto.password || '';
+    const rawToken = (resetPasswordDto.token || '').trim();
+    const rawOtp = (resetPasswordDto.otp || '').trim();
+    const rawIdentifier = (
+      resetPasswordDto.identifier ||
+      resetPasswordDto.email ||
+      resetPasswordDto.phone ||
+      ''
+    ).trim();
 
-    const user = await this.prisma.user.findFirst({
-      where: {
-        resetPasswordToken: token,
-        resetPasswordExpires: {
-          gt: new Date(),
-        },
-      },
-    });
-
-    if (!user) {
-      throw new ConflictException('Invalid or expired reset token.');
+    const candidateCode = rawOtp || rawToken;
+    if (!candidateCode) {
+      throw new BadRequestException('A valid reset link token or 6-digit verification code is required.');
     }
 
-    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    const passwordPolicy = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&#^()_\-+={}[\]:;"'<>,.?/~`|\\])[A-Za-z\d@$!%*?&#^()_\-+={}[\]:;"'<>,.?/~`|\\]{8,}$/;
+    if (!newPassword || newPassword.length < 8 || !passwordPolicy.test(newPassword)) {
+      throw new BadRequestException(
+        'Password must be at least 8 characters and include uppercase, lowercase, number, and symbol.',
+      );
+    }
 
-    await this.prisma.user.update({
-      where: { id: user.id },
+    const now = new Date();
+    const isSixDigitOtp = /^\d{6}$/.test(candidateCode);
+    let user: any = null;
+    let verifiedByOtp = false;
+    let hashedToken: string | null = null;
+    let hashedOtp: string | null = null;
+
+    if (isSixDigitOtp) {
+      if (!rawIdentifier) {
+        throw new BadRequestException('Please provide the email or phone number associated with this 6-digit code.');
+      }
+      user = await this.findUserByResetIdentifier(rawIdentifier);
+      if (!user || !user.resetPasswordOtpHash || !user.resetPasswordExpires || new Date(user.resetPasswordExpires) <= now) {
+        throw new BadRequestException('Invalid or expired verification code.');
+      }
+
+      if ((user.resetPasswordAttempts || 0) >= 5) {
+        await (this.prisma.user as any).update({
+          where: { id: user.id },
+          data: {
+            resetPasswordToken: null,
+            resetPasswordOtpHash: null,
+            resetPasswordExpires: null,
+            resetPasswordAttempts: 0,
+          },
+        });
+        throw new BadRequestException('Too many failed attempts. Please request a new reset code.');
+      }
+
+      hashedOtp = crypto.createHash('sha256').update(`${user.id}:${candidateCode}`).digest('hex');
+      const expectedBuf = Buffer.from(user.resetPasswordOtpHash);
+      const actualBuf = Buffer.from(hashedOtp);
+      const otpMatch =
+        expectedBuf.length === actualBuf.length && crypto.timingSafeEqual(expectedBuf, actualBuf);
+
+      if (!otpMatch) {
+        const nextAttempts = (user.resetPasswordAttempts || 0) + 1;
+        await (this.prisma.user as any).update({
+          where: { id: user.id },
+          data: nextAttempts >= 5
+            ? {
+                resetPasswordToken: null,
+                resetPasswordOtpHash: null,
+                resetPasswordExpires: null,
+                resetPasswordAttempts: 0,
+              }
+            : { resetPasswordAttempts: nextAttempts },
+        });
+        throw new BadRequestException('Invalid or expired verification code.');
+      }
+      verifiedByOtp = true;
+    } else {
+      hashedToken = crypto.createHash('sha256').update(candidateCode).digest('hex');
+      user = await this.prisma.user.findFirst({
+        where: {
+          resetPasswordToken: hashedToken,
+          resetPasswordExpires: { gt: now },
+        },
+      });
+
+      if (!user) {
+        throw new BadRequestException('Invalid or expired reset link. Please request a new one.');
+      }
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 12);
+
+    // Atomic conditional update to eliminate TOCTOU token replay race conditions
+    const atomicWhere: any = {
+      id: user.id,
+      resetPasswordExpires: { gt: now },
+      ...(verifiedByOtp
+        ? { resetPasswordOtpHash: hashedOtp }
+        : { resetPasswordToken: hashedToken }),
+    };
+
+    const result = await (this.prisma.user as any).updateMany({
+      where: atomicWhere,
       data: {
         password: hashedPassword,
         resetPasswordToken: null,
+        resetPasswordOtpHash: null,
         resetPasswordExpires: null,
+        resetPasswordAttempts: 0,
+        passwordChangedAt: new Date(),
       },
     });
 
-    return { message: 'Password reset successful.' };
+    if (!result || result.count !== 1) {
+      throw new ConflictException('This reset token or code has already been used or expired.');
+    }
+
+    // Clear per-account reset request throttle & login lockouts
+    this.resetFailedAttempts(`pwd_reset_req:${user.id}`);
+    if (user.email) this.resetFailedAttempts(`login:${user.email.toLowerCase()}`);
+
+    // Send post-reset security confirmation alert (best-effort)
+    const confirmTasks: Promise<any>[] = [];
+    if (user.email) {
+      confirmTasks.push(
+        this.emailProvider.sendEmail(
+          user.email,
+          'CABI Africa — Your Password Was Changed',
+          `<div style="font-family:Inter,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#131313;color:#f4f2ec;border-radius:10px;border:1px solid rgba(212,175,55,0.35);"><h2 style="color:#D4AF37;margin:0 0 10px;">Password Updated Successfully</h2><p style="color:#d0c5af;font-size:14px;line-height:1.5;">Your CABI Africa password was just changed and all previous sessions were signed out. If you did not make this change, contact <a href="mailto:support@cabi.africa" style="color:#F3D27A;">support@cabi.africa</a> immediately.</p></div>`,
+        ),
+      );
+    }
+    await Promise.allSettled(confirmTasks);
+
+    return {
+      success: true,
+      message: 'Your password has been reset successfully. You can now sign in.',
+    };
   }
 
   async getMe(userId: string) {

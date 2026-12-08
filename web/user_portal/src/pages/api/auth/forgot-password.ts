@@ -25,8 +25,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return;
     }
 
-    const { identifier } = req.body ?? {};
-    const clean = typeof identifier === 'string' ? identifier.trim() : '';
+    const { identifier, email, phone } = req.body ?? {};
+    const raw = identifier ?? email ?? phone;
+    const clean = typeof raw === 'string' ? raw.trim() : '';
     if (!clean || clean.length > 254) {
         return res.status(400).json({ message: 'Please provide your email address or phone number.' });
     }

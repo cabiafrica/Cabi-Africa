@@ -25,14 +25,21 @@ export const ForgotPasswordPage = () => {
     setSuccessMessage(null);
 
     try {
-      // In a real app, for security, the backend should always return success
-      // to prevent email enumeration attacks.
-      // await requestPasswordReset(email);
-      console.log(`[Mock] Password reset requested for ${email}`);
-      setSuccessMessage('If an account with that email exists, a password reset link has been sent.');
-    } catch (err: any) {
-      // This generic message is better for security.
-      setSuccessMessage('If an account with that email exists, a password reset link has been sent.');
+      const response = await requestPasswordReset(email.trim());
+      setSuccessMessage(
+        response?.message ||
+          'If an account with that email exists, a password reset link and 6-digit code have been sent.'
+      );
+    } catch (err: unknown) {
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (status === 429) {
+        setError('Too many reset requests. Please wait a minute and try again.');
+      } else {
+        // Uniform response to prevent account enumeration
+        setSuccessMessage(
+          'If an account with that email exists, a password reset link and 6-digit code have been sent.'
+        );
+      }
     } finally {
       setLoading(false);
     }
@@ -58,7 +65,17 @@ export const ForgotPasswordPage = () => {
         </Typography>
         {error && <Alert severity="error">{error}</Alert>}
         {successMessage ? (
-          <Alert severity="success">{successMessage}</Alert>
+          <>
+            <Alert severity="success">{successMessage}</Alert>
+            <Button
+              component={RouterLink}
+              to={`/reset-password?email=${encodeURIComponent(email.trim())}`}
+              variant="outlined"
+              fullWidth
+            >
+              Enter Verification Code
+            </Button>
+          </>
         ) : (
           <>
             <Typography variant="body2" color="text.secondary" textAlign="center">

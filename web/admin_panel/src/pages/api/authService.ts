@@ -103,13 +103,31 @@ export const loginUser = async (credentials: { email: string; password: string }
     return data;
 };
 
-export const forgotPassword = async (email: string): Promise<{ success: boolean }> => {
-    const { data } = await axios.post(`${API_BASE_URL}/forgot-password`, { email });
+export const forgotPassword = async (email: string): Promise<{ sent?: boolean; success?: boolean; message?: string }> => {
+    const clean = email.trim();
+    const { data } = await axios.post(`${API_BASE_URL}/auth/forgot-password`, {
+        identifier: clean,
+        email: clean,
+    }, {
+        timeout: 10000,
+    });
     return data;
 };
 
-export const resetPassword = async (token: string, password: string): Promise<{ success: boolean }> => {
-    const { data } = await axios.post(`${API_BASE_URL}/reset-password`, { token, password });
+export const resetPassword = async (
+    tokenOrOtp: string,
+    newPassword: string,
+    identifier?: string
+): Promise<{ success?: boolean; message?: string }> => {
+    const cleanCode = tokenOrOtp.trim();
+    const { data } = await axios.post(`${API_BASE_URL}/auth/reset-password`, {
+        token: cleanCode,
+        otp: /^\d{6}$/.test(cleanCode) ? cleanCode : undefined,
+        identifier: identifier?.trim() || undefined,
+        newPassword,
+    }, {
+        timeout: 10000,
+    });
     return data;
 };
 

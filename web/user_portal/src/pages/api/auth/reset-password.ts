@@ -21,8 +21,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return;
     }
 
-    const { token, identifier, otp, password } = req.body ?? {};
-    const pwCheck = validateStrongPassword(password);
+    const { token, identifier, email, phone, otp, password, newPassword } = req.body ?? {};
+    const resolvedPassword = password ?? newPassword;
+    const resolvedIdentifier = identifier ?? email ?? phone;
+    const pwCheck = validateStrongPassword(resolvedPassword);
     if (!pwCheck.valid) {
         return res.status(400).json({ message: pwCheck.message });
     }
@@ -51,8 +53,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             }
 
             userId = decoded.sub;
-        } else if (identifier && otp) {
-            const clean = String(identifier).trim();
+        } else if (resolvedIdentifier && otp) {
+            const clean = String(resolvedIdentifier).trim();
             const normalizedPhone = normalizePhone(clean);
             const cleanOtp = String(otp).trim();
             if (!/^\d{6}$/.test(cleanOtp)) {
@@ -62,7 +64,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             const user = await prisma.user.findFirst({
                 where: {
                     OR: [
-                        { email: clean.toLowerCase() },
+                        { email: { equals: clean.toLowerCase(), mode: 'insensitive' } },
                         { phone: clean },
                         ...(normalizedPhone && normalizedPhone !== clean ? [{ phone: normalizedPhone }] : []),
                     ],
@@ -71,8 +73,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             if (!user) {
                 return res.status(400).json({ message: 'Invalid verification code or account.' });
             }
-            const validOtp = await verifyStoredOtp(user.email, 'password_reset', cleanOtp, true);
-            if (!validOtp) {
+            const emailValid = await verifyStoredOtp(user.email, 'password_reset', cleanOtp, true);
+            const phoneValid =
+                !emailValid && user.phone
+                    ? await verifyStoredOtp(normalizePhone(user.phone) || user.phone, 'password_reset', cleanOtp, true)
+                    : false;
+            if (!emailValid && !phoneValid) {
                 return res.status(400).json({ message: 'Invalid or expired OTP code.' });
             }
             userId = user.id;
@@ -80,10 +86,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             return res.status(400).json({ message: 'A valid reset token or OTP code is required.' });
         }
 
-        const hashedPassword = await bcrypt.hash(password, 12);
-        await prisma.user.update({
+        const hashedPassword = await bcrypt.hash(resolvedPassword, 12);
+        await (prisma.user as any).update({
             where: { id: userId },
-            data: { password: hashedPassword },
+            data: {
+                password: hashedPassword,
+                resetPasswordToken: null,
+                resetPasswordOtpHash: null,
+                resetPasswordExpires: null,
+                resetPasswordAttempts: 0,
+                passwordChangedAt: new Date(),
+            },
         });
 
         if (tokenDigest) {
