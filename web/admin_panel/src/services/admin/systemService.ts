@@ -104,7 +104,7 @@ export class SystemService {
     }
 
     async getScheduledRides(): Promise<any[]> {
-        const res = await apiClient.get('/v1/rides/scheduled');
+        const res = await apiClient.get('/scheduled-rides/admin');
         return res.data;
     }
 

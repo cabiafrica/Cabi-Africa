@@ -1,16 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { adminService } from '../../services/adminService';
 import {
+    Alert,
     Box,
     Typography,
     Paper,
     Grid,
     TextField,
     InputAdornment,
-    Select,
-    MenuItem,
-    FormControl,
-    InputLabel,
     Table,
     TableBody,
     TableCell,
@@ -19,23 +16,15 @@ import {
     TableRow,
     Chip,
     IconButton,
-    Tooltip,
-    Card,
-    CardContent,
-    Avatar,
-    useTheme,
-    alpha
+    Avatar
 } from '@mui/material';
 import {
     Event as EventIcon,
     AccessTime as AccessTimeIcon,
     Person as PersonIcon,
-    LocationOn as LocationOnIcon,
     Search as SearchIcon,
     MoreVert as MoreVertIcon,
     Schedule as ScheduleIcon,
-    CheckCircle as CheckCircleIcon,
-    Cancel as CancelIcon,
     DirectionsCar as CarIcon,
     Timeline as TimelineIcon
 } from '@mui/icons-material';
@@ -53,9 +42,6 @@ interface ScheduledRide {
 }
 
 export const ScheduledRideManagement: React.FC = () => {
-    const theme = useTheme();
-    console.log("ScheduledRideManagement: Component Rendering...");
-
     const [rides, setRides] = useState<ScheduledRide[]>([]);
     const [loading, setLoading] = useState(true);
     const [filterStatus, setFilterStatus] = useState<string>('ALL');
@@ -75,22 +61,24 @@ export const ScheduledRideManagement: React.FC = () => {
             if (Array.isArray(data) && data.length > 0) {
                 mapped = data.map(d => ({
                     id: d.id || 'unknown',
-                    pickupTime: d.pickupTime || new Date().toISOString(),
+                    pickupTime: d.scheduledAt || d.pickupTime || new Date().toISOString(),
                     passengerName: d.passengerName || d.passenger || 'Unknown',
                     passengerPhone: d.passengerPhone || 'N/A',
                     pickupLocation: d.pickupLocation || d.pickup || 'Unknown',
                     dropoffLocation: d.dropoffLocation || d.dropoff || 'Unknown',
-                    estimatedFare: d.estimatedFare || 0,
-                    status: d.status || 'PENDING'
+                    estimatedFare: Number(d.estimatedFare ?? d.fare ?? 0),
+                    status: d.status === 'SCHEDULED'
+                        ? (d.driverId ? 'ASSIGNED' : 'PENDING')
+                        : (d.status || 'PENDING')
                 }));
-            } else {
-                mapped = generateMockScheduledRides();
             }
+            setError(null);
             setRides(mapped);
-        } catch (error: any) {
-            console.error("Failed to fetch scheduled rides", error);
-            setError(error.message || "Failed to load rides");
-            setRides(generateMockScheduledRides());
+        } catch (err: unknown) {
+            console.error("Failed to fetch scheduled rides", err);
+            const message = err instanceof Error ? err.message : "Failed to load scheduled rides";
+            setError(message);
+            setRides([]);
         } finally {
             setLoading(false);
         }
@@ -104,16 +92,6 @@ export const ScheduledRideManagement: React.FC = () => {
             ride.dropoffLocation.toLowerCase().includes(searchLower);
         return matchesStatus && matchesSearch;
     });
-
-    const getStatusColor = (status: string) => {
-        switch (status) {
-            case 'PENDING': return 'warning';
-            case 'ASSIGNED': return 'info';
-            case 'COMPLETED': return 'success';
-            case 'CANCELLED': return 'error';
-            default: return 'default';
-        }
-    };
 
     const stats = {
         total: rides.length,
@@ -276,6 +254,17 @@ export const ScheduledRideManagement: React.FC = () => {
                 ))}
             </div>
 
+            {/* Error Banner */}
+            {error && (
+                <Alert
+                    severity="error"
+                    onClose={() => setError(null)}
+                    sx={{ mb: 3, bgcolor: 'rgba(239, 68, 68, 0.12)', color: '#fca5a5', border: '1px solid rgba(239, 68, 68, 0.3)' }}
+                >
+                    {error}
+                </Alert>
+            )}
+
             {/* Main Data Table */}
             <TableContainer component={Paper} elevation={0} sx={{
                 borderRadius: '3px',
@@ -389,8 +378,3 @@ export const ScheduledRideManagement: React.FC = () => {
         </Box>
     );
 };
-
-// Helper to generate mock data if API fails or returns empty in dev
-function generateMockScheduledRides(): ScheduledRide[] {
-    return [];
-}

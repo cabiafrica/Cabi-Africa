@@ -1210,7 +1210,18 @@ extension _HomeScreenPanels on _HomeScreenState {
                             onTap: () {
                               Navigator.push(
                                 context,
-                                MaterialPageRoute(builder: (context) => const ScheduledRidesScreen()),
+                                MaterialPageRoute(
+                                  builder: (context) => ScheduledRidesScreen(
+                                    openScheduleSheetOnLoad: true,
+                                    initialPickupAddress: _pickupAddress,
+                                    initialPickupLocation: _pickupLocation,
+                                    initialDropoffAddress:
+                                        _destination != 'Where to?'
+                                            ? _destination
+                                            : null,
+                                    initialDropoffLocation: _dropoffLocation,
+                                  ),
+                                ),
                               );
                             },
                             borderRadius: BorderRadius.circular(10),
@@ -2324,6 +2335,23 @@ extension _HomeScreenPanels on _HomeScreenState {
                             isDark: isDark,
                             onSurfaceColor: onSurfaceColor,
                             dividerColor: dividerColor,
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => ScheduledRidesScreen(
+                                    openScheduleSheetOnLoad: true,
+                                    initialPickupAddress: _pickupAddress,
+                                    initialPickupLocation: _pickupLocation,
+                                    initialDropoffAddress:
+                                        _destination != 'Where to?'
+                                            ? _destination
+                                            : null,
+                                    initialDropoffLocation: _dropoffLocation,
+                                  ),
+                                ),
+                              );
+                            },
                           ),
                         ],
                       ),
@@ -3422,48 +3450,57 @@ extension _HomeScreenPanels on _HomeScreenState {
     required bool isDark,
     required Color onSurfaceColor,
     required Color dividerColor,
+    VoidCallback? onTap,
   }) {
     return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
-        decoration: BoxDecoration(
-          color: isDark ? AppTheme.surfaceContainerHigh : Colors.white,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: isDark ? AppTheme.outlineBorder : dividerColor),
-        ),
-        child: Column(
-          children: [
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                color: AppTheme.primaryColor.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(icon, size: 17, color: AppTheme.primaryColor),
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+            decoration: BoxDecoration(
+              color: isDark ? AppTheme.surfaceContainerHigh : Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                  color: isDark ? AppTheme.outlineBorder : dividerColor),
             ),
-            const SizedBox(height: 6),
-            Text(
-              title,
-              style: AppTheme.inter(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w700,
-                color: onSurfaceColor,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
+            child: Column(
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: AppTheme.primaryColor.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(icon, size: 17, color: AppTheme.primaryColor),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  title,
+                  style: AppTheme.inter(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: onSurfaceColor,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                ),
+                Text(
+                  subtitle,
+                  style: AppTheme.inter(
+                    fontSize: 9,
+                    color: isDark ? AppTheme.warmStone : Colors.black54,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
             ),
-            Text(
-              subtitle,
-              style: AppTheme.inter(
-                fontSize: 9,
-                color: isDark ? AppTheme.warmStone : Colors.black54,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
+          ),
         ),
       ),
     );

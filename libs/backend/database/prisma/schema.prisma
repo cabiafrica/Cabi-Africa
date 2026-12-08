@@ -362,17 +362,24 @@ model Ride {
   surgeMultiplier      Float?         @default(1.0)
   passedDriverIds      String[]       @default([])
   assignmentExpiresAt  DateTime?
-  tripCode             String?
-  occurrences          Occurrence[]   @relation("RideOccurrences")
-  stops                RideStop[]
-  driver               DriverProfile? @relation("DriverRides", fields: [driverId], references: [id])
-  passenger            User           @relation("PassengerRides", fields: [passengerId], references: [id])
+  tripCode                String?
+  isScheduled             Boolean        @default(false)
+  scheduledAt             DateTime?
+  scheduledReminderSentAt DateTime?
+  dispatchAttempts        Int            @default(0)
+  flightNumber            String?
+  scheduledNotes          String?
+  occurrences             Occurrence[]   @relation("RideOccurrences")
+  stops                   RideStop[]
+  driver                  DriverProfile? @relation("DriverRides", fields: [driverId], references: [id])
+  passenger               User           @relation("PassengerRides", fields: [passengerId], references: [id])
 
   @@index([passengerId])
   @@index([driverId])
   @@index([status])
   @@index([createdAt])
   @@index([tripCode])
+  @@index([status, scheduledAt])
   @@map("rides")
 }
 
@@ -1196,6 +1203,7 @@ enum VehicleType {
 }
 
 enum RideStatus {
+  SCHEDULED
   REQUESTED
   MATCHING
   DRIVER_ASSIGNED

@@ -5,9 +5,6 @@ import 'package:driver_app/screens/login_screen.dart';
 import 'package:driver_app/widgets/promotional_carousel.dart';
 import '../providers/auth_provider.dart';
 import 'support_screen.dart';
-import 'finance_screen.dart';
-import 'my_organization_screen.dart';
-import 'wealth_creation_screen.dart';
 import 'service_defaults_summary_sheet.dart';
 import '../theme/app_theme.dart';
 
@@ -89,6 +86,12 @@ class MenuScreen extends ConsumerWidget {
             _buildGridSection(
               context,
               [
+                _MenuGridItem(
+                    icon: Icons.calendar_month_rounded,
+                    label: 'SCHEDULED',
+                    color: AppTheme.primaryColor.withValues(alpha: 0.14),
+                    iconColor: AppTheme.primaryColor,
+                    route: '/scheduled_rides'),
                 _MenuGridItem(
                     icon: Icons.radar_outlined,
                     label: 'ACTIVE TRIP',

@@ -445,5 +445,81 @@ class RideService {
     }
     return [];
   }
+
+  Future<List<Map<String, dynamic>>> getAvailableScheduledRides() async {
+    try {
+      final headers = await _getAuthHeaders();
+      final response = await _client.get(
+        Uri.parse('$_dispatchBaseUrl/scheduled-rides/available'),
+        headers: headers,
+      );
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is List) {
+          return List<Map<String, dynamic>>.from(decoded);
+        }
+        if (decoded is Map<String, dynamic> && decoded['data'] is List) {
+          return List<Map<String, dynamic>>.from(decoded['data']);
+        }
+      }
+    } catch (e) {
+      debugPrint('Error fetching available scheduled rides: $e');
+    }
+    return [];
+  }
+
+  Future<List<Map<String, dynamic>>> getMyScheduledRides() async {
+    try {
+      final headers = await _getAuthHeaders();
+      final response = await _client.get(
+        Uri.parse('$_dispatchBaseUrl/scheduled-rides/driver/my'),
+        headers: headers,
+      );
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is List) {
+          return List<Map<String, dynamic>>.from(decoded);
+        }
+        if (decoded is Map<String, dynamic> && decoded['data'] is List) {
+          return List<Map<String, dynamic>>.from(decoded['data']);
+        }
+      }
+    } catch (e) {
+      debugPrint('Error fetching my scheduled rides: $e');
+    }
+    return [];
+  }
+
+  Future<Map<String, dynamic>> acceptScheduledRide(String rideId) async {
+    final headers = await _getAuthHeaders();
+    final response = await _client.post(
+      Uri.parse('$_dispatchBaseUrl/scheduled-rides/$rideId/accept'),
+      headers: headers,
+    );
+    final decoded = response.body.isNotEmpty ? jsonDecode(response.body) : {};
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return decoded is Map<String, dynamic> ? decoded : {'accepted': true};
+    }
+    final msg = (decoded is Map && decoded['message'] != null)
+        ? decoded['message'].toString()
+        : 'Unable to claim scheduled ride';
+    throw Exception(msg);
+  }
+
+  Future<void> cancelScheduledRideByDriver(String rideId) async {
+    final headers = await _getAuthHeaders();
+    final response = await _client.post(
+      Uri.parse('$_dispatchBaseUrl/scheduled-rides/$rideId/cancel-by-driver'),
+      headers: headers,
+    );
+    if (response.statusCode == 200 || response.statusCode == 204) {
+      return;
+    }
+    final decoded = response.body.isNotEmpty ? jsonDecode(response.body) : {};
+    final msg = (decoded is Map && decoded['message'] != null)
+        ? decoded['message'].toString()
+        : 'Unable to release scheduled ride';
+    throw Exception(msg);
+  }
 }
 

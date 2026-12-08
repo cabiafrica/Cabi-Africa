@@ -18,6 +18,7 @@ import 'package:driver_app/screens/splash_screen.dart';
 import 'package:driver_app/screens/trip_in_progress_screen.dart';
 import 'package:driver_app/screens/ratings_screen.dart';
 import 'package:driver_app/screens/saved_places_screen.dart';
+import 'package:driver_app/screens/scheduled_rides_screen.dart';
 import 'package:driver_app/screens/welfare_schemes_screen.dart';
 import 'package:driver_app/screens/login_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -150,6 +151,7 @@ class CabiDriverApp extends ConsumerWidget {
           '/earnings': (context) => const EarningsDashboardScreen(),
           '/ratings': (context) => const RatingsScreen(),
           '/saved_places': (context) => const SavedPlacesScreen(),
+          '/scheduled_rides': (context) => const ScheduledRidesScreen(),
           '/welfare_schemes': (context) => const WelfareSchemeScreen(),
           '/login': (context) => const LoginScreen(),
         },

@@ -21,6 +21,7 @@ import { DisputeModule } from './dispute/dispute.module';
 import { WelfareModule } from './welfare/welfare.module';
 import { WealthModule } from './wealth/wealth.module';
 import { PricingModule } from './pricing/pricing.module';
+import { ScheduledRideModule } from './scheduled-ride/scheduled_ride.module';
 import { HealthController } from './health/health.controller';
 import { MockTripService } from './mock-trip.service';
 
@@ -44,7 +45,8 @@ import { MockTripService } from './mock-trip.service';
         WelfareModule,
         WealthModule,
         DispatchModule,
-        PricingModule
+        PricingModule,
+        ScheduledRideModule
     ],
     controllers: [BadgeController, AdminBadgeController, CommissionController, HealthController],
     providers: [MockTripService],

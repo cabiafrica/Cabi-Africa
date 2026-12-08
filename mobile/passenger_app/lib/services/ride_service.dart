@@ -448,17 +448,83 @@ class RideService {
   Future<List<Map<String, dynamic>>> getScheduledRides() async {
     try {
       final response = await _client.get(
-        Uri.parse('$_dispatchBaseUrl/dispatch/rides/scheduled'),
+        Uri.parse('$_dispatchBaseUrl/scheduled-rides/my'),
         headers: _headers,
       );
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
-        return List<Map<String, dynamic>>.from(data['data'] ?? data ?? []);
+        if (data is List) {
+          return List<Map<String, dynamic>>.from(data);
+        }
+        return List<Map<String, dynamic>>.from(data['data'] ?? []);
       }
     } catch (e) {
       debugPrint('Error fetching scheduled rides: $e');
     }
     return [];
+  }
+
+  Future<Map<String, dynamic>> createScheduledRide({
+    required double pickupLat,
+    required double pickupLng,
+    required String pickupAddress,
+    required double dropoffLat,
+    required double dropoffLng,
+    required String dropoffAddress,
+    required DateTime scheduledAt,
+    String vehicleType = 'STANDARD',
+    String? flightNumber,
+    String? notes,
+  }) async {
+    final response = await _client.post(
+      Uri.parse('$_dispatchBaseUrl/scheduled-rides'),
+      headers: _headers,
+      body: jsonEncode({
+        'pickupLocation': {
+          'lat': pickupLat,
+          'lng': pickupLng,
+          'address': pickupAddress,
+        },
+        'dropoffLocation': {
+          'lat': dropoffLat,
+          'lng': dropoffLng,
+          'address': dropoffAddress,
+        },
+        'scheduledAt': scheduledAt.toUtc().toIso8601String(),
+        'vehicleType': vehicleType,
+        if (flightNumber != null && flightNumber.trim().isNotEmpty)
+          'flightNumber': flightNumber.trim(),
+        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+      }),
+    );
+
+    final decoded = response.body.isNotEmpty ? jsonDecode(response.body) : {};
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return Map<String, dynamic>.from(decoded as Map);
+    }
+    final msg = (decoded is Map && decoded['message'] != null)
+        ? (decoded['message'] is List
+            ? (decoded['message'] as List).join(', ')
+            : decoded['message'].toString())
+        : 'Unable to schedule ride (${response.statusCode})';
+    throw Exception(msg);
+  }
+
+  Future<Map<String, dynamic>> cancelScheduledRide(String rideId) async {
+    final response = await _client.post(
+      Uri.parse('$_dispatchBaseUrl/scheduled-rides/$rideId/cancel'),
+      headers: _headers,
+    );
+    final decoded = response.body.isNotEmpty ? jsonDecode(response.body) : {};
+    if (response.statusCode == 200 || response.statusCode == 204) {
+      return decoded is Map<String, dynamic>
+          ? decoded
+          : {'cancelled': true, 'message': 'Scheduled ride cancelled.'};
+    }
+    final msg = (decoded is Map && decoded['message'] != null)
+        ? decoded['message'].toString()
+        : 'Unable to cancel scheduled ride';
+    throw Exception(msg);
   }
 
   Future<List<Map<String, dynamic>>> getIncentives() async {
