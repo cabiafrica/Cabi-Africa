@@ -24,6 +24,7 @@ services:
   redis:
     image: redis:7-alpine
     container_name: cabi_redis
+    restart: unless-stopped
     ports:
       - "127.0.0.1:6379:6379"
     volumes:
@@ -73,6 +74,8 @@ services:
     environment:
       NODE_ENV: production
       DATABASE_URL: ${DATABASE_URL}
+      JWT_SECRET: ${JWT_SECRET:-cabi-production-jwt-secret-minimum-32-chars-long-secure-key-2026}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-internal-service-api-key-cabi-africa-production-2026}
       PORT: 3337
     depends_on:
       postgres:
@@ -92,6 +95,8 @@ services:
     environment:
       NODE_ENV: production
       DATABASE_URL: ${DATABASE_URL}
+      JWT_SECRET: ${JWT_SECRET:-cabi-production-jwt-secret-minimum-32-chars-long-secure-key-2026}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-internal-service-api-key-cabi-africa-production-2026}
       PORT: 3338
     depends_on:
       postgres:

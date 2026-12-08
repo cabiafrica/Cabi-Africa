@@ -38,6 +38,7 @@ jobs:
         run: shorebird release android -- --dart-define=IS_PRODUCTION=true --no-tree-shake-icons --android-skip-build-dependency-validation
         env:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
 
   release-driver:
     name: Release Driver App
@@ -73,3 +74,4 @@ jobs:
         run: shorebird release android -- --dart-define=IS_PRODUCTION=true --no-tree-shake-icons --android-skip-build-dependency-validation
         env:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
