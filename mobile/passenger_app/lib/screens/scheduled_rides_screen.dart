@@ -422,8 +422,8 @@ class _ScheduledRidesScreenState extends ConsumerState<ScheduledRidesScreen>
                             ),
                             style: OutlinedButton.styleFrom(
                               padding: const EdgeInsets.symmetric(vertical: 13),
-                              side: BorderSide(color: textSecondary.withValues(alpha: 0.25), width: 0.5),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                              side: BorderSide(color: textSecondary.withValues(alpha: 0.25), width: 0.35),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
                             ),
                           ),
                         ),
@@ -439,8 +439,8 @@ class _ScheduledRidesScreenState extends ConsumerState<ScheduledRidesScreen>
                             ),
                             style: OutlinedButton.styleFrom(
                               padding: const EdgeInsets.symmetric(vertical: 13),
-                              side: BorderSide(color: textSecondary.withValues(alpha: 0.25), width: 0.5),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                              side: BorderSide(color: textSecondary.withValues(alpha: 0.25), width: 0.35),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
                             ),
                           ),
                         ),
@@ -467,12 +467,12 @@ class _ScheduledRidesScreenState extends ConsumerState<ScheduledRidesScreen>
                                     color: selectedTier == item.$1
                                         ? gold.withValues(alpha: 0.18)
                                         : fieldFill,
-                                    borderRadius: BorderRadius.circular(8),
+                                    borderRadius: BorderRadius.circular(4),
                                     border: Border.all(
                                       color: selectedTier == item.$1
                                           ? gold
                                           : textSecondary.withValues(alpha: 0.18),
-                                      width: selectedTier == item.$1 ? 0.9 : 0.5,
+                                      width: selectedTier == item.$1 ? 0.5 : 0.35,
                                     ),
                                   ),
                                   child: Text(
@@ -1110,12 +1110,12 @@ class _ScheduledRidesScreenState extends ConsumerState<ScheduledRidesScreen>
                   onPressed: () => _cancelRide(ride, isDark: isDark),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppTheme.errorRed,
-                    side: const BorderSide(color: Color(0x66EF4444), width: 0.6),
+                    side: const BorderSide(color: Color(0x66EF4444), width: 0.4),
                     padding:
                         const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                     minimumSize: Size.zero,
                     shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(7)),
+                        borderRadius: BorderRadius.circular(4.5)),
                   ),
                   child: Text('Cancel',
                       style: AppTheme.inter(

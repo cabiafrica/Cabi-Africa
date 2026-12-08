@@ -285,37 +285,68 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
             ),
 
-          // Confirm Button when picking from map
+          // Confirm Button when picking from map (Recreated Metallic Gold CTA)
           if (_isPickingFromMap)
             Positioned(
               bottom: 40,
               left: 20,
               right: 20,
-              child: ElevatedButton(
-                onPressed: () {
-                  if (_mapController != null) {
-                    final center = _mapController!.center;
-                    setState(() {
-                      _isPickingFromMap = false;
-                      _destination = "Dropped Pin";
-                      _dropoffLocation = center;
-                      _pickupLocation ??= _passengerLocation;
-                    });
-                    _fetchRoadRoute();
-                  }
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primaryColor,
-                  foregroundColor: Colors.black,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16)),
-                  elevation: 8,
-                  shadowColor: AppTheme.primaryColor.withValues(alpha: 0.4),
+              child: Container(
+                height: 52,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(7),
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Color(0xFFF3D27A),
+                      Color(0xFFD4AF37),
+                      Color(0xFFB89028),
+                    ],
+                  ),
+                  border: Border.all(
+                    color: const Color(0xFFFFE59E).withValues(alpha: 0.55),
+                    width: 0.5,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppTheme.primaryColor.withValues(alpha: 0.36),
+                      blurRadius: 14,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
                 ),
-                child: const Text("Confirm Location",
-                    style:
-                        TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black)),
+                child: ElevatedButton(
+                  onPressed: () {
+                    if (_mapController != null) {
+                      final center = _mapController!.center;
+                      setState(() {
+                        _isPickingFromMap = false;
+                        _destination = "Dropped Pin";
+                        _dropoffLocation = center;
+                        _pickupLocation ??= _passengerLocation;
+                      });
+                      _fetchRoadRoute();
+                    }
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                    shadowColor: Colors.transparent,
+                    foregroundColor: const Color(0xFF1C1400),
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(7)),
+                  ),
+                  child: Text(
+                    "CONFIRM LOCATION",
+                    style: AppTheme.inter(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.8,
+                      color: const Color(0xFF1C1400),
+                    ),
+                  ),
+                ),
               ),
             ),
 

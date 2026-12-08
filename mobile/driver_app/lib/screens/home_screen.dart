@@ -715,8 +715,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             ElevatedButton(
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.primaryColor,
-                foregroundColor: Colors.black,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                foregroundColor: const Color(0xFF1C1400),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(6),
+                  side: BorderSide(
+                    color: const Color(0xFFFFE59E).withValues(alpha: 0.55),
+                    width: 0.45,
+                  ),
+                ),
               ),
               onPressed: () async {
                 Navigator.pop(ctx);
@@ -941,10 +947,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   child: ElevatedButton(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: isDark ? AppTheme.primaryColor : AppTheme.aurumBronze,
-                      foregroundColor: isDark ? Colors.black : Colors.white,
+                      foregroundColor: isDark ? const Color(0xFF1C1400) : Colors.white,
                       minimumSize: const Size.fromHeight(48),
                       shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12)),
+                        borderRadius: BorderRadius.circular(6),
+                        side: BorderSide(
+                          color: const Color(0xFFFFE59E).withValues(alpha: 0.45),
+                          width: 0.45,
+                        ),
+                      ),
                     ),
                   onPressed: () {
                     final label = labelCtrl.text.trim();
@@ -2189,9 +2200,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               label: const Text('Exit', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
               style: ElevatedButton.styleFrom(
                 backgroundColor: isDark ? AppTheme.primaryColor : AppTheme.aurumBronze,
-                foregroundColor: isDark ? Colors.black : Colors.white,
+                foregroundColor: isDark ? const Color(0xFF1C1400) : Colors.white,
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(6),
+                  side: BorderSide(
+                    color: const Color(0xFFFFE59E).withValues(alpha: 0.45),
+                    width: 0.45,
+                  ),
+                ),
               ),
             ),
           ],
@@ -2314,9 +2331,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   label: const Text('Focus Map on Zone'),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Theme.of(context).brightness == Brightness.dark ? AppTheme.primaryColor : AppTheme.aurumBronze,
-                    foregroundColor: Theme.of(context).brightness == Brightness.dark ? Colors.black : Colors.white,
+                    foregroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1C1400) : Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(6),
+                      side: BorderSide(
+                        color: const Color(0xFFFFE59E).withValues(alpha: 0.45),
+                        width: 0.45,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -2567,9 +2590,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                         },
                         style: ElevatedButton.styleFrom(
                           backgroundColor: isDark ? AppTheme.primaryColor : AppTheme.aurumBronze,
-                          foregroundColor: isDark ? Colors.black : Colors.white,
+                          foregroundColor: isDark ? const Color(0xFF1C1400) : Colors.white,
                           padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(6),
+                            side: BorderSide(
+                              color: const Color(0xFFFFE59E).withValues(alpha: 0.45),
+                              width: 0.45,
+                            ),
+                          ),
                         ),
                         child: const Text('Save Route Preferences', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                       ),

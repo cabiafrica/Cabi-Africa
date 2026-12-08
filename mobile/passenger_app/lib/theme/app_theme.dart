@@ -160,20 +160,26 @@ class AppTheme {
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
         backgroundColor: primaryColor,
-        foregroundColor: Colors.black,
+        foregroundColor: const Color(0xFF1C1400),
         elevation: 0,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-        textStyle: _getStyle(GoogleFonts.inter, fontWeight: FontWeight.w700, fontSize: 15),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(5),
+          side: BorderSide(
+            color: const Color(0xFFFFE59E).withValues(alpha: 0.55),
+            width: 0.45,
+          ),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        textStyle: _getStyle(GoogleFonts.inter, fontWeight: FontWeight.w800, fontSize: 13.5),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: lightTextPrimary,
-        side: const BorderSide(color: executiveGold, width: 0.75),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-        textStyle: _getStyle(GoogleFonts.inter, fontWeight: FontWeight.w600, fontSize: 15),
+        side: const BorderSide(color: executiveGold, width: 0.4),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        textStyle: _getStyle(GoogleFonts.inter, fontWeight: FontWeight.w700, fontSize: 13.5),
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
@@ -244,20 +250,26 @@ class AppTheme {
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
         backgroundColor: primaryColor,
-        foregroundColor: Colors.black,
+        foregroundColor: const Color(0xFF1C1400),
         elevation: 0,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-        textStyle: _getStyle(GoogleFonts.inter, fontWeight: FontWeight.w700, fontSize: 15),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(5),
+          side: BorderSide(
+            color: const Color(0xFFFFE59E).withValues(alpha: 0.55),
+            width: 0.45,
+          ),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        textStyle: _getStyle(GoogleFonts.inter, fontWeight: FontWeight.w800, fontSize: 13.5),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: primaryColor,
-        side: const BorderSide(color: executiveGold, width: 0.75),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-        textStyle: _getStyle(GoogleFonts.inter, fontWeight: FontWeight.w600, fontSize: 15),
+        side: const BorderSide(color: executiveGold, width: 0.4),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        textStyle: _getStyle(GoogleFonts.inter, fontWeight: FontWeight.w700, fontSize: 13.5),
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(

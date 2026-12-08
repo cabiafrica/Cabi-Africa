@@ -381,17 +381,27 @@ extension _HomeScreenPanels on _HomeScreenState {
 
             const SizedBox(height: 10),
 
-            // Cancel Button
-            SizedBox(
+            // Cancel Button (Recreated Crimson Hairline Glass Button)
+            Container(
               width: double.infinity,
               height: 48,
+              decoration: BoxDecoration(
+                color: Colors.redAccent.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(
+                  color: Colors.redAccent.withValues(alpha: 0.7),
+                  width: 0.6,
+                ),
+              ),
               child: OutlinedButton(
                 onPressed: _isCancelling ? null : _cancelRideSearch,
                 style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.redAccent,
-                    side: const BorderSide(color: Colors.redAccent, width: 1.2),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12))),
+                  foregroundColor: Colors.redAccent,
+                  side: BorderSide.none,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                ),
                 child: _isCancelling
                     ? const SizedBox(
                         width: 20,
@@ -401,9 +411,21 @@ extension _HomeScreenPanels on _HomeScreenState {
                           valueColor: AlwaysStoppedAnimation<Color>(Colors.redAccent),
                         ),
                       )
-                    : const Text(
-                        "Cancel Ride",
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                    : Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.close_rounded, size: 17, color: Colors.redAccent),
+                          const SizedBox(width: 6),
+                          Text(
+                            "CANCEL RIDE",
+                            style: AppTheme.inter(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13,
+                              letterSpacing: 0.8,
+                              color: Colors.redAccent,
+                            ),
+                          ),
+                        ],
                       ),
               ),
             )
@@ -742,11 +764,23 @@ extension _HomeScreenPanels on _HomeScreenState {
                         height: 50,
                         child: Container(
                           decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(14),
-                            gradient: AppTheme.goldGradient,
+                            borderRadius: BorderRadius.circular(7),
+                            gradient: const LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                Color(0xFFF3D27A),
+                                Color(0xFFD4AF37),
+                                Color(0xFFB89028),
+                              ],
+                            ),
+                            border: Border.all(
+                              color: const Color(0xFFFFE59E).withValues(alpha: 0.55),
+                              width: 0.5,
+                            ),
                             boxShadow: [
                               BoxShadow(
-                                color: AppTheme.primaryColor.withValues(alpha: 0.3),
+                                color: AppTheme.primaryColor.withValues(alpha: 0.32),
                                 blurRadius: 12,
                                 offset: const Offset(0, 3),
                               ),
@@ -789,21 +823,22 @@ extension _HomeScreenPanels on _HomeScreenState {
                             style: ElevatedButton.styleFrom(
                               backgroundColor: Colors.transparent,
                               shadowColor: Colors.transparent,
-                              foregroundColor: const Color(0xFF241A00),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                              foregroundColor: const Color(0xFF1C1400),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
                               elevation: 0,
                             ),
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                const Icon(Icons.check_circle_rounded, size: 18, color: Color(0xFF241A00)),
+                                const Icon(Icons.check_circle_rounded, size: 17, color: Color(0xFF1C1400)),
                                 const SizedBox(width: 8),
                                 Text(
-                                  'Confirm Passenger Details',
-                                  style: AppTheme.montserrat(
-                                    fontSize: 14.5,
+                                  'CONFIRM PASSENGER DETAILS',
+                                  style: AppTheme.inter(
+                                    fontSize: 13,
                                     fontWeight: FontWeight.w800,
-                                    color: const Color(0xFF241A00),
+                                    letterSpacing: 0.7,
+                                    color: const Color(0xFF1C1400),
                                   ),
                                 ),
                               ],
@@ -1037,42 +1072,96 @@ extension _HomeScreenPanels on _HomeScreenState {
             ),
             const SizedBox(height: 16),
 
-            // Actions
+            // Actions (Recreated Crisp Hairline Buttons)
             Row(
               children: [
                 Expanded(
-                  child: OutlinedButton(
-                    onPressed: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Estimated Waybill...')),
-                      );
-                    },
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: headlineColor,
-                      side: BorderSide(color: isDark ? Colors.white30 : AppTheme.porcelainOutline),
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12)),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.04)
+                          : const Color(0xFFF6F3F2),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: isDark ? Colors.white24 : AppTheme.porcelainOutline,
+                        width: 0.5,
+                      ),
                     ),
-                    child: const Text('Waybill'),
+                    child: OutlinedButton(
+                      onPressed: () {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Estimated Waybill...')),
+                        );
+                      },
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: headlineColor,
+                        side: BorderSide.none,
+                        padding: const EdgeInsets.symmetric(vertical: 15),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(6)),
+                      ),
+                      child: Text(
+                        'WAYBILL',
+                        style: AppTheme.inter(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.7,
+                          color: headlineColor,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-                const SizedBox(width: 16),
+                const SizedBox(width: 12),
                 Expanded(
                   flex: 2,
-                  child: ElevatedButton(
-                    onPressed: () {
-                      // Share trip logic
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: goldAccent,
-                      foregroundColor: Colors.black,
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12)),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(6),
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          Color(0xFFF3D27A),
+                          Color(0xFFD4AF37),
+                          Color(0xFFB89028),
+                        ],
+                      ),
+                      border: Border.all(
+                        color: const Color(0xFFFFE59E).withValues(alpha: 0.55),
+                        width: 0.5,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: goldAccent.withValues(alpha: 0.28),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
                     ),
-                    child: const Text('Share Trip Status',
-                        style: TextStyle(fontWeight: FontWeight.bold)),
+                    child: ElevatedButton(
+                      onPressed: () {
+                        // Share trip logic
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.transparent,
+                        shadowColor: Colors.transparent,
+                        foregroundColor: const Color(0xFF1C1400),
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(vertical: 15),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(6)),
+                      ),
+                      child: Text(
+                        'SHARE TRIP STATUS',
+                        style: AppTheme.inter(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.7,
+                          color: const Color(0xFF1C1400),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -1132,19 +1221,22 @@ extension _HomeScreenPanels on _HomeScreenState {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // 0. Stitch Top Controls: For Me / For Someone & Leave Now
+                      // 0. Stitch Top Controls: For Me / For Someone & Leave Now (Recreated Hairline Controls)
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Container(
-                            padding: const EdgeInsets.all(3),
+                            padding: const EdgeInsets.all(2.5),
                             decoration: BoxDecoration(
                               color: isDark ? AppTheme.surfaceDim : const Color(0xFFF0EDEC),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: (isDark ? AppTheme.outlineBorder : dividerColor).withValues(alpha: 0.20), width: 0.8),
+                              borderRadius: BorderRadius.circular(5),
+                              border: Border.all(
+                                color: (isDark ? AppTheme.outlineBorder : dividerColor).withValues(alpha: 0.25),
+                                width: 0.4,
+                              ),
                               boxShadow: [
                                 BoxShadow(
-                                  color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.05),
+                                  color: Colors.black.withValues(alpha: isDark ? 0.22 : 0.04),
                                   blurRadius: 6,
                                   offset: const Offset(0, 2),
                                 ),
@@ -1154,29 +1246,64 @@ extension _HomeScreenPanels on _HomeScreenState {
                               children: [
                                 GestureDetector(
                                   onTap: () => _updateState(() => _isForSomeone = false),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 180),
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6.5),
                                     decoration: BoxDecoration(
-                                      gradient: !_isForSomeone ? AppTheme.goldGradient : null,
-                                      borderRadius: BorderRadius.circular(8),
+                                      gradient: !_isForSomeone
+                                          ? const LinearGradient(
+                                              begin: Alignment.topLeft,
+                                              end: Alignment.bottomRight,
+                                              colors: [
+                                                Color(0xFFF3D27A),
+                                                Color(0xFFD4AF37),
+                                                Color(0xFFB89028),
+                                              ],
+                                            )
+                                          : null,
+                                      borderRadius: BorderRadius.circular(4),
+                                      border: !_isForSomeone
+                                          ? Border.all(
+                                              color: const Color(0xFFFFE59E).withValues(alpha: 0.5),
+                                              width: 0.4,
+                                            )
+                                          : null,
                                     ),
                                     child: Text(
                                       "For Me",
                                       style: AppTheme.inter(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.bold,
-                                        color: !_isForSomeone ? const Color(0xFF241A00) : (isDark ? AppTheme.warmStone : Colors.black54),
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0.2,
+                                        color: !_isForSomeone ? const Color(0xFF1C1400) : (isDark ? AppTheme.warmStone : Colors.black54),
                                       ),
                                     ),
                                   ),
                                 ),
                                 GestureDetector(
                                   onTap: _showRequestForSomeoneSheet,
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 180),
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6.5),
                                     decoration: BoxDecoration(
-                                      gradient: _isForSomeone ? AppTheme.goldGradient : null,
-                                      borderRadius: BorderRadius.circular(8),
+                                      gradient: _isForSomeone
+                                          ? const LinearGradient(
+                                              begin: Alignment.topLeft,
+                                              end: Alignment.bottomRight,
+                                              colors: [
+                                                Color(0xFFF3D27A),
+                                                Color(0xFFD4AF37),
+                                                Color(0xFFB89028),
+                                              ],
+                                            )
+                                          : null,
+                                      borderRadius: BorderRadius.circular(4),
+                                      border: _isForSomeone
+                                          ? Border.all(
+                                              color: const Color(0xFFFFE59E).withValues(alpha: 0.5),
+                                              width: 0.4,
+                                            )
+                                          : null,
                                     ),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
@@ -1186,9 +1313,10 @@ extension _HomeScreenPanels on _HomeScreenState {
                                               ? "For ${_recipientName.split(' ').first}"
                                               : "For Someone",
                                           style: AppTheme.inter(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.bold,
-                                            color: _isForSomeone ? const Color(0xFF241A00) : (isDark ? AppTheme.warmStone : Colors.black54),
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: 0.2,
+                                            color: _isForSomeone ? const Color(0xFF1C1400) : (isDark ? AppTheme.warmStone : Colors.black54),
                                           ),
                                         ),
                                         if (_isForSomeone) ...[
@@ -1196,7 +1324,7 @@ extension _HomeScreenPanels on _HomeScreenState {
                                           const Icon(
                                             Icons.edit_rounded,
                                             size: 11,
-                                            color: Color(0xFF241A00),
+                                            color: Color(0xFF1C1400),
                                           ),
                                         ],
                                       ],
@@ -1224,13 +1352,26 @@ extension _HomeScreenPanels on _HomeScreenState {
                                 ),
                               );
                             },
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(5),
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7.5),
                               decoration: BoxDecoration(
-                                color: isDark ? AppTheme.surfaceContainerHigh : const Color(0xFFF6F3F2),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: (isDark ? AppTheme.outlineGold : dividerColor).withValues(alpha: 0.20), width: 0.8),
+                                gradient: isDark
+                                    ? const LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: [Color(0xFF262422), Color(0xFF1B1A19)],
+                                      )
+                                    : const LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: [Color(0xFFFFFFFF), Color(0xFFF3EFEA)],
+                                      ),
+                                borderRadius: BorderRadius.circular(5),
+                                border: Border.all(
+                                  color: (isDark ? AppTheme.primaryColor : AppTheme.aurumBronze).withValues(alpha: 0.35),
+                                  width: 0.4,
+                                ),
                                 boxShadow: [
                                   BoxShadow(
                                     color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.05),
@@ -1242,18 +1383,18 @@ extension _HomeScreenPanels on _HomeScreenState {
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(Icons.schedule_rounded, size: 14, color: isDark ? AppTheme.primaryLight : AppTheme.aurumBronze),
+                                  Icon(Icons.schedule_rounded, size: 13.5, color: isDark ? AppTheme.primaryLight : AppTheme.aurumBronze),
                                   const SizedBox(width: 5),
                                   Text(
                                     "Leave now",
                                     style: AppTheme.inter(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
                                       color: isDark ? Colors.white : Colors.black87,
                                     ),
                                   ),
                                   const SizedBox(width: 2),
-                                  Icon(Icons.expand_more_rounded, size: 15, color: isDark ? AppTheme.warmStone : Colors.black54),
+                                  Icon(Icons.expand_more_rounded, size: 14, color: isDark ? AppTheme.primaryLight : AppTheme.aurumBronze),
                                 ],
                               ),
                             ),
@@ -1262,7 +1403,7 @@ extension _HomeScreenPanels on _HomeScreenState {
                       ),
                       const SizedBox(height: 12),
 
-                      // Live Map Service Filter Pills (filters available vehicles on map immediately)
+                      // Live Map Service Filter Buttons (Recreated Crisp Hairline Segmented Pills)
                       SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         child: Row(
@@ -1273,60 +1414,86 @@ extension _HomeScreenPanels on _HomeScreenState {
                               ('comfort', 'COMFORT', 'Comfort', Icons.airline_seat_recline_extra_rounded),
                               ('xl', 'XL', 'XL', Icons.airport_shuttle_rounded),
                             ])
-                              Padding(
-                                padding: const EdgeInsets.only(right: 8),
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(20),
-                                  onTap: () => _selectVehicleCategory(item.$1, item.$2),
-                                  child: AnimatedContainer(
-                                    duration: const Duration(milliseconds: 180),
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                                    decoration: BoxDecoration(
-                                      color: normalizeVehicleCategory(_selectedVehicleType) ==
-                                              normalizeVehicleCategory(item.$2)
-                                          ? (isDark
-                                              ? AppTheme.primaryColor.withValues(alpha: 0.22)
-                                              : const Color(0xFFD4AF37).withValues(alpha: 0.18))
-                                          : (isDark ? AppTheme.surfaceContainerHigh : const Color(0xFFF6F3F2)),
-                                      borderRadius: BorderRadius.circular(20),
-                                      border: Border.all(
-                                        color: normalizeVehicleCategory(_selectedVehicleType) ==
-                                                normalizeVehicleCategory(item.$2)
-                                            ? (isDark ? AppTheme.primaryColor : const Color(0xFFD4AF37))
-                                            : (isDark ? AppTheme.outlineGold : dividerColor).withValues(alpha: 0.22),
-                                        width: normalizeVehicleCategory(_selectedVehicleType) ==
-                                                normalizeVehicleCategory(item.$2)
-                                            ? 1.4
-                                            : 0.8,
+                              Builder(
+                                builder: (context) {
+                                  final isActiveFilter =
+                                      normalizeVehicleCategory(_selectedVehicleType) ==
+                                          normalizeVehicleCategory(item.$2);
+                                  return Padding(
+                                    padding: const EdgeInsets.only(right: 8),
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(6),
+                                      onTap: () => _selectVehicleCategory(item.$1, item.$2),
+                                      child: AnimatedContainer(
+                                        duration: const Duration(milliseconds: 180),
+                                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7.5),
+                                        decoration: BoxDecoration(
+                                          gradient: isActiveFilter
+                                              ? const LinearGradient(
+                                                  begin: Alignment.topLeft,
+                                                  end: Alignment.bottomRight,
+                                                  colors: [
+                                                    Color(0xFFF3D27A),
+                                                    Color(0xFFD4AF37),
+                                                    Color(0xFFB89028),
+                                                  ],
+                                                )
+                                              : (isDark
+                                                  ? const LinearGradient(
+                                                      begin: Alignment.topCenter,
+                                                      end: Alignment.bottomCenter,
+                                                      colors: [Color(0xFF232221), Color(0xFF1A1919)],
+                                                    )
+                                                  : const LinearGradient(
+                                                      begin: Alignment.topCenter,
+                                                      end: Alignment.bottomCenter,
+                                                      colors: [Color(0xFFFFFFFF), Color(0xFFF4F1EE)],
+                                                    )),
+                                          borderRadius: BorderRadius.circular(6),
+                                          border: Border.all(
+                                            color: isActiveFilter
+                                                ? const Color(0xFFFFE59E).withValues(alpha: 0.65)
+                                                : (isDark ? AppTheme.outlineGold : dividerColor).withValues(alpha: 0.28),
+                                            width: isActiveFilter ? 0.6 : 0.4,
+                                          ),
+                                          boxShadow: isActiveFilter
+                                              ? [
+                                                  BoxShadow(
+                                                    color: AppTheme.primaryColor.withValues(alpha: 0.25),
+                                                    blurRadius: 8,
+                                                    offset: const Offset(0, 2),
+                                                  ),
+                                                ]
+                                              : null,
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              item.$4,
+                                              size: 14,
+                                              color: isActiveFilter
+                                                  ? const Color(0xFF1C1400)
+                                                  : (isDark ? AppTheme.primaryLight : AppTheme.aurumBronze),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Text(
+                                              item.$3,
+                                              style: AppTheme.inter(
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w800,
+                                                letterSpacing: 0.15,
+                                                color: isActiveFilter
+                                                    ? const Color(0xFF1C1400)
+                                                    : (isDark ? Colors.white.withValues(alpha: 0.88) : Colors.black87),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          item.$4,
-                                          size: 15,
-                                          color: normalizeVehicleCategory(_selectedVehicleType) ==
-                                                  normalizeVehicleCategory(item.$2)
-                                              ? (isDark ? AppTheme.primaryLight : AppTheme.aurumBronze)
-                                              : (isDark ? AppTheme.warmStone : Colors.black54),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          item.$3,
-                                          style: AppTheme.inter(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w700,
-                                            color: normalizeVehicleCategory(_selectedVehicleType) ==
-                                                    normalizeVehicleCategory(item.$2)
-                                                ? (isDark ? Colors.white : Colors.black87)
-                                                : (isDark ? AppTheme.warmStone : Colors.black54),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
+                                  );
+                                },
                               ),
                           ],
                         ),
@@ -1579,20 +1746,18 @@ extension _HomeScreenPanels on _HomeScreenState {
                                                       : null;
                                                 });
                                               },
-                                              borderRadius: BorderRadius.circular(6),
+                                              borderRadius: BorderRadius.circular(3),
                                               child: Container(
                                                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
                                                 decoration: BoxDecoration(
-                                                  color: isDark ? AppTheme.surfaceContainerHigh : Colors.white,
-                                                  borderRadius: BorderRadius.circular(6),
-                                                  border: Border.all(color: AppTheme.outlineGold.withValues(alpha: 0.20), width: 0.8),
-                                                  boxShadow: [
-                                                    BoxShadow(
-                                                      color: Colors.black.withValues(alpha: isDark ? 0.20 : 0.05),
-                                                      blurRadius: 4,
-                                                      offset: const Offset(0, 1),
-                                                    ),
-                                                  ],
+                                                  color: isDark
+                                                      ? AppTheme.primaryColor.withValues(alpha: 0.12)
+                                                      : const Color(0xFFFAF6EB),
+                                                  borderRadius: BorderRadius.circular(3),
+                                                  border: Border.all(
+                                                    color: AppTheme.primaryColor.withValues(alpha: 0.4),
+                                                    width: 0.4,
+                                                  ),
                                                 ),
                                                 child: Text(
                                                   _intermediateStop == null ? "+ Stop" : "− Stop",
@@ -1629,7 +1794,7 @@ extension _HomeScreenPanels on _HomeScreenState {
                                       decoration: BoxDecoration(
                                         shape: BoxShape.circle,
                                         color: isDark ? AppTheme.surfaceContainer : Colors.white,
-                                        border: Border.all(color: AppTheme.outlineGold.withValues(alpha: 0.20), width: 0.8),
+                                        border: Border.all(color: AppTheme.outlineGold.withValues(alpha: 0.30), width: 0.4),
                                         boxShadow: [
                                           BoxShadow(
                                             color: Colors.black.withValues(alpha: isDark ? 0.40 : 0.15),
@@ -1690,7 +1855,7 @@ extension _HomeScreenPanels on _HomeScreenState {
 
                       const SizedBox(height: 22),
 
-                      // Stitch 2x2 Available Fleets Grid
+                      // Re-thought 2x2 Available Fleets Showroom Grid with Corresponding Vehicle Backgrounds
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
@@ -1699,16 +1864,16 @@ extension _HomeScreenPanels on _HomeScreenState {
                             style: AppTheme.inter(
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
-                              letterSpacing: 1.0,
+                              letterSpacing: 1.1,
                               color: isDark ? AppTheme.warmStone : Colors.black54,
                             ),
                           ),
                           Text(
-                            "Tap fleet to choose destination",
+                            "Tap fleet to book",
                             style: AppTheme.inter(
                               fontSize: 10.5,
                               fontWeight: FontWeight.w600,
-                              color: isDark ? AppTheme.outlineGold : AppTheme.aurumBronze,
+                              color: isDark ? AppTheme.primaryLight : AppTheme.aurumBronze,
                             ),
                           ),
                         ],
@@ -1719,7 +1884,9 @@ extension _HomeScreenPanels on _HomeScreenState {
                           _buildStitchFleetCard(
                             title: 'CabiGo',
                             subtitle: 'Standard • 3 mins',
-                            tag: 'Affordable',
+                            tag: 'AFFORDABLE',
+                            capacityLabel: '4 seats',
+                            imageAsset: 'assets/images/lite.png',
                             icon: Icons.directions_car_rounded,
                             accentColor: const Color(0xFFE5A93C),
                             isDark: isDark,
@@ -1734,10 +1901,12 @@ extension _HomeScreenPanels on _HomeScreenState {
                           const SizedBox(width: 10),
                           _buildStitchFleetCard(
                             title: 'CabiX Comfort',
-                            subtitle: 'Executive sedan',
-                            tag: 'Executive',
+                            subtitle: 'Executive SUV • 4 mins',
+                            tag: 'EXECUTIVE',
+                            capacityLabel: '6 seats',
+                            imageAsset: 'assets/images/xl.png',
                             icon: Icons.airline_seat_recline_extra_rounded,
-                            accentColor: const Color(0xFF0284C7),
+                            accentColor: const Color(0xFF38BDF8),
                             isDark: isDark,
                             isSelected: _selectedVehicleId == 'comfort',
                             onSurfaceColor: onSurfaceColor,
@@ -1755,7 +1924,9 @@ extension _HomeScreenPanels on _HomeScreenState {
                           _buildStitchFleetCard(
                             title: 'Cabi Lux',
                             subtitle: 'VIP Black Series',
-                            tag: 'VIP Captain',
+                            tag: 'VIP CAPTAIN',
+                            capacityLabel: '4 seats',
+                            imageAsset: 'assets/images/standard.png',
                             icon: Icons.local_taxi_rounded,
                             accentColor: const Color(0xFFD4AF37),
                             isDark: isDark,
@@ -1771,7 +1942,9 @@ extension _HomeScreenPanels on _HomeScreenState {
                           _buildStitchFleetCard(
                             title: 'Cabi Boda',
                             subtitle: 'Fastest city beat',
-                            tag: 'Speedy',
+                            tag: 'BIKE FLEET',
+                            capacityLabel: '1 rider',
+                            imageAsset: 'assets/images/boda.png',
                             icon: Icons.two_wheeler_rounded,
                             accentColor: const Color(0xFF10B981),
                             isDark: isDark,
@@ -2525,19 +2698,42 @@ extension _HomeScreenPanels on _HomeScreenState {
                     const SizedBox(height: 16),
 
             // Cancel Search & Change Service Button
-                    // Action Button: 'Cancel Ride' with Integrated Wave Countdown
-                    SizedBox(
+                    // Action Button: Recreated 'Cancel Ride' Satin Crimson CTA with Countdown
+                    Container(
                       width: double.infinity,
                       height: 50,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(7),
+                        gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            Color(0xFFF05252),
+                            Color(0xFFDC2626),
+                            Color(0xFFB91C1C),
+                          ],
+                        ),
+                        border: Border.all(
+                          color: const Color(0xFFFCA5A5).withValues(alpha: 0.45),
+                          width: 0.5,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFFEF4444).withValues(alpha: 0.32),
+                            blurRadius: 12,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
                       child: ElevatedButton(
                         onPressed: _isCancelling ? null : _cancelRideSearch,
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFFEF4444),
+                          backgroundColor: Colors.transparent,
+                          shadowColor: Colors.transparent,
                           foregroundColor: Colors.white,
-                          elevation: 3,
-                          shadowColor: const Color(0xFFEF4444).withValues(alpha: 0.35),
+                          elevation: 0,
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
+                            borderRadius: BorderRadius.circular(7),
                           ),
                         ),
                         child: _isCancelling
@@ -2554,29 +2750,29 @@ extension _HomeScreenPanels on _HomeScreenState {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   const Icon(Icons.close_rounded,
-                                      size: 20, color: Colors.white),
+                                      size: 18, color: Colors.white),
                                   const SizedBox(width: 8),
-                                  const Text(
-                                    "Cancel Ride",
-                                    style: TextStyle(
-                                      fontSize: 16,
+                                  Text(
+                                    "CANCEL RIDE",
+                                    style: AppTheme.inter(
+                                      fontSize: 13.5,
                                       fontWeight: FontWeight.w800,
                                       color: Colors.white,
-                                      letterSpacing: 0.4,
+                                      letterSpacing: 0.8,
                                     ),
                                   ),
                                   const SizedBox(width: 10),
                                   Container(
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 9, vertical: 3),
+                                        horizontal: 8, vertical: 3),
                                     decoration: BoxDecoration(
-                                      color: Colors.black.withValues(alpha: 0.25),
-                                      borderRadius: BorderRadius.circular(12),
+                                      color: Colors.black.withValues(alpha: 0.28),
+                                      borderRadius: BorderRadius.circular(4),
                                     ),
                                     child: Text(
                                       "00:${_searchCountdownSeconds.toString().padLeft(2, '0')}",
                                       style: const TextStyle(
-                                        fontSize: 13,
+                                        fontSize: 12,
                                         fontWeight: FontWeight.w800,
                                         color: Colors.white,
                                       ),
@@ -3170,23 +3366,30 @@ extension _HomeScreenPanels on _HomeScreenState {
                 children: [
                   Container(
                     width: double.infinity,
-                    height: 56,
+                    height: 54,
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(7),
                       gradient: LinearGradient(
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                         colors: [
+                          HSLColor.fromColor(selectedFleetColor)
+                              .withLightness((HSLColor.fromColor(selectedFleetColor).lightness + 0.08).clamp(0.0, 1.0))
+                              .toColor(),
                           selectedFleetColor,
                           HSLColor.fromColor(selectedFleetColor)
-                              .withLightness((HSLColor.fromColor(selectedFleetColor).lightness - 0.08).clamp(0.0, 1.0))
+                              .withLightness((HSLColor.fromColor(selectedFleetColor).lightness - 0.10).clamp(0.0, 1.0))
                               .toColor(),
                         ],
                       ),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.35),
+                        width: 0.5,
+                      ),
                       boxShadow: [
                         BoxShadow(
-                          color: selectedFleetColor.withValues(alpha: isDark ? 0.38 : 0.3),
-                          blurRadius: 16,
+                          color: selectedFleetColor.withValues(alpha: isDark ? 0.36 : 0.28),
+                          blurRadius: 14,
                           offset: const Offset(0, 4),
                         ),
                       ],
@@ -3203,7 +3406,7 @@ extension _HomeScreenPanels on _HomeScreenState {
                         backgroundColor: Colors.transparent,
                         shadowColor: Colors.transparent,
                         foregroundColor: buttonTextColor,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
                         elevation: 0,
                       ),
                       child: FittedBox(
@@ -3212,25 +3415,25 @@ extension _HomeScreenPanels on _HomeScreenState {
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             Text(
-                              'Confirm $selectedTierName',
-                              style: AppTheme.montserrat(
-                                fontSize: 15.5,
+                              'CONFIRM ${selectedTierName.toUpperCase()}',
+                              style: AppTheme.inter(
+                                fontSize: 13.5,
                                 fontWeight: FontWeight.w800,
-                                letterSpacing: 0.3,
+                                letterSpacing: 0.8,
                                 color: buttonTextColor,
                               ),
                             ),
                             const SizedBox(width: 8),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
                               decoration: BoxDecoration(
-                                color: buttonTextColor.withValues(alpha: 0.16),
-                                borderRadius: BorderRadius.circular(8),
+                                color: buttonTextColor.withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(4),
                               ),
                               child: Text(
                                 '≈ Ksh. $approxPrice/-',
-                                style: AppTheme.montserrat(
-                                  fontSize: 14,
+                                style: AppTheme.inter(
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: 0.2,
                                   color: buttonTextColor,
@@ -3367,20 +3570,29 @@ extension _HomeScreenPanels on _HomeScreenState {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
-                  color: primaryColor,
-                  borderRadius: BorderRadius.circular(14),
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFFF3D27A), Color(0xFFD4AF37), Color(0xFFB89028)],
+                  ),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: const Color(0xFFFFE59E).withValues(alpha: 0.55),
+                    width: 0.45,
+                  ),
                 ),
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.fullscreen_exit_rounded, color: Colors.black, size: 16),
+                    Icon(Icons.fullscreen_exit_rounded, color: Color(0xFF1C1400), size: 15),
                     SizedBox(width: 4),
                     Text(
-                      'Restore',
+                      'RESTORE',
                       style: TextStyle(
-                        color: Colors.black,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12,
+                        color: Color(0xFF1C1400),
+                        fontWeight: FontWeight.w800,
+                        fontSize: 11,
+                        letterSpacing: 0.6,
                       ),
                     ),
                   ],
@@ -3403,17 +3615,30 @@ extension _HomeScreenPanels on _HomeScreenState {
     return Expanded(
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(4),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
           decoration: BoxDecoration(
-            color: isDark ? AppTheme.surfaceContainerHigh : const Color(0xFFF2F4F7),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: (isDark ? AppTheme.outlineBorder : const Color(0xFFE5E7EB)).withValues(alpha: 0.20), width: 0.8),
+            gradient: isDark
+                ? const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0xFF252423), Color(0xFF1B1A19)],
+                  )
+                : const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0xFFFFFFFF), Color(0xFFF3EFEA)],
+                  ),
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(
+              color: (isDark ? AppTheme.outlineGold : const Color(0xFFD6CFC4)).withValues(alpha: 0.35),
+              width: 0.4,
+            ),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.20 : 0.04),
-                blurRadius: 5,
+                color: Colors.black.withValues(alpha: isDark ? 0.22 : 0.04),
+                blurRadius: 4,
                 offset: const Offset(0, 1.5),
               ),
             ],
@@ -3421,14 +3646,14 @@ extension _HomeScreenPanels on _HomeScreenState {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 13, color: AppTheme.primaryColor),
-              const SizedBox(width: 4),
+              Icon(icon, size: 13, color: isDark ? AppTheme.primaryLight : AppTheme.aurumBronze),
+              const SizedBox(width: 5),
               Flexible(
                 child: Text(
                   label,
-                  style: AppTheme.plusJakartaSans(
+                  style: AppTheme.inter(
                     fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                     color: isDark ? Colors.white : Colors.black87,
                   ),
                   maxLines: 1,
@@ -3511,6 +3736,8 @@ extension _HomeScreenPanels on _HomeScreenState {
     required String title,
     required String subtitle,
     required String tag,
+    required String capacityLabel,
+    required String imageAsset,
     required IconData icon,
     required Color accentColor,
     required bool isDark,
@@ -3519,141 +3746,337 @@ extension _HomeScreenPanels on _HomeScreenState {
     bool isSelected = false,
     required VoidCallback onTap,
   }) {
+    final cardBaseStart = isDark
+        ? Color.lerp(const Color(0xFF1D1C1B), accentColor, isSelected ? 0.14 : 0.06)!
+        : Color.lerp(const Color(0xFFFFFFFF), accentColor, isSelected ? 0.10 : 0.04)!;
+    final cardBaseEnd = isDark
+        ? const Color(0xFF121111)
+        : Color.lerp(const Color(0xFFF7F4EE), accentColor, 0.06)!;
+
     return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? accentColor.withValues(alpha: isDark ? 0.22 : 0.12)
-                : (isDark ? AppTheme.surfaceContainerHigh : Colors.white),
-            borderRadius: BorderRadius.circular(14),
-            border: Border(
-              bottom: BorderSide(
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(7),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 220),
+            height: 142,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [cardBaseStart, cardBaseEnd],
+              ),
+              borderRadius: BorderRadius.circular(7),
+              border: Border.all(
                 color: isSelected
                     ? accentColor
-                    : (isDark ? Colors.white10 : AppTheme.porcelainOutline),
-                width: isSelected ? 2.0 : 0.8,
+                    : (isDark
+                        ? Colors.white.withValues(alpha: 0.12)
+                        : AppTheme.porcelainOutline),
+                width: isSelected ? 0.9 : 0.45,
               ),
+              boxShadow: [
+                BoxShadow(
+                  color: isSelected
+                      ? accentColor.withValues(alpha: isDark ? 0.28 : 0.18)
+                      : Colors.black.withValues(alpha: isDark ? 0.28 : 0.06),
+                  blurRadius: isSelected ? 14 : 8,
+                  offset: const Offset(0, 4),
+                ),
+              ],
             ),
-            boxShadow: [
-              BoxShadow(
-                color: isSelected
-                    ? accentColor.withValues(alpha: isDark ? 0.35 : 0.22)
-                    : Colors.black.withValues(alpha: isDark ? 0.20 : 0.05),
-                blurRadius: isSelected ? 14 : 8,
-                offset: const Offset(0, 3),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(6.5),
+              child: Stack(
+                fit: StackFit.expand,
                 children: [
-                  Expanded(
+                  // Layer 1: Ambient showroom radial spotlight behind the vehicle
+                  Positioned(
+                    right: -24,
+                    bottom: -24,
+                    width: 152,
+                    height: 122,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: RadialGradient(
+                          center: const Alignment(0.15, 0.15),
+                          radius: 0.82,
+                          colors: [
+                            accentColor.withValues(alpha: isDark ? 0.26 : 0.16),
+                            accentColor.withValues(alpha: isDark ? 0.08 : 0.04),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // Layer 2: Corresponding vehicle photographic background (feathered into showroom stage)
+                  Positioned(
+                    right: -12,
+                    bottom: -10,
+                    width: 126,
+                    height: 98,
+                    child: ShaderMask(
+                      shaderCallback: (Rect bounds) {
+                        return const LinearGradient(
+                          begin: Alignment.centerLeft,
+                          end: Alignment.centerRight,
+                          colors: [
+                            Colors.transparent,
+                            Color(0xDDFFFFFF),
+                            Colors.white,
+                          ],
+                          stops: [0.0, 0.34, 0.72],
+                        ).createShader(bounds);
+                      },
+                      blendMode: BlendMode.dstIn,
+                      child: ShaderMask(
+                        shaderCallback: (Rect bounds) {
+                          return const LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.transparent,
+                              Colors.white,
+                              Colors.white,
+                            ],
+                            stops: [0.0, 0.25, 1.0],
+                          ).createShader(bounds);
+                        },
+                        blendMode: BlendMode.dstIn,
+                        child: Container(
+                          decoration: isDark
+                              ? BoxDecoration(
+                                  gradient: RadialGradient(
+                                    center: const Alignment(0.1, 0.1),
+                                    radius: 0.75,
+                                    colors: [
+                                      Color.lerp(const Color(0xFFD8D3C8), accentColor, 0.18)!,
+                                      Color.lerp(const Color(0xFF47433D), accentColor, 0.12)!,
+                                      const Color(0xFF151414),
+                                    ],
+                                  ),
+                                )
+                              : null,
+                          child: Image.asset(
+                            imageAsset,
+                            fit: BoxFit.contain,
+                            alignment: Alignment.bottomRight,
+                            color: isDark
+                                ? Color.lerp(const Color(0xFFE8E4DC), accentColor, 0.10)
+                                : null,
+                            colorBlendMode: BlendMode.multiply,
+                            errorBuilder: (_, __, ___) => Align(
+                              alignment: Alignment.bottomRight,
+                              child: Padding(
+                                padding: const EdgeInsets.all(14),
+                                child: Icon(
+                                  icon,
+                                  size: 56,
+                                  color: accentColor.withValues(alpha: 0.25),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // Layer 3: Directional typography protection scrim on left & top
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
+                        stops: const [0.0, 0.56, 1.0],
+                        colors: isDark
+                            ? [
+                                const Color(0xEE141313),
+                                const Color(0x99141313),
+                                Colors.transparent,
+                              ]
+                            : [
+                                const Color(0xEEFFFFFF),
+                                const Color(0x88FAF7F2),
+                                Colors.transparent,
+                              ],
+                      ),
+                    ),
+                  ),
+
+                  // Layer 4: Crisp selected accent hairline along the top edge
+                  if (isSelected)
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      height: 2,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              accentColor,
+                              accentColor.withValues(alpha: 0.25),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+
+                  // Layer 5: Structured foreground fleet details & recreated micro-CTA
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(11, 10, 10, 10),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        // Top Row: Micro tag + Capacity / Selected Indicator
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                              decoration: BoxDecoration(
+                                color: accentColor.withValues(alpha: isDark ? 0.18 : 0.13),
+                                borderRadius: BorderRadius.circular(3.5),
+                                border: Border.all(
+                                  color: accentColor.withValues(alpha: 0.45),
+                                  width: 0.4,
+                                ),
+                              ),
+                              child: Text(
+                                tag,
+                                style: AppTheme.inter(
+                                  fontSize: 8.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.6,
+                                  color: isDark
+                                      ? Color.lerp(accentColor, Colors.white, 0.22)!
+                                      : HSLColor.fromColor(accentColor)
+                                          .withLightness(
+                                              (HSLColor.fromColor(accentColor).lightness - 0.16).clamp(0.15, 0.45))
+                                          .toColor(),
+                                ),
+                              ),
+                            ),
+                            if (isSelected)
+                              Container(
+                                width: 18,
+                                height: 18,
+                                decoration: BoxDecoration(
+                                  color: accentColor,
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: const Icon(
+                                  Icons.check_rounded,
+                                  size: 12,
+                                  color: Color(0xFF141000),
+                                ),
+                              )
+                            else
+                              Text(
+                                capacityLabel,
+                                style: AppTheme.inter(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: isDark
+                                      ? Colors.white.withValues(alpha: 0.58)
+                                      : Colors.black54,
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+
+                        // Fleet Title & Subtitle
                         Text(
                           title,
                           style: AppTheme.inter(
-                            fontSize: 12.5,
+                            fontSize: 14.5,
                             fontWeight: FontWeight.w800,
+                            letterSpacing: -0.2,
                             color: onSurfaceColor,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        Text(
-                          subtitle,
-                          style: AppTheme.inter(
-                            fontSize: 10,
-                            color: isDark ? AppTheme.warmStone : Colors.black54,
+                        const SizedBox(height: 2),
+                        SizedBox(
+                          width: 112,
+                          child: Text(
+                            subtitle,
+                            style: AppTheme.inter(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w500,
+                              color: isDark ? AppTheme.warmStone : Colors.black54,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                         ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: accentColor.withValues(alpha: isSelected ? 0.28 : 0.15),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(
-                      icon,
-                      size: 20,
-                      color: accentColor,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: accentColor.withValues(alpha: isSelected ? 0.25 : 0.12),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(
-                        color: accentColor.withValues(alpha: isSelected ? 0.6 : 0.3),
-                        width: 0.8,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
+                        const Spacer(),
+
+                        // Bottom-left recreated compact action button
                         Container(
-                          width: 5,
-                          height: 5,
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4.5),
                           decoration: BoxDecoration(
-                            color: accentColor,
-                            shape: BoxShape.circle,
+                            gradient: isSelected
+                                ? LinearGradient(
+                                    colors: [
+                                      Color.lerp(accentColor, Colors.white, 0.20)!,
+                                      accentColor,
+                                    ],
+                                  )
+                                : null,
+                            color: isSelected
+                                ? null
+                                : (isDark
+                                    ? Colors.black.withValues(alpha: 0.42)
+                                    : Colors.white.withValues(alpha: 0.86)),
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(
+                              color: isSelected
+                                  ? accentColor
+                                  : accentColor.withValues(alpha: 0.45),
+                              width: 0.4,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          tag,
-                          style: AppTheme.inter(
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w700,
-                            color: accentColor,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                isSelected ? 'SELECTED' : 'SELECT',
+                                style: AppTheme.inter(
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.6,
+                                  color: isSelected
+                                      ? const Color(0xFF141000)
+                                      : onSurfaceColor,
+                                ),
+                              ),
+                              const SizedBox(width: 3),
+                              Icon(
+                                isSelected
+                                    ? Icons.bolt_rounded
+                                    : Icons.arrow_forward_rounded,
+                                size: 10.5,
+                                color: isSelected
+                                    ? const Color(0xFF141000)
+                                    : accentColor,
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
                   ),
-                  if (isSelected)
-                    Container(
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(
-                        color: accentColor,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.check,
-                        size: 10,
-                        color: Colors.white,
-                      ),
-                    )
-                  else
-                    Icon(
-                      Icons.arrow_forward_ios_rounded,
-                      size: 11,
-                      color: isDark ? Colors.white30 : Colors.black26,
-                    ),
                 ],
               ),
-            ],
+            ),
           ),
         ),
       ),
