@@ -79,11 +79,11 @@ import { DualApprovalService } from './dual-approval.service';
     // },
     {
       provide: APP_GUARD,
-      useClass: AdminReadOnlyGuard,
+      useClass: JwtAuthGuard,
     },
     {
       provide: APP_GUARD,
-      useClass: JwtAuthGuard,
+      useClass: AdminReadOnlyGuard,
     },
     // We can keep AdminPermissionGuard if it's used elsewhere, otherwise we might remove it
     {

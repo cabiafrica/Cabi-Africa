@@ -53,8 +53,27 @@ export class CommissionController {
         }
     }
 
+    private assertAdmin(req: any): void {
+        const user = this.extractUser(req);
+        if (!user) {
+            throw new UnauthorizedException('Authentication required.');
+        }
+        const perms: string[] = Array.isArray(user.permissions) ? user.permissions : [];
+        const isAdmin =
+            user.role === 'ADMIN' ||
+            user.role === 'SUPER_ADMIN' ||
+            perms.some((p: string) => p.startsWith('FINANCE_') || p.startsWith('COMMISSION_') || p === 'SUPER_ADMIN');
+        if (!isAdmin) {
+            throw new ForbiddenException('Admin or internal service authorization required.');
+        }
+    }
+
     @Post('calculate')
-    async calculatePayout(@Body() input: TripPayoutInput) {
+    async calculatePayout(@Req() req: any, @Body() input: TripPayoutInput) {
+        this.assertAdmin(req);
+        if (!input || !Number.isFinite(Number(input.baseFare)) || Number(input.baseFare) <= 0) {
+            throw new ForbiddenException('baseFare must be a positive finite number.');
+        }
         const result = await this.commissionService.calculateTripPayout(input);
         return {
             success: true,

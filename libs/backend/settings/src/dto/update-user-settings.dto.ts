@@ -1,4 +1,4 @@
-import { IsBoolean, IsEnum, IsNumber, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
+import { IsBoolean, IsDefined, IsEnum, IsNumber, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { VehicleType, BadgeTier } from '@prisma/client';
 
@@ -28,10 +28,6 @@ export class UpdateUserSettingsDto {
   @IsOptional()
   @IsString()
   nickname?: string;
-
-  @IsOptional()
-  @IsBoolean()
-  isTwoFactorEnabled?: boolean;
 
   @IsOptional()
   @ValidateNested()
@@ -92,6 +88,6 @@ export class UpdateDriverSavingsPreferenceDto {
 }
 
 export class UpdateSystemSettingDto {
-  @IsString()
+  @IsDefined()
   value: any; // Could be string, number, or JSON object
 }

@@ -208,7 +208,9 @@ export class AdminUsersService {
         const hashedPassword = await bcrypt.hash(tempPassword, 12);
         // High-security 2-hour activation window for temporary administrative credentials
         const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000);
-        const resolvedPhone = phone?.trim() || `+2547${crypto.randomInt(10000000, 99999999)}`;
+        const suppliedPhone = phone?.trim() || undefined;
+        // Store a non-routable unique placeholder if phone is omitted; NEVER SMS random phone numbers
+        const resolvedPhone = suppliedPhone || `UNSET-${crypto.randomBytes(6).toString('hex')}`;
 
         const user = await this.prisma.user.create({
             data: {
@@ -222,8 +224,8 @@ export class AdminUsersService {
                 isPhoneVerified: false,
                 forgotEmailOtp: verificationPin,
                 forgotEmailOtpExpires: expiresAt,
-                phoneOtpCode: verificationPin,
-                phoneOtpExpires: expiresAt,
+                phoneOtpCode: suppliedPhone ? verificationPin : null,
+                phoneOtpExpires: suppliedPhone ? expiresAt : null,
                 privacySettings: {
                     isTemporaryPassword: true,
                     tempPasswordExpiresAt: expiresAt.toISOString(),
@@ -236,7 +238,7 @@ export class AdminUsersService {
         // Assign specified roles (passing callerUser so RBAC + audit telemetry are enforced)
         await this.updateRoles(user.id, sanitizedRoles, callerUser);
 
-        await this.dispatchActivationCredentials(normalizedEmail, user.phone, tempPassword, verificationPin);
+        await this.dispatchActivationCredentials(normalizedEmail, suppliedPhone, tempPassword, verificationPin);
 
         const createdUser = await this.findOne(user.id);
         // Never leak plaintext credentials in production HTTP responses
@@ -372,7 +374,19 @@ export class AdminUsersService {
         return updated;
     }
 
-    async updatePermissions(userId: string, grants: string[], revokes: string[], assignedById: string) {
+    async updatePermissions(userId: string, grants: string[], revokes: string[], assignedById: string, callerUser?: any) {
+        // Prevent privilege escalation: non-SuperAdmins cannot grant permissions they do not possess or edit themselves
+        if (callerUser && !this.isSuperAdminCaller(callerUser)) {
+            if (userId === assignedById) {
+                throw new ForbiddenException('Administrators cannot self-modify direct permissions.');
+            }
+            const callerPerms = new Set<string>(Array.isArray(callerUser.permissions) ? callerUser.permissions : []);
+            const unauthorizedGrant = grants.find((p) => !callerPerms.has(p));
+            if (unauthorizedGrant) {
+                throw new ForbiddenException(`Cannot grant permission '${unauthorizedGrant}' which you do not possess.`);
+            }
+        }
+
         // Transactional replace
         await this.prisma.$transaction(async (tx) => {
             // Remove existing

@@ -48,6 +48,11 @@ void main() {
       'startStreaming returns true and connects to WebSocket if permission is granted',
       () async {
         // Arrange
+        Uri? connectedUri;
+        audioStreamService.channelFactory = (Uri uri) {
+          connectedUri = uri;
+          return mockWebSocketChannel;
+        };
         audioStreamService.permissionRequester = () async => true;
 
         // Act
@@ -55,8 +60,9 @@ void main() {
 
         // Assert
         expect(result, isTrue);
-        // Verify that some data was sent to the sink
-        verify(() => mockWebSocketSink.add(any())).called(2);
+        expect(connectedUri, isNotNull);
+        expect(connectedUri.toString(), contains('ride-123'));
+        expect(connectedUri.toString(), isNot(contains('example.com')));
       },
     );
 

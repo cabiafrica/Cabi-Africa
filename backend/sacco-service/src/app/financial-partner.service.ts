@@ -75,7 +75,7 @@ export class FinancialPartnerService {
             data: {
                 name: dto.name,
                 contactEmail: dto.contactEmail,
-                serviceCategory: (dto.serviceCategory as any) ?? 'Sacco',
+                serviceCategory: (dto.serviceCategory as any) ?? 'SACCO',
                 apiBaseUrl: dto.apiBaseUrl ?? null,
                 apiKey: dto.apiKey ?? null,
                 connectorType: dto.connectorType ?? 'REST_API',

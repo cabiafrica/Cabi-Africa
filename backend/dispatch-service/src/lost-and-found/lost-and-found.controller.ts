@@ -8,6 +8,7 @@ import {
   HttpCode,
   HttpStatus,
   UnauthorizedException,
+  ForbiddenException,
   BadRequestException,
 } from '@nestjs/common';
 import * as jwt from 'jsonwebtoken';
@@ -42,13 +43,33 @@ export class LostAndFoundController {
       }
     }
 
-    if (!user && process.env.NODE_ENV !== 'production') {
+    if (!user && process.env.NODE_ENV === 'development' && process.env.ALLOW_DEV_AUTH_BYPASS === 'true') {
       const devUserId = req?.headers?.['x-user-id'] || 'dev-user';
       const devUserRole = (req?.headers?.['x-user-role'] as string) || 'PASSENGER';
       return { id: devUserId, role: devUserRole.toUpperCase(), fullName: 'Dev User' };
     }
 
     return user;
+  }
+
+  private assertAuthenticated(req: any): any {
+    const user = this.extractUser(req);
+    if (!user) throw new UnauthorizedException('Authentication required.');
+    return user;
+  }
+
+  private isAdmin(user: any): boolean {
+    const role = String(user?.role || '').toUpperCase();
+    return role === 'ADMIN' || role === 'SUPER_ADMIN' || role === 'DISPATCHER';
+  }
+
+  private sanitizeIncidentForCaller(incident: any, user: any): any {
+    if (!incident) return incident;
+    const callerId = user?.id || user?.sub;
+    const canSeePin = this.isAdmin(user) || incident.passengerId === callerId;
+    if (canSeePin) return incident;
+    const { handoverPin: _redacted, ...rest } = incident;
+    return rest;
   }
 
   /**
@@ -66,11 +87,12 @@ export class LostAndFoundController {
     },
     @Req() req: any,
   ) {
-    const user = this.extractUser(req);
+    const user = this.assertAuthenticated(req);
+    const callerId = user.id || user.sub;
     // Find or create incident for this trip
     let incident = this.lostAndFoundService.getIncidentByTrip(body.tripCode);
     if (!incident) {
-      incident = await this.lostAndFoundService.reportLostItem(user?.id || 'driver-reported', {
+      incident = await this.lostAndFoundService.reportLostItem(callerId, {
         tripId: body.tripCode,
         category: 'OTHER',
         description: body.description || 'Driver turned in left property',
@@ -79,7 +101,7 @@ export class LostAndFoundController {
 
     const updated = await this.lostAndFoundService.driverConfirmCustody(
       incident.id,
-      user?.id || 'driver_custody',
+      callerId,
       {
         itemFound: true,
         droppedAtOffice: body.droppedAtOffice ?? true,
@@ -90,7 +112,7 @@ export class LostAndFoundController {
 
     return {
       success: true,
-      incident: updated,
+      incident: this.sanitizeIncidentForCaller(updated, user),
       message: 'Item recorded! Passenger notified to collect with Handover PIN.',
     };
   }
@@ -124,16 +146,16 @@ export class LostAndFoundController {
     @Body() body: DriverConfirmCustodyDto,
     @Req() req: any,
   ) {
-    const user = this.extractUser(req);
+    const user = this.assertAuthenticated(req);
     const incident = await this.lostAndFoundService.driverConfirmCustody(
       id,
-      user?.id || 'driver_action',
+      user.id || user.sub,
       body,
     );
 
     return {
       success: true,
-      incident,
+      incident: this.sanitizeIncidentForCaller(incident, user),
       message: body.itemFound ? 'Custody confirmed. Passenger alerted.' : 'Item marked not found.',
     };
   }
@@ -142,16 +164,23 @@ export class LostAndFoundController {
    * Passenger adds an extra voluntary reward tip held in escrow
    */
   @Post(':id/escrow-reward')
-  escrowReward(@Param('id') id: string, @Body() body: { amount: number }) {
-    if (!body?.amount || body.amount <= 0) {
-      throw new BadRequestException('Valid tip amount required');
+  escrowReward(@Param('id') id: string, @Body() body: { amount: number }, @Req() req: any) {
+    const user = this.assertAuthenticated(req);
+    const numericAmount = Number(body?.amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0 || numericAmount > 50000) {
+      throw new BadRequestException('Valid tip amount (1–50,000 KES) required');
     }
 
-    const incident = this.lostAndFoundService.escrowVoluntaryReward(id, body.amount);
+    const existing = this.lostAndFoundService.getIncident(id);
+    if (!this.isAdmin(user) && existing.passengerId !== (user.id || user.sub)) {
+      throw new ForbiddenException('Only the reporting passenger can add a reward escrow.');
+    }
+
+    const incident = this.lostAndFoundService.escrowVoluntaryReward(id, numericAmount);
     return {
       success: true,
       incident,
-      message: `Voluntary tip of KES ${body.amount} escrowed. Driver notified.`,
+      message: `Voluntary tip of KES ${numericAmount} escrowed. Driver notified.`,
     };
   }
 
@@ -164,16 +193,17 @@ export class LostAndFoundController {
     @Body() body: VerifyHandoverDto,
     @Req() req: any,
   ) {
-    const user = this.extractUser(req);
+    const user = this.assertAuthenticated(req);
     const result = await this.lostAndFoundService.verifyHandoverAndReleaseFunds(
       id,
-      user?.id || 'driver_handover',
+      user.id || user.sub,
       body,
     );
 
     return {
       success: true,
       ...result,
+      incident: this.sanitizeIncidentForCaller(result.incident, user),
       message: `Handover verified! KES ${result.disbursedAmount} credited to driver wallet. Case resolved.`,
     };
   }
@@ -182,10 +212,21 @@ export class LostAndFoundController {
    * Fetch incident details
    */
   @Get(':id')
-  getIncident(@Param('id') id: string) {
+  getIncident(@Param('id') id: string, @Req() req: any) {
+    const user = this.assertAuthenticated(req);
+    const incident = this.lostAndFoundService.getIncident(id);
+    const callerId = user.id || user.sub;
+    if (
+      !this.isAdmin(user) &&
+      incident.passengerId !== callerId &&
+      incident.driverId !== callerId &&
+      incident.driverId !== user.driverProfileId
+    ) {
+      throw new ForbiddenException('Not authorized to view this lost-item incident.');
+    }
     return {
       success: true,
-      incident: this.lostAndFoundService.getIncident(id),
+      incident: this.sanitizeIncidentForCaller(incident, user),
     };
   }
 
@@ -193,11 +234,23 @@ export class LostAndFoundController {
    * Fetch incident by Trip ID
    */
   @Get('trip/:tripId')
-  getIncidentByTrip(@Param('tripId') tripId: string) {
+  getIncidentByTrip(@Param('tripId') tripId: string, @Req() req: any) {
+    const user = this.assertAuthenticated(req);
     const incident = this.lostAndFoundService.getIncidentByTrip(tripId);
+    if (incident) {
+      const callerId = user.id || user.sub;
+      if (
+        !this.isAdmin(user) &&
+        incident.passengerId !== callerId &&
+        incident.driverId !== callerId &&
+        incident.driverId !== user.driverProfileId
+      ) {
+        throw new ForbiddenException('Not authorized to view this trip incident.');
+      }
+    }
     return {
       success: true,
-      incident: incident || null,
+      incident: incident ? this.sanitizeIncidentForCaller(incident, user) : null,
     };
   }
 
@@ -205,7 +258,11 @@ export class LostAndFoundController {
    * List all incidents (for admin/dispatch overview)
    */
   @Get()
-  listIncidents() {
+  listIncidents(@Req() req: any) {
+    const user = this.assertAuthenticated(req);
+    if (!this.isAdmin(user)) {
+      throw new ForbiddenException('Administrator or Dispatcher privileges required.');
+    }
     return {
       success: true,
       incidents: this.lostAndFoundService.listIncidents(),

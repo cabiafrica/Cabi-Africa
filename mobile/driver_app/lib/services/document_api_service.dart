@@ -132,34 +132,31 @@ class DocumentApiService {
         );
       }
     } catch (e) {
-      debugPrint('Fast-path direct network request fallback: $e');
+      debugPrint('Document verification request failed: $e');
     }
 
-    // High-Fidelity Instant Simulation Fallback (for offline or local dev without live backend ports)
-    await Future.delayed(const Duration(milliseconds: 1400));
+    // Fail closed in production/release builds: never fabricate VERIFIED KYC status on error or offline
     final elapsed = DateTime.now().difference(startTime).inMilliseconds;
-
-    String docNum = 'DL-98765432 (Class D1)';
-    String source = 'NTSA TIMS Registry';
-    if (backendType == 'POLICE_CLEARANCE') {
-      docNum = 'PCC-2026-89101 (Clean Record)';
-      source = 'DCI eCitizen Gateway';
-    } else if (backendType == 'VEHICLE_INSURANCE') {
-      docNum = 'POL-COM-2026-0045';
-      source = 'IRA Kenya Commercial PSV';
-    } else if (backendType == 'NATIONAL_ID') {
-      docNum = 'ID-28910482';
-      source = 'IPRS Kenya';
+    if (!kDebugMode || AppConfig.isProduction) {
+      return FastVerificationResult(
+        isVerified: false,
+        status: 'FAILED',
+        confidence: 0.0,
+        speedMs: elapsed,
+        message: 'Verification service unreachable. Please check your connection and retry.',
+        registrySource: 'VERIFICATION_OFFLINE',
+      );
     }
 
+    // Local debug-only fallback
+    await Future.delayed(const Duration(milliseconds: 400));
     return FastVerificationResult(
-      isVerified: true,
-      status: 'VERIFIED',
-      confidence: 0.97,
-      speedMs: elapsed,
-      message: 'Verified by $source in ${(elapsed / 1000).toStringAsFixed(1)}s',
-      documentNumber: docNum,
-      registrySource: source,
+      isVerified: false,
+      status: 'PENDING',
+      confidence: 0.0,
+      speedMs: DateTime.now().difference(startTime).inMilliseconds,
+      message: 'Local debug mode: document queued for manual review.',
+      registrySource: 'DEBUG_LOCAL_QUEUE',
     );
   }
 }

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/app_config.dart';
@@ -88,7 +89,19 @@ final saccoServiceProvider = Provider<SaccoService>((ref) => SaccoService());
 class SaccoService {
   final http.Client _client;
   SaccoService({http.Client? client}) : _client = client ?? http.Client();
+  final FlutterSecureStorage _storage = const FlutterSecureStorage();
   String get baseUrl => AppConfig.saccoApiUrl;
+
+  Future<Map<String, String>> _getAuthHeaders() async {
+    String? token;
+    try {
+      token = await _storage.read(key: 'jwt_token');
+    } catch (_) {}
+    return {
+      'Content-Type': 'application/json',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
+  }
 
   Future<Map<String, dynamic>> getSaccoHealth() async {
     try {
@@ -104,8 +117,10 @@ class SaccoService {
 
   Future<Map<String, dynamic>> getSavingsBalance(String driverId) async {
     try {
+      final headers = await _getAuthHeaders();
       final summaryRes = await _client.get(
         Uri.parse('$baseUrl/sacco/driver/summary?driverId=$driverId'),
+        headers: headers,
       );
       if (summaryRes.statusCode == 200) {
         final data = jsonDecode(summaryRes.body);
@@ -116,6 +131,7 @@ class SaccoService {
 
       final legacyRes = await _client.get(
         Uri.parse('$baseUrl/sacco/balance?driverId=$driverId'),
+        headers: headers,
       );
       if (legacyRes.statusCode == 200) {
         final parsed = jsonDecode(legacyRes.body);
@@ -148,9 +164,10 @@ class SaccoService {
     double dailyWelfareAmount = 50.0,
   }) async {
     try {
+      final headers = await _getAuthHeaders();
       final response = await _client.post(
         Uri.parse('$baseUrl/sacco/driver/settings'),
-        headers: {'Content-Type': 'application/json'},
+        headers: headers,
         body: jsonEncode({
           'driverId': driverId,
           'savingsRate': savingsRate,
@@ -167,8 +184,10 @@ class SaccoService {
 
   Future<List<SaccoTransaction>> getTransactions(String driverId) async {
     try {
+      final headers = await _getAuthHeaders();
       final response = await _client.get(
         Uri.parse('$baseUrl/sacco/transactions?driverId=$driverId'),
+        headers: headers,
       );
       if (response.statusCode == 200) {
         final dynamic data = jsonDecode(response.body);

@@ -2,6 +2,8 @@ import { NextApiRequest, NextApiResponse } from 'next';
 import { prisma } from '@/lib/prisma';
 import { isValidContactPhone } from '@/config/contactConfig';
 import { extractCallerUser } from '@/lib/serverAuth';
+import { verifyStoredOtp } from '@/lib/otpService';
+import { normalizePhone } from '@/lib/registrationSecurity';
 
 function normalizeVehicleType(vehicleType?: string): 'STANDARD' | 'PREMIUM' | 'XL' | 'BODA' {
     const raw = (vehicleType || 'STANDARD').toUpperCase();
@@ -19,19 +21,24 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { pickupLocation, dropoffLocation, vehicleType, fare, passengerId, verification, requestedFor } = req.body ?? {};
     const caller = extractCallerUser(req);
 
-    const hasValidVerification =
+    let hasValidVerification = false;
+    if (
+        !caller &&
         verification &&
-        verification.verified === true &&
         typeof verification.name === 'string' &&
         verification.name.trim().length >= 2 &&
         typeof verification.phone === 'string' &&
         isValidContactPhone(verification.phone) &&
         typeof verification.code === 'string' &&
-        /^\d{4,6}$/.test(verification.code.trim());
+        /^\d{4,6}$/.test(verification.code.trim())
+    ) {
+        const normalizedPhone = normalizePhone(verification.phone);
+        hasValidVerification = await verifyStoredOtp(normalizedPhone, 'verification', verification.code.trim(), true);
+    }
 
     if (!caller && !hasValidVerification) {
         return res.status(401).json({
-            message: 'Please complete passenger verification or sign in to confirm your trip.',
+            message: 'Please complete server-verified OTP authentication or sign in to confirm your trip.',
         });
     }
 
@@ -47,7 +54,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     let resolvedPassengerId =
         caller && (caller.role === 'ADMIN' || caller.role === 'DISPATCHER')
             ? passengerId || caller.sub || caller.id
-            : caller?.sub || caller?.id || passengerId;
+            : caller?.sub || caller?.id;
 
     // Ensure verified web passengers have a real database User record before creating a ride
     if (!resolvedPassengerId && hasValidVerification) {

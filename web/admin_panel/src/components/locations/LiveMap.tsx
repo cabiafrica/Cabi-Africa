@@ -74,6 +74,14 @@ export const LiveMap: React.FC = () => {
             return matchesFilter && matchesSearch;
         });
 
+        const escapeHtml = (val: unknown): string =>
+            String(val ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+
         const newMarkers: MapMarker[] = filteredDrivers
             .filter((d: any) => d && typeof d.lat === 'number' && typeof d.lng === 'number' && !isNaN(d.lat) && !isNaN(d.lng))
             .map((d: any) => ({
@@ -85,20 +93,20 @@ export const LiveMap: React.FC = () => {
                 popup: `
                 <div style="padding: 8px; min-width: 190px; color: #0f172a; font-family: -apple-system, BlinkMacSystemFont, sans-serif;">
                     <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
-                        <h3 style="font-weight: 700; font-size: 13px; margin: 0; color: #0f172a;">${d.name || 'Unknown Driver'}</h3>
-                        <span style="font-size: 11px; font-weight: 700; color: #d97706;">★ ${d.rating || '5.0'}</span>
+                        <h3 style="font-weight: 700; font-size: 13px; margin: 0; color: #0f172a;">${escapeHtml(d.name || 'Unknown Driver')}</h3>
+                        <span style="font-size: 11px; font-weight: 700; color: #d97706;">★ ${escapeHtml(d.rating || '5.0')}</span>
                     </div>
                     <div style="font-size: 11px; color: #475569; margin-bottom: 6px;">
-                        <span>${d.vehicle?.model || 'Vehicle'} • <code style="font-family: monospace; font-size: 10px; font-weight: 700;">${d.vehicle?.plate || d.id.substring(0, 6)}</code></span>
+                        <span>${escapeHtml(d.vehicle?.model || 'Vehicle')} • <code style="font-family: monospace; font-size: 10px; font-weight: 700;">${escapeHtml(d.vehicle?.plate || String(d.id || '').substring(0, 6))}</code></span>
                     </div>
                     <div style="display: flex; align-items: center; justify-content: space-between; font-size: 11px; padding-top: 4px; border-top: 1px solid #e2e8f0;">
                         <span style="padding: 2px 6px; border-radius: 4px; font-weight: 600; font-size: 10px; ${
                             d.status === 'AVAILABLE' ? 'background: #dcfce7; color: #166534;' :
                             d.status === 'ON_TRIP' ? 'background: #fef3c7; color: #92400e;' : 'background: #f1f5f9; color: #475569;'
                         }">
-                            ${d.status}
+                            ${escapeHtml(d.status)}
                         </span>
-                        <span style="color: #64748b; font-size: 10px;">${d.phone || ''}</span>
+                        <span style="color: #64748b; font-size: 10px;">${escapeHtml(d.phone || '')}</span>
                     </div>
                 </div>
             `

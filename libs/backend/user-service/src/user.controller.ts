@@ -10,7 +10,16 @@ export class UserController {
         if (!user) return false;
         if (user.role === 'ADMIN') return true;
         const perms: string[] = Array.isArray(user.permissions) ? user.permissions : [];
-        return perms.some((p) => p.startsWith('USER_MANAGEMENT_') || p.startsWith('DRIVER_APPROVAL_') || p === 'SUPER_ADMIN');
+        return perms.some(
+            (p) =>
+                p.startsWith('PEOPLE_') ||
+                p.startsWith('DRIVER_APPLICATIONS_') ||
+                p.startsWith('GROUPS_ROLES_') ||
+                p === 'DRIVER_SUSPEND' ||
+                p === 'DRIVER_ACTIVATE' ||
+                p === 'PASSENGER_SUSPEND' ||
+                p === 'PASSENGER_ACTIVATE'
+        );
     }
 
     private assertAdmin(req: any): void {
@@ -101,7 +110,7 @@ export class UserController {
 
     @Post(':id/verify-biometric')
     async verifyBiometric(@Req() req: any, @Param('id') id: string) {
-        this.assertSelfOrAdmin(req, id);
+        this.assertAdmin(req);
         return this.userService.verifyBiometric(id);
     }
 

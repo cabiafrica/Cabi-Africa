@@ -1,5 +1,5 @@
-# Dependencies (uncomment if using selective COPY in Dockerfiles)
-# **/node_modules
+# Dependencies (never leak host node_modules into Linux Docker image layers)
+**/node_modules
 
 # Build tools & IDE
 **/.nx
@@ -10,8 +10,9 @@
 
 # Environment files (secrets injected via GitHub Actions / DigitalOcean Docker Compose env)
 **/.env
-**/.env.local
-**/.env.production.local
+**/.env.*
+!**/.env.example
+!**/.env.production.example
 
 # Logs
 *.log

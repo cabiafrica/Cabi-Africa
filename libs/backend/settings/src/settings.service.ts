@@ -7,35 +7,94 @@ import { UpdateUserSettingsDto, UpdateRidePreferencesDto, UpdateDriverSavingsPre
 export class SettingsService {
     constructor(private prisma: PrismaService) { }
 
+    private static readonly SAFE_USER_SETTINGS_SELECT = {
+        id: true,
+        email: true,
+        fullName: true,
+        phone: true,
+        city: true,
+        nickname: true,
+        role: true,
+        status: true,
+        isTwoFactorEnabled: true,
+        isEmailVerified: true,
+        isPhoneVerified: true,
+        isIdentityVerified: true,
+        passportPhotoUrl: true,
+        createdAt: true,
+        updatedAt: true,
+        ridePreference: true,
+    } as const;
+
+    private extractSafePrivacyFlags(raw: any): { showEmail?: boolean; showPhone?: boolean; showRealName?: boolean } {
+        const src = raw && typeof raw === 'object' ? raw : {};
+        return {
+            ...(typeof src.showEmail === 'boolean' ? { showEmail: src.showEmail } : {}),
+            ...(typeof src.showPhone === 'boolean' ? { showPhone: src.showPhone } : {}),
+            ...(typeof src.showRealName === 'boolean' ? { showRealName: src.showRealName } : {}),
+        };
+    }
+
     // User Settings
-    async getUserSettings(userId: string): Promise<User> {
+    async getUserSettings(userId: string): Promise<any> {
         const user = await this.prisma.user.findUnique({
             where: { id: userId },
-            include: {
-                ridePreference: true,
-            }
+            select: {
+                ...SettingsService.SAFE_USER_SETTINGS_SELECT,
+                privacySettings: true,
+            },
         });
 
         if (!user) {
             throw new NotFoundException(`User with ID ${userId} not found`);
         }
 
-        return user;
+        return {
+            ...user,
+            privacySettings: this.extractSafePrivacyFlags(user.privacySettings),
+        };
     }
 
-    async updateUserSettings(userId: string, dto: UpdateUserSettingsDto): Promise<User> {
-        const updateData: any = {
-            ...dto,
-        };
+    async updateUserSettings(userId: string, dto: UpdateUserSettingsDto): Promise<any> {
+        const existing = await this.prisma.user.findUnique({
+            where: { id: userId },
+            select: { id: true, privacySettings: true },
+        });
 
-        if (dto.privacySettings) {
-            updateData.privacySettings = dto.privacySettings as any; // Cast to JSON compatible
+        if (!existing) {
+            throw new NotFoundException(`User with ID ${userId} not found`);
         }
 
-        return this.prisma.user.update({
+        const updateData: Record<string, any> = {};
+        if (dto.fullName !== undefined) updateData.fullName = dto.fullName;
+        if (dto.city !== undefined) updateData.city = dto.city;
+        if (dto.nickname !== undefined) updateData.nickname = dto.nickname;
+
+        if (dto.privacySettings) {
+            const currentPrivacy =
+                existing.privacySettings && typeof existing.privacySettings === 'object'
+                    ? (existing.privacySettings as Record<string, any>)
+                    : {};
+            const safeFlags = this.extractSafePrivacyFlags(dto.privacySettings);
+            updateData.privacySettings = {
+                ...currentPrivacy,
+                ...safeFlags,
+            };
+        }
+
+        const updated = await this.prisma.user.update({
             where: { id: userId },
             data: updateData,
+            select: {
+                ...SettingsService.SAFE_USER_SETTINGS_SELECT,
+                privacySettings: true,
+            },
         });
+
+        return {
+            ...updated,
+            privacySettings: this.extractSafePrivacyFlags(updated.privacySettings),
+        };
     }
 
     // Ride Preferences

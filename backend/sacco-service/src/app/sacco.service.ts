@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, HttpException, HttpStatus } from '@nestjs/common';
 import { PrismaService } from '@cabi/backend/database';
 
 // ─── Trip Split & Waterfall Engine ────────────────────────────────────────────
@@ -465,11 +465,24 @@ export class SaccoService {
     // ── Remittance Ledger (per-trip) ──────────────────────────────────────────
 
     async recordRemittance(driverId: string, tripId: string, amount: number, partnerId: string): Promise<any> {
-        this.logger.log(`Recording Sacco remittance for driver ${driverId}, trip ${tripId}, amount ${amount}`);
+        const numericAmount = Number(amount);
+        if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+            throw new HttpException('Remittance amount must be a positive number', HttpStatus.BAD_REQUEST);
+        }
+        // Idempotency guard: prevent duplicate SACCO remittance for the same driver & trip
+        if (tripId) {
+            const existing = await this.prisma.saccoLedger.findFirst({
+                where: { driverId, relatedTripId: tripId, type: 'Sacco_REMITTANCE' },
+            });
+            if (existing) {
+                return existing;
+            }
+        }
+        this.logger.log(`Recording Sacco remittance for driver ${driverId}, trip ${tripId}, amount ${numericAmount}, partner ${partnerId}`);
         return this.prisma.saccoLedger.create({
             data: {
                 driverId,
-                amount,
+                amount: numericAmount,
                 type: 'Sacco_REMITTANCE',
                 relatedTripId: tripId,
             }

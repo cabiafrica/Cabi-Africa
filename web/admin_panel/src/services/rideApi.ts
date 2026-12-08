@@ -1,5 +1,15 @@
-// API Configuration
-const API_BASE_URL = 'http://localhost:3334/api';
+// API Configuration (env-resolved, never hardcoded localhost in production)
+const resolveDispatchApiBase = (): string => {
+    const raw =
+        (import.meta.env.VITE_DISPATCH_SERVICE_URL as string | undefined) ||
+        (import.meta.env.VITE_API_URL as string | undefined);
+    if (raw && raw.trim()) {
+        const clean = raw.trim().replace(/\/+$/, '');
+        return clean.endsWith('/api') ? clean : `${clean}/api`;
+    }
+    return import.meta.env.DEV ? 'http://localhost:3334/api' : 'https://api.cabi.africa/api';
+};
+const API_BASE_URL = resolveDispatchApiBase();
 
 // API Service
 export const rideAPI = {

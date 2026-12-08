@@ -71,16 +71,28 @@ export class DispatchService {
         };
     }
 
+    private static readonly SAFE_USER_SELECT = {
+        id: true,
+        fullName: true,
+        nickname: true,
+        phone: true,
+        email: true,
+        role: true,
+        status: true,
+        averageRating: true,
+        passportPhotoUrl: true,
+    } as const;
+
     async getActiveRides() {
         return this.prisma.ride.findMany({
             where: {
                 status: { in: [RideStatus.REQUESTED, RideStatus.MATCHING, RideStatus.DRIVER_ASSIGNED, RideStatus.IN_PROGRESS] },
             },
             include: {
-                passenger: true,
+                passenger: { select: DispatchService.SAFE_USER_SELECT },
                 driver: {
                     include: {
-                        user: true,
+                        user: { select: DispatchService.SAFE_USER_SELECT },
                         vehicles: true,
                     },
                 },
@@ -92,7 +104,7 @@ export class DispatchService {
     async getDispatchDrivers() {
         return this.prisma.driverProfile.findMany({
             include: {
-                user: true,
+                user: { select: DispatchService.SAFE_USER_SELECT },
                 vehicles: true,
             },
         });
@@ -125,13 +137,13 @@ export class DispatchService {
                 pickupLocation: rideRequest.pickupLocation,
                 dropoffLocation: rideRequest.dropoffLocation,
                 status: RideStatus.REQUESTED,
-                fare: rideRequest.fare || 0,
-                distance: rideRequest.distance || 0,
+                fare: Math.max(0, Number(rideRequest.fare) || 0),
+                distance: Math.max(0, Number(rideRequest.distance) || 0),
                 requestedVehicleType: (rideRequest.vehicleType || 'STANDARD') as VehicleType,
             },
         });
 
-        this.gateway.server.emit('newTripRequest', ride);
+        this.gateway.server.to('dispatch-monitors').emit('newTripRequest', ride);
         return ride;
     }
 
@@ -142,11 +154,14 @@ export class DispatchService {
                 driverId: driverId,
                 status: RideStatus.DRIVER_ASSIGNED,
             },
-            include: { passenger: true, driver: { include: { user: true } } }
+            include: {
+                passenger: { select: DispatchService.SAFE_USER_SELECT },
+                driver: { include: { user: { select: DispatchService.SAFE_USER_SELECT } } },
+            },
         });
 
         this.gateway.server.to(rideId).emit('statusUpdate', { status: RideStatus.DRIVER_ASSIGNED, ride });
-        this.gateway.server.emit('tripUpdate', ride);
+        this.gateway.server.to('dispatch-monitors').emit('tripUpdate', ride);
         return ride;
     }
 
@@ -156,11 +171,14 @@ export class DispatchService {
             data: {
                 status: status as RideStatus,
             },
-            include: { passenger: true, driver: { include: { user: true } } }
+            include: {
+                passenger: { select: DispatchService.SAFE_USER_SELECT },
+                driver: { include: { user: { select: DispatchService.SAFE_USER_SELECT } } },
+            },
         });
 
         this.gateway.server.to(rideId).emit('statusUpdate', { status, ride });
-        this.gateway.server.emit('tripUpdate', ride);
+        this.gateway.server.to('dispatch-monitors').emit('tripUpdate', ride);
         return ride;
     }
 
@@ -171,10 +189,10 @@ export class DispatchService {
                 status: RideStatus.COMPLETED,
             },
             include: {
-                passenger: true,
+                passenger: { select: DispatchService.SAFE_USER_SELECT },
                 driver: {
                     include: {
-                        user: true,
+                        user: { select: DispatchService.SAFE_USER_SELECT },
                         vehicles: true,
                     },
                 },
@@ -182,7 +200,7 @@ export class DispatchService {
         });
 
         this.gateway.server.to(rideId).emit('statusUpdate', { status: RideStatus.COMPLETED, ride: completedRide });
-        this.gateway.server.emit('tripUpdate', completedRide);
+        this.gateway.server.to('dispatch-monitors').emit('tripUpdate', completedRide);
 
         // Asynchronously dispatch HTML receipts to passenger and driver
         this.sendRideReceipts(rideId).catch((err: any) => {

@@ -483,25 +483,24 @@ export class PassengerVerificationController {
     try {
       this.logger.log(`Verifying fingerprint for user ${body.userId}`);
 
-      // In production, integrate with fingerprint SDK
-      // For now, simulate successful verification
-      const isVerified =
-        body.fingerprintData && body.fingerprintData.length > 0;
+      const hasPayload =
+        typeof body.fingerprintData === 'string' && body.fingerprintData.trim().length >= 32;
 
       const state = this.getOrCreatePassengerState(body.userId);
+      // Fail closed: require server-side biometric provider verification rather than auto-approving any string
+      const status = hasPayload ? 'PENDING' : 'FAILED';
       state.fingerprintVerification = {
         id: crypto.randomUUID(),
-        status: isVerified ? 'VERIFIED' : 'FAILED',
-        verifiedAt: isVerified ? new Date() : null,
-        fingerprintTemplate: body.fingerprintData,
+        status,
+        verifiedAt: null,
       };
 
       return {
-        success: isVerified,
-        message: isVerified
-          ? 'Fingerprint verified successfully!'
-          : 'Fingerprint verification failed. Please try again.',
-        status: isVerified ? 'VERIFIED' : 'FAILED',
+        success: hasPayload,
+        message: hasPayload
+          ? 'Fingerprint submission queued for biometric verification.'
+          : 'Invalid fingerprint payload. Please try again.',
+        status,
       };
     } catch (error) {
       this.logger.error('Error verifying fingerprint:', error);

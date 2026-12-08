@@ -60,10 +60,22 @@ export class OrganizationService {
     });
   }
 
-  async updateSubgroup(subgroupId: string, data: any) {
+  async updateSubgroup(
+    subgroupId: string,
+    data: { name?: string; features?: string[]; email?: string; phone?: string; address?: string },
+  ) {
+    const allowedData: Record<string, any> = { updatedAt: new Date() };
+    if (typeof data?.name === 'string') allowedData.name = data.name.trim();
+    if (Array.isArray(data?.features)) {
+      allowedData.features = data.features.filter((f): f is string => typeof f === 'string');
+    }
+    if (typeof data?.email === 'string') allowedData.email = data.email.trim();
+    if (typeof data?.phone === 'string') allowedData.phone = data.phone.trim();
+    if (typeof data?.address === 'string') allowedData.address = data.address.trim();
+
     return this.prisma.organizations.update({
       where: { id: subgroupId },
-      data,
+      data: allowedData,
     });
   }
 

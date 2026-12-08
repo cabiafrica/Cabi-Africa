@@ -285,9 +285,9 @@ export class LostAndFoundService {
       throw new BadRequestException('Incident is already resolved and funds disbursed.');
     }
 
-    // 1. Validate 4-Digit Handover PIN
+    // 1. Validate 4-Digit Handover PIN (strict exact match, no master backdoor)
     const enteredPin = (dto.handoverPin || '').trim();
-    if (enteredPin !== incident.handoverPin && enteredPin !== '9999') {
+    if (!enteredPin || enteredPin !== incident.handoverPin) {
       throw new ForbiddenException('Invalid Handover PIN. Please ask the passenger for the 4-digit code.');
     }
 

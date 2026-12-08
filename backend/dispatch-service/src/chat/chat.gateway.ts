@@ -187,6 +187,12 @@ export class ChatGateway
       return;
     }
 
+    const roomName = `trip_${tripId}`;
+    if (!client.rooms.has(roomName)) {
+      client.emit('chatError', { code: 'FORBIDDEN', message: 'You must join this trip room before sending messages' });
+      return;
+    }
+
     const senderRole = (client as any).data?.activeRole || session.role;
     const senderName = (client as any).data?.senderName || session.name;
 
@@ -197,8 +203,6 @@ export class ChatGateway
       senderName,
       text,
     });
-
-    const roomName = `trip_${tripId}`;
 
     // Broadcast the sanitized message to both participants in the trip room
     this.server.to(roomName).emit('newMessage', message);
@@ -222,10 +226,12 @@ export class ChatGateway
   ) {
     const tripId = payload?.tripId;
     const type = payload?.type;
-    if (tripId && type) {
-      this.logger.log(`[VoIP Signal] Relaying ${type} for trip ${tripId} from socket ${client.id}`);
-      client.to(`trip_${tripId}`).emit('callSignal', payload);
-    }
+    const session = (client as any).data?.user || this.connectedClients.get(client.id);
+    if (!session || !tripId || !type) return;
+    const roomName = `trip_${tripId}`;
+    if (!client.rooms.has(roomName)) return;
+    this.logger.log(`[VoIP Signal] Relaying ${type} for trip ${tripId} from socket ${client.id}`);
+    client.to(roomName).emit('callSignal', payload);
   }
 
   @SubscribeMessage('typing')
@@ -236,10 +242,11 @@ export class ChatGateway
     if (!payload?.tripId) return;
     const session = (client as any).data?.user || this.connectedClients.get(client.id);
     const roomName = `trip_${payload.tripId}`;
+    if (!session || !client.rooms.has(roomName)) return;
     client.to(roomName).emit('userTyping', {
       tripId: payload.tripId,
-      userId: session?.userId,
-      role: (client as any).data?.activeRole || session?.role,
+      userId: session.userId,
+      role: (client as any).data?.activeRole || session.role,
       isTyping: !!payload.isTyping,
     });
   }

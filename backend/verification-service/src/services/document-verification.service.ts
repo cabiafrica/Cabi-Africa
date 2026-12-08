@@ -121,7 +121,7 @@ export class DocumentVerificationService {
       const fileName = `${safeUserId}-${safeDocType}-${Date.now()}.${safeExt}`;
       const resolvedUploadDir = path.resolve(this.uploadDir);
       const filePath = path.resolve(resolvedUploadDir, fileName);
-      if (!filePath.startsWith(resolvedUploadDir)) {
+      if (!filePath.startsWith(resolvedUploadDir + path.sep)) {
         throw new Error('Invalid file path detected');
       }
       await fs.writeFile(filePath, file.buffer);
@@ -147,34 +147,43 @@ export class DocumentVerificationService {
       });
 
       if (driverProfile) {
-        // Update user status based on verification result
-        const userStatus: UserStatus =
-          status === VerificationStatus.FAILED
-            ? UserStatus.REJECTED
-            : status === VerificationStatus.VERIFIED
-            ? UserStatus.ACTIVE
-            : UserStatus.PENDING;
-
-        await this.prisma.user.update({
+        const currentUser = await this.prisma.user.findUnique({
           where: { id: userId },
-          data: {
-            status: userStatus,
-            isIdentityVerified: status === VerificationStatus.VERIFIED,
-          },
+          select: { status: true, isIdentityVerified: true },
         });
+        // Never allow self-upload to reactivate SUSPENDED or REJECTED accounts
+        if (
+          currentUser &&
+          currentUser.status !== UserStatus.SUSPENDED &&
+          currentUser.status !== UserStatus.REJECTED
+        ) {
+          const userStatus: UserStatus =
+            status === VerificationStatus.FAILED
+              ? UserStatus.REJECTED
+              : status === VerificationStatus.VERIFIED
+              ? UserStatus.ACTIVE
+              : UserStatus.PENDING;
 
-        // If rejected, notify user
-        if (userStatus === UserStatus.REJECTED) {
-          const user = await this.prisma.user.findUnique({
+          await this.prisma.user.update({
             where: { id: userId },
+            data: {
+              status: userStatus,
+              isIdentityVerified: status === VerificationStatus.VERIFIED,
+            },
           });
-          if (user) {
-            await this.notificationService.notifyVerificationRejected(
-              userId,
-              user.phone || '',
-              user.email || '',
-              rejectionReason || 'AI analysis failed',
-            );
+
+          if (userStatus === UserStatus.REJECTED) {
+            const user = await this.prisma.user.findUnique({
+              where: { id: userId },
+            });
+            if (user) {
+              await this.notificationService.notifyVerificationRejected(
+                userId,
+                user.phone || '',
+                user.email || '',
+                rejectionReason || 'AI analysis failed',
+              );
+            }
           }
         }
       }

@@ -53,6 +53,7 @@ class _BiometricCheckWrapperState extends ConsumerState<BiometricCheckWrapper> {
 
     try {
       // 2. Wipe cached authentication token from secure storage
+      await _storage.delete(key: 'jwt_token');
       await _storage.delete(key: 'authToken');
     } catch (_) {}
 
@@ -60,7 +61,7 @@ class _BiometricCheckWrapperState extends ConsumerState<BiometricCheckWrapper> {
 
     // 3. Trigger global auth state logout via Riverpod
     try {
-      ref.read(authProvider.notifier).logout();
+      await ref.read(authProvider.notifier).logout();
     } catch (e) {
       debugPrint("AuthNotifier logout error: $e");
     }

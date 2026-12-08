@@ -26,7 +26,23 @@ export class AdminReadOnlyGuard implements CanActivate {
         const request = context.switchToHttp().getRequest();
         const user = request.user || {};
         const method = request.method?.toUpperCase();
-        const readOnly = user.role === 'read-only-admin';
+        const now = new Date();
+        const activeRoles: any[] = Array.isArray(user.userRoles)
+            ? user.userRoles.filter(
+                (ur: any) => ur?.isActive && ur?.role?.isActive && (!ur.expiresAt || new Date(ur.expiresAt) > now)
+            )
+            : [];
+        const hasWriteRole = activeRoles.some((ur: any) => {
+            const type = String(ur?.role?.type || '').toUpperCase();
+            const name = String(ur?.role?.name || '').toUpperCase();
+            return type === 'SUPER_ADMIN' || (type !== 'VIEWER' && !['VIEWER', 'AUDITOR', 'READ_ONLY_ADMIN'].includes(name));
+        });
+        const hasReadOnlyRole = activeRoles.some((ur: any) => {
+            const type = String(ur?.role?.type || '').toUpperCase();
+            const name = String(ur?.role?.name || '').toUpperCase();
+            return type === 'VIEWER' || ['VIEWER', 'AUDITOR', 'READ_ONLY_ADMIN'].includes(name);
+        });
+        const readOnly = user.role === 'read-only-admin' || (hasReadOnlyRole && !hasWriteRole);
         
         if (readOnly && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
             throw new ForbiddenException('Read‑only admin cannot modify data');

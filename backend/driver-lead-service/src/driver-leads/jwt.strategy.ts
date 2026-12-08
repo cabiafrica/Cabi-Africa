@@ -1,6 +1,17 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
+
+function resolveDriverLeadJwtSecret(): string {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('CRITICAL SECURITY ERROR: JWT_SECRET must be set in production.');
+    }
+    return 'dev-only-jwt-secret-do-not-use-in-prod';
+  }
+  return secret;
+}
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -8,16 +19,12 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      // In a production app, this secret should be loaded from a secure configuration service.
-      secretOrKey: process.env.JWT_SECRET || 'your-super-secret-key-that-is-long',
+      algorithms: ['HS256'],
+      secretOrKey: resolveDriverLeadJwtSecret(),
     });
   }
 
-  async validate(payload: { sub: string; email: string }) {
-    // The payload is what we signed in AuthTokenService.
-    // Passport will build a `user` object based on the return value of this method.
-    // For this implementation, we trust the payload. A db lookup could be added here.
-    // This object will be attached to the request as `req.user`.
-    return { userId: payload.sub, email: payload.email };
+  async validate(payload: { sub: string; email: string; role?: string }) {
+    return { id: payload.sub, userId: payload.sub, email: payload.email, role: payload.role };
   }
 }

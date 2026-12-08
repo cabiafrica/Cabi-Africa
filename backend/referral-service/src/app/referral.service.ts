@@ -311,7 +311,7 @@ export class ReferralService {
     if (requiredBadge) {
       if (isReferrerDriver && referrer.driverProfile) {
         const hasBadge = referrer.driverProfile.badgeStatus?.some(
-          (b: any) => b.badgeCode === requiredBadge && b.isActive,
+          (b: any) => (b.badgeTier === requiredBadge || b.badgeCode === requiredBadge) && b.isActive,
         );
         qualifiesForBadge = Boolean(hasBadge);
       } else {
@@ -357,7 +357,7 @@ export class ReferralService {
           refereeDriverProfileId: referee.driverProfile?.id || null,
           type: referralType,
           isActive: true,
-          isGrandfathered: true, // Grandfathered for future rewards
+          isGrandfathered: qualifiesForBadge,
           qualifiedBadgeId: qualifiesForBadge ? requiredBadge : null,
           firstWeekExpiresAt,
           driverMilestoneTripsRequired: 10,
@@ -895,7 +895,7 @@ export class ReferralService {
       });
       return Boolean(
         driver?.badgeStatus?.some(
-          (b: any) => b.badgeCode === requiredBadgeCode && b.isActive,
+          (b: any) => (b.badgeTier === requiredBadgeCode || b.badgeCode === requiredBadgeCode) && b.isActive,
         ),
       );
     }

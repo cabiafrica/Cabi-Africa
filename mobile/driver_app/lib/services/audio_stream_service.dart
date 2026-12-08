@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
+import '../config/app_config.dart';
 
 // A factory function for creating WebSocketChannels.
 // This allows us to inject a mock during testing.
@@ -23,17 +24,10 @@ class AudioStreamService {
       return false;
     }
 
-    // 2. Connect to the WebSocket endpoint
-    // The backend would use the rideId to associate the stream with the SOS incident.
-    final wsUrl = Uri.parse('wss://api.example.com/sos-audio?rideId=$rideId');
+    // 2. Connect to the configured Cabi Africa SOS audio WebSocket (never external example.com)
+    final wsUrl = Uri.parse(AppConfig.getSosSocketUrl(rideId));
     _channel = channelFactory(wsUrl);
-
-    // 3. Start streaming audio data
-    // In a real app, you would use a package like `mic_stream` to get a stream
-    // of audio bytes and send them through the channel.
-    debugPrint("Simulating audio stream start...");
-    _channel?.sink.add("...simulated audio chunk 1...");
-    _channel?.sink.add("...simulated audio chunk 2...");
+    debugPrint("SOS audio channel connected for ride $rideId.");
 
     return true;
   }

@@ -1,10 +1,18 @@
 import { NextApiRequest, NextApiResponse } from 'next';
 import { prisma } from '@/lib/prisma';
+import { applyCorsHeaders, requireAuth } from '@/lib/serverAuth';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+    if (applyCorsHeaders(req, res, 'GET, OPTIONS')) {
+        return;
+    }
+
     if (req.method !== 'GET') {
         return res.status(405).json({ message: 'Method not allowed' });
     }
+
+    const caller = requireAuth(req, res);
+    if (!caller) return;
 
     const { passengerId, rideId } = req.query;
 
@@ -12,11 +20,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return res.status(400).json({ message: 'Missing passengerId or rideId' });
     }
 
+    const callerId = String(caller.sub || caller.id);
+    const isPrivileged = ['ADMIN', 'SUPER_ADMIN', 'DISPATCHER'].includes(String(caller.role || '').toUpperCase());
+
+    if (passengerId && !isPrivileged && String(passengerId) !== callerId) {
+        return res.status(403).json({ message: 'Forbidden: Cannot view another passenger ride status.' });
+    }
+
     try {
         const whereClause: Record<string, unknown> = rideId
             ? { id: rideId as string }
             : {
-                  passengerId: passengerId as string,
+                  passengerId: (passengerId as string) || callerId,
                   status: {
                       in: ['REQUESTED', 'MATCHING', 'DRIVER_ASSIGNED', 'DRIVER_ARRIVED', 'IN_PROGRESS'],
                   },
@@ -27,7 +42,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             include: {
                 driver: {
                     include: {
-                        user: true,
+                        user: {
+                            select: {
+                                id: true,
+                                fullName: true,
+                                phone: true,
+                                averageRating: true,
+                                passportPhotoUrl: true,
+                            },
+                        },
                         vehicles: true,
                     },
                 },
@@ -39,6 +62,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
         if (!ride) {
             return res.status(404).json({ message: 'No active ride found' });
+        }
+
+        if (!isPrivileged && ride.passengerId !== callerId && ride.driver?.userId !== callerId) {
+            return res.status(403).json({ message: 'Forbidden: Not authorized to view this ride.' });
         }
 
         const tripCode = (ride as any).tripCode || (ride.pickupLocation as any)?.tripCode || ride.id;

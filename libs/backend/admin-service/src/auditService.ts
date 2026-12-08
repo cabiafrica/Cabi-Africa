@@ -62,14 +62,33 @@ function computeEntryHash(event: Omit<AuditEvent, 'entryHash'>): string {
   return crypto.createHash('sha256').update(payload).digest('hex');
 }
 
-function redactSensitiveFields(details?: Record<string, any>): Record<string, any> | undefined {
-  if (!details) return undefined;
-  const sensitiveKeys = ['password', 'token', 'secret', 'totp', 'otp', 'backupCode', 'authorization'];
+function redactSensitiveFields(details?: any): any {
+  if (details === null || details === undefined) return details;
+  if (Array.isArray(details)) {
+    return details.map((item) => (item && typeof item === 'object' ? redactSensitiveFields(item) : item));
+  }
+  if (typeof details !== 'object') return details;
+
+  const sensitiveKeys = [
+    'password',
+    'token',
+    'secret',
+    'totp',
+    'otp',
+    'backupcode',
+    'authorization',
+    'answer',
+    'pin',
+    'code',
+    'passphrase',
+    'credential',
+  ];
   const sanitized: Record<string, any> = {};
   for (const [key, value] of Object.entries(details)) {
-    if (sensitiveKeys.some((s) => key.toLowerCase().includes(s))) {
+    const lowerKey = key.toLowerCase();
+    if (sensitiveKeys.some((s) => lowerKey.includes(s))) {
       sanitized[key] = '[REDACTED]';
-    } else if (value && typeof value === 'object' && !Array.isArray(value)) {
+    } else if (value && typeof value === 'object') {
       sanitized[key] = redactSensitiveFields(value);
     } else {
       sanitized[key] = value;

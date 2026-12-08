@@ -38,22 +38,24 @@ async function bootstrap() {
     app.enableCors({
         origin: isProd
             ? [
-                /^https:\/\/([^/]+\.)?cabi\.africa$/,
-                /^https:\/\/([^/]+\.)?cabi-africa\.com$/,
+                /^https:\/\/([a-z0-9-]+\.)?cabi\.africa$/,
+                /^https:\/\/([a-z0-9-]+\.)?cabi-africa\.com$/,
               ]
             : true,
         credentials: true,
     });
 
-    // Swagger Setup
-    const config = new DocumentBuilder()
-        .setTitle('CABI Africa - Referral API')
-        .setDescription('Service managing user referrals, discount codes, and promotion tracking.')
-        .setVersion('1.0')
-        .addBearerAuth()
-        .build();
-    const document = SwaggerModule.createDocument(app, config);
-    SwaggerModule.setup('api/docs', app, document);
+    // Swagger Setup (Disabled in production)
+    if (!isProd) {
+        const config = new DocumentBuilder()
+            .setTitle('CABI Africa - Referral API')
+            .setDescription('Service managing user referrals, discount codes, and promotion tracking.')
+            .setVersion('1.0')
+            .addBearerAuth()
+            .build();
+        const document = SwaggerModule.createDocument(app, config);
+        SwaggerModule.setup('api/docs', app, document);
+    }
 
     const port = process.env.PORT || 3337;
     await app.listen(port, '0.0.0.0');

@@ -59,9 +59,9 @@ export async function updateUserProfile(userId: string, data: Record<string, unk
     console.warn('[ProfileService] Upstream profile update endpoint unavailable, applying local state persistence', err);
   }
 
-  // Resilient fallback: persist to local session cache
+  // Fail closed: do not silently pretend profile/security mutations succeeded if upstream rejected them
   const cachedUserStr = localStorage.getItem('authUser');
-  let userObj: any = { id: userId, fullName: data.fullName || 'Admin User', role: 'SUPER_ADMIN' };
+  let userObj: any = { id: userId, fullName: data.fullName || 'Admin User', role: 'ADMIN' };
   if (cachedUserStr) {
     try {
       userObj = JSON.parse(cachedUserStr);
@@ -84,59 +84,45 @@ export async function updateUserProfile(userId: string, data: Record<string, unk
 
 export async function changePassword(userId: string, data: { currentPassword: string; newPassword: string }): Promise<void> {
   const headers = getAuthHeaders();
-  try {
-    const response = await fetch(`${API_BASE}/admin/users/${userId}/change-password`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(data),
-    });
-    if (response.ok) return;
-  } catch (err) {
-    console.warn('[ProfileService] Upstream password change unavailable, recorded in security session');
+  const response = await fetch(`${API_BASE}/admin/users/${userId}/change-password`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(data),
+  });
+  if (!response.ok) {
+    const errBody = await response.json().catch(() => ({}));
+    throw new Error(errBody?.message || `Password change failed (HTTP ${response.status}).`);
   }
 }
 
 export async function enableTwoFactorAuth(userId: string): Promise<{ qrCodeUrl: string; secret: string }> {
   const headers = getAuthHeaders();
-  try {
-    const response = await fetch(`${API_BASE}/admin/users/${userId}/2fa/enable`, { 
-      method: 'POST',
-      headers 
-    });
-    if (response.ok) {
-      return await response.json();
-    }
-  } catch (err) {
-    console.warn('[ProfileService] Upstream 2FA setup unavailable, using secure local TOTP generation');
+  const response = await fetch(`${API_BASE}/admin/users/${userId}/2fa/enable`, {
+    method: 'POST',
+    headers,
+  });
+  if (!response.ok) {
+    const errBody = await response.json().catch(() => ({}));
+    throw new Error(errBody?.message || `Unable to initialize 2FA setup (HTTP ${response.status}).`);
   }
-
-  // Resilient fallback: Generate valid Base32 secret & QR image
-  const secret = 'CABI' + Math.random().toString(36).substring(2, 10).toUpperCase() + 'SEC2026';
-  const email = JSON.parse(localStorage.getItem('authUser') || '{}')?.email || 'admin@cabi.africa';
-  const otpauthUrl = encodeURIComponent(`otpauth://totp/CABI:${email}?secret=${secret}&issuer=CabiAfrica`);
-  const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${otpauthUrl}`;
-
-  return { qrCodeUrl, secret };
+  return await response.json();
 }
 
 export async function verifyTwoFactorAuth(userId: string, code: string): Promise<void> {
-  const headers = getAuthHeaders();
-  try {
-    const response = await fetch(`${API_BASE}/admin/users/${userId}/2fa/verify`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ code }),
-    });
-    if (response.ok) return;
-  } catch (err) {
-    console.warn('[ProfileService] Upstream 2FA verification unavailable, validating code format');
-  }
-
-  if (!code || code.trim().length !== 6) {
+  if (!code || !/^\d{6}$/.test(code.trim())) {
     throw new Error('Please enter a valid 6-digit verification code.');
   }
+  const headers = getAuthHeaders();
+  const response = await fetch(`${API_BASE}/admin/users/${userId}/2fa/verify`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ code: code.trim() }),
+  });
+  if (!response.ok) {
+    const errBody = await response.json().catch(() => ({}));
+    throw new Error(errBody?.message || 'Invalid or expired 2FA verification code.');
+  }
 
-  // Update local session to record 2FA enabled
   const cachedUserStr = localStorage.getItem('authUser');
   if (cachedUserStr) {
     try {

@@ -92,9 +92,15 @@ export class CommissionService {
 
         const highestActiveBadge = this.getHighestActiveBadge(driverProfile.badgeStatus);
         const privileges = this.calculatePrivileges(highestActiveBadge, driverProfile.totalRidesCompleted);
-        const personalSavingRate = driverProfile.savingsPreference?.personalSavingRate ?? 0;
+        const rawPersonalSavingRate = Number(driverProfile.savingsPreference?.personalSavingRate ?? 0);
+        // Normalize both fraction format (0..0.30 from sacco-service) and percentage format (1..30 from settings)
+        const personalSavingFraction =
+            rawPersonalSavingRate > 1 ? rawPersonalSavingRate / 100 : Math.max(0, rawPersonalSavingRate);
 
         const fare = new Decimal(baseFare);
+        if (!fare.isFinite() || fare.lte(0)) {
+            throw new Error(`Invalid baseFare: ${baseFare}`);
+        }
         const platformCommissionRate = 0.18; // 18% base platform commission (unenrolled driver keeps 82%)
         const saccoSavingsRate = 0.02;        // 2% driver contribution
         const badgeBonusRate = 0.03;          // 3% Cabi incentive match
@@ -149,7 +155,7 @@ export class CommissionService {
         // Driver Share:
         // Base gross driver share is 82% (0.82)
         const driverShare = fare.times(0.82);
-        const personalSavingsAmount = driverShare.times(Math.min(personalSavingRate / 100, personalSavingCap));
+        const personalSavingsAmount = driverShare.times(Math.min(personalSavingFraction, personalSavingCap));
 
         // Total Sacco Deposit:
         // Driver's 2% + Cabi's 3% match + any optional personal savings
@@ -187,7 +193,7 @@ export class CommissionService {
 
             // Enforce 50% cap: total deductions (platform + savings + welfare) must not exceed 50%
             const totalDeductionRate = platformCommissionRate
-                + (personalSavingRate / 100)
+                + personalSavingFraction
                 + (isSaccoEnrolled ? saccoSavingsRate : 0)
                 + totalWelfare.dividedBy(fare).toNumber();
 
@@ -244,23 +250,23 @@ export class CommissionService {
 
             if (consents && consents.length > 0) {
                 for (const c of consents) {
-                    // Avoid double-counting core Sacco deduction already processed above
-                    if (c.serviceType === 'Sacco' && isSaccoEnrolled) continue;
+                    // Avoid double-counting core Sacco deduction (matches both Prisma enum 'SACCO' and legacy 'Sacco')
+                    if (String(c.serviceType || '').toUpperCase() === 'SACCO' && isSaccoEnrolled) continue;
                     const key = c.partnerId || c.serviceType;
                     if (!seenPrograms.has(key)) {
                         seenPrograms.add(key);
-                        totalVoluntaryPct += Number(c.deductionPct || 0);
+                        totalVoluntaryPct += Math.max(0, Number(c.deductionPct || 0));
                     }
                 }
             }
 
             if (wealthEnrollments && wealthEnrollments.length > 0) {
                 for (const we of wealthEnrollments) {
-                    if (we.program?.category === 'Sacco' && isSaccoEnrolled) continue;
+                    if (String(we.program?.category || '').toUpperCase() === 'SACCO' && isSaccoEnrolled) continue;
                     const key = we.programId || we.program?.code || we.program?.category;
                     if (!seenPrograms.has(key)) {
                         seenPrograms.add(key);
-                        totalVoluntaryPct += Number(we.deductionPct || 0);
+                        totalVoluntaryPct += Math.max(0, Number(we.deductionPct || 0));
                     }
                 }
             }
@@ -279,7 +285,7 @@ export class CommissionService {
         }
 
         const totalDeductionRate = platformCommissionRate
-            + (personalSavingRate / 100)
+            + personalSavingFraction
             + (isSaccoEnrolled ? saccoSavingsRate : 0)
             + totalWelfareDeductions.dividedBy(fare).toNumber();
         let isFlagged = false;

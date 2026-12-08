@@ -111,7 +111,7 @@ export class MpesaService {
       PartyA: this.sanitizePhoneNumber(request.phoneNumber),
       PartyB: this.config.shortCode,
       PhoneNumber: this.sanitizePhoneNumber(request.phoneNumber),
-      CallBackURL: request.callbackUrl || this.config.callbackUrl,
+      CallBackURL: this.config.callbackUrl,
       AccountReference: request.accountReference,
       TransactionDesc: request.transactionDesc,
     };
@@ -271,7 +271,7 @@ export class MpesaService {
       PartyB: this.sanitizePhoneNumber(request.phoneNumber),
       Remarks: request.occasion,
       QueueTimeOutURL: this.config.timeoutUrl,
-      ResultURL: request.callbackUrl || this.config.resultUrl,
+      ResultURL: this.config.resultUrl,
       Occasion: request.occasion,
     };
 

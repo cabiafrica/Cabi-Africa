@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { io } from 'socket.io-client';
 import { SosAlertBanner } from './SosAlertBanner';
 import { SosIncidentDashboard } from './SosIncidentDashboard';
@@ -6,11 +6,16 @@ import { SosIncidentDashboard } from './SosIncidentDashboard';
 export const SosManager: React.FC = () => {
   const [activeIncidentId, setActiveIncidentId] = useState<string | null>(null);
   const [viewingIncidentId, setViewingIncidentId] = useState<string | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
 
   useEffect(() => {
+    const token = localStorage.getItem('authToken') || localStorage.getItem('token');
+    if (!token) return;
+
     const socketUrl = import.meta.env.VITE_SOCKET_URL || 'https://cabi.africa';
     const socket = io(`${socketUrl}/sos`, {
       transports: ['websocket', 'polling'],
+      auth: { token },
     });
 
     socket.on('connect', () => {
@@ -23,11 +28,17 @@ export const SosManager: React.FC = () => {
       const targetId = alert.alertId || alert.occurrenceId || alert.id || alert.obNumber;
       setActiveIncidentId(targetId);
 
-      // Synthesize audible siren/alarm via Web Audio API
+      // Synthesize audible siren/alarm reusing a single AudioContext (prevents browser limit exhaustion)
       try {
         const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
         if (AudioCtx) {
-          const ctx = new AudioCtx();
+          if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+            audioCtxRef.current = new AudioCtx();
+          }
+          const ctx = audioCtxRef.current;
+          if (ctx.state === 'suspended') {
+            ctx.resume().catch(() => undefined);
+          }
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
           osc.type = 'sawtooth';
@@ -52,6 +63,10 @@ export const SosManager: React.FC = () => {
 
     return () => {
       socket.disconnect();
+      if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+        audioCtxRef.current.close().catch(() => undefined);
+        audioCtxRef.current = null;
+      }
     };
   }, []);
 

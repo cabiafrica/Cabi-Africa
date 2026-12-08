@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 import '../../config/app_config.dart';
 
@@ -56,13 +55,17 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _connectToSocket() async {
     final token = await _resolveAuthToken();
+    if (token == null || token.isEmpty) {
+      debugPrint('Chat socket aborted: no authenticated session token');
+      return;
+    }
     final socketUrl = '${AppConfig.socketUrl}/chat';
 
     _socket = io.io(socketUrl, <String, dynamic>{
       'transports': ['websocket', 'polling'],
       'autoConnect': false,
-      'auth': {'token': token ?? 'mock-jwt'},
-      'extraHeaders': token != null ? {'Authorization': 'Bearer $token'} : {},
+      'auth': {'token': token},
+      'extraHeaders': {'Authorization': 'Bearer $token'},
     });
 
     _socket?.connect();

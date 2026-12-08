@@ -34,6 +34,8 @@
 	<string>CABI Drive accesses your camera for chauffeur facial verification, identity authentication, and vehicle condition inspection photos.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>CABI Drive accesses your photo library to upload SACCO compliance documents and driver certificates.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>CABI Drive uses Face ID to securely authenticate chauffeur sessions and earnings access.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>

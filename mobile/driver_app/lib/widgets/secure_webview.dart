@@ -26,10 +26,8 @@ class _SecureWebViewState extends State<SecureWebView> {
     final parsed = Uri.tryParse(rawUrl);
     if (parsed == null) return false;
     final host = parsed.host.toLowerCase();
-    if (host == 'cabi.africa' ||
-        host.endsWith('.cabi.africa') ||
-        host == 'cabi-africa.com' ||
-        host.endsWith('.cabi-africa.com')) {
+    const allowedHosts = {'cabi.africa', 'www.cabi.africa', 'app.cabi.africa'};
+    if (allowedHosts.contains(host)) {
       return parsed.scheme == 'https';
     }
     if (kDebugMode &&

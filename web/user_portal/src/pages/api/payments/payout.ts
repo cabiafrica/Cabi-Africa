@@ -29,18 +29,24 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     try {
         const key = `wallet_balance:${cleanUserId}`;
-        const existing = await prisma.setting.findUnique({ where: { key } });
-        const currentBalance = existing ? Number(existing.value) || 0 : 0;
-        if (existing && currentBalance < numericAmount) {
+        const debitResult = await prisma.$transaction(async (tx) => {
+            const existing = await tx.setting.findUnique({ where: { key } });
+            const currentBalance = existing ? Number(existing.value) || 0 : 0;
+            if (!existing || !Number.isFinite(currentBalance) || currentBalance < numericAmount) {
+                return { ok: false as const, currentBalance };
+            }
+            const updatedBalance = Number((currentBalance - numericAmount).toFixed(2));
+            await tx.setting.update({
+                where: { key },
+                data: { value: String(updatedBalance) },
+            });
+            return { ok: true as const, currentBalance, updatedBalance };
+        });
+
+        if (!debitResult.ok) {
             return res.status(400).json({
                 success: false,
-                message: `Insufficient wallet balance (KES ${currentBalance}).`,
-            });
-        }
-        if (existing) {
-            await prisma.setting.update({
-                where: { key },
-                data: { value: String(Math.max(0, currentBalance - numericAmount)) },
+                message: `Insufficient wallet balance (KES ${debitResult.currentBalance}).`,
             });
         }
 
@@ -63,6 +69,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         }
 
         if (!result.success) {
+            // Refund debited balance atomically on provider disbursement failure
+            await prisma.$transaction(async (tx) => {
+                const latest = await tx.setting.findUnique({ where: { key } });
+                const latestBal = latest ? Number(latest.value) || 0 : 0;
+                await tx.setting.upsert({
+                    where: { key },
+                    update: { value: String(Number((latestBal + numericAmount).toFixed(2))) },
+                    create: { key, value: String(numericAmount) },
+                });
+            });
             return res.status(400).json({ success: false, message: result.message || 'Payout failed.' });
         }
 

@@ -1,3 +1,5 @@
+import { IsString } from 'class-validator';
+
 export enum BiometricVerificationStatus {
   PENDING = 'PENDING',
   VERIFIED = 'VERIFIED',
@@ -6,7 +8,10 @@ export enum BiometricVerificationStatus {
 }
 
 export class UploadSelfieDto {
+  @IsString()
   userId: string;
+
+  @IsString()
   documentVerificationId: string;
 }
 

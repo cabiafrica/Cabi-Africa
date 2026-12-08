@@ -208,10 +208,10 @@ export class RideService implements OnModuleInit {
     isVerifiedPassenger?: boolean,
     verificationMethod?: string
   ) {
-    // Check passenger verification before creating ride
+    // Check passenger verification strictly server-side (never trust client-supplied isVerifiedPassenger)
     const verificationCheck = await this.checkPassengerVerification(passengerId);
 
-    if (!verificationCheck.canRequest && !isVerifiedPassenger) {
+    if (!verificationCheck.canRequest) {
       throw new HttpException(
         {
           error: 'Verification Required',
@@ -222,13 +222,6 @@ export class RideService implements OnModuleInit {
         },
         HttpStatus.FORBIDDEN
       );
-    }
-
-    if (isVerifiedPassenger && passengerId && passengerId !== 'guest' && passengerId !== '00000000-0000-0000-0000-000000000000') {
-      this.prisma.user.update({
-        where: { id: passengerId },
-        data: { isVerifiedPassenger: true, isIdentityVerified: true }
-      }).catch(err => this.logger.warn(`Could not update user verification status: ${err.message}`));
     }
 
     const matchingStartedAt = new Date();
@@ -1024,9 +1017,13 @@ export class RideService implements OnModuleInit {
             ? 'http://sacco-service:3338'
             : 'http://localhost:3338');
 
+        const saccoHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (process.env.INTERNAL_API_KEY) {
+          saccoHeaders['x-internal-api-key'] = process.env.INTERNAL_API_KEY;
+        }
         fetch(`${saccoServiceUrl}/api/sacco/transactions`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: saccoHeaders,
           body: JSON.stringify({
             tripId: updatedRide.id,
             driverId: updatedRide.driverId,

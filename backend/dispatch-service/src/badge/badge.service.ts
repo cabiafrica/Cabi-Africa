@@ -751,38 +751,54 @@ export class BadgeService {
         cost: number,
         title: string
     ) {
-        const user = await this.prisma.user.findUnique({
-            where: { id: userId },
-            select: { loyaltyPoints: true } as any,
-        });
-
-        if (!user) {
-            throw new BadRequestException('User not found');
+        const numericCost = Number(cost);
+        if (!Number.isInteger(numericCost) || numericCost <= 0 || numericCost > 1000000) {
+            throw new BadRequestException('Redemption cost must be a positive integer.');
         }
 
-        const currentPoints = (user as any).loyaltyPoints || 0;
-        if (currentPoints < cost) {
-            throw new BadRequestException('Insufficient points to redeem this reward.');
-        }
+        const { newBalance, updatedUser } = await this.prisma.$transaction(async (tx) => {
+            const debited = await (tx.user as any).updateMany({
+                where: {
+                    id: userId,
+                    loyaltyPoints: { gte: numericCost },
+                },
+                data: {
+                    loyaltyPoints: { decrement: numericCost },
+                },
+            });
 
-        const newBalance = currentPoints - cost;
+            if (!debited || debited.count === 0) {
+                throw new BadRequestException('Insufficient points to redeem this reward.');
+            }
 
-        const updatedUser = await this.prisma.user.update({
-            where: { id: userId },
-            data: { loyaltyPoints: newBalance } as any,
+            const freshUser = await tx.user.findUnique({
+                where: { id: userId },
+                select: { id: true, loyaltyPoints: true } as any,
+            });
+            const balanceAfter = (freshUser as any)?.loyaltyPoints ?? 0;
+
+            try {
+                await (tx as any).loyaltyTransaction.create({
+                    data: {
+                        userId,
+                        points: -numericCost,
+                        balanceAfter,
+                        type: 'REDEEMED_COUPON',
+                        description: `Redeemed: ${title}`,
+                        metadata: { couponId, cost: numericCost, title },
+                    },
+                });
+            } catch {
+                // ignore if table not present in test stub
+            }
+
+            return { newBalance: balanceAfter, updatedUser: freshUser };
         });
 
         try {
-            await (this.prisma as any).loyaltyTransaction.create({
-                data: {
-                    userId,
-                    points: -cost,
-                    balanceAfter: newBalance,
-                    type: 'REDEEMED_COUPON',
-                    description: `Redeemed: ${title}`,
-                    metadata: { couponId, cost, title },
-                },
-            });
+            // keep return compatibility below
+            void updatedUser;
+            void newBalance;
         } catch (e) {
             this.logger.warn(`Could not log loyalty transaction: ${e}`);
         }

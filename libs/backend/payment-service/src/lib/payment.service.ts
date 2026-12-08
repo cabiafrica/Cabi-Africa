@@ -322,7 +322,10 @@ export class PaymentService {
         if (!Number.isFinite(amount) || amount <= 0) {
             throw new Error('Payment amount must be a positive number');
         }
-        console.log(`[PaymentService] Processing ${method} payment of $${amount} for ride ${rideId}`);
+        if (!rideId || !payerId || !payeeId || payerId === payeeId) {
+            throw new Error('Valid rideId, distinct payerId, and payeeId are required');
+        }
+        console.log(`[PaymentService] Processing ${method} payment of ${amount} for ride ${rideId}`);
 
         if (method === 'WALLET') {
             const payerWallet = await this.getWallet(payerId);
@@ -332,36 +335,43 @@ export class PaymentService {
             const payeeWallet = await this.getWallet(payeeId);
             payeeWallet.balance += amount * 0.82; // Driver gets 82%
             // 18% Statutory Platform Fee (NTSA Regulation 9) stays in system
-        }
-        else if (method === 'CASH') {
+        } else if (method === 'CASH') {
             // Driver collects 100% cash. Platform deducts 18% statutory commission from Driver Wallet.
             const commission = amount * 0.18;
             const driverWallet = await this.getWallet(payeeId);
             driverWallet.balance -= commission;
-            console.log(`[PaymentService] Deducted commission $${commission} from driver ${payeeId}`);
+            console.log(`[PaymentService] Deducted commission ${commission} from driver ${payeeId}`);
+        } else if (method === 'CARD') {
+            throw new Error('Direct CARD settlement requires a verified payment-gateway webhook confirmation.');
+        } else {
+            throw new Error(`Unsupported payment method: ${method}`);
         }
 
         return { status: 'SUCCESS', transactionId: `tx_${Date.now()}` };
     }
 
-    async processTip(rideId: string, tipAmount: number, passengerId: string, driverId: string, method: 'CARD' | 'WALLET' = 'CARD') {
-        if (!Number.isFinite(tipAmount) || tipAmount <= 0) {
-            throw new Error('Tip amount must be a positive number');
+    async processTip(rideId: string, tipAmount: number, passengerId: string, driverId: string, method: 'CARD' | 'WALLET' = 'WALLET') {
+        if (!Number.isFinite(tipAmount) || tipAmount <= 0 || tipAmount > 50000) {
+            throw new Error('Tip amount must be a positive number up to 50,000');
         }
-        console.log(`[PaymentService] Processing tip of $${tipAmount} for ride ${rideId}`);
+        if (!rideId || !passengerId || !driverId || passengerId === driverId) {
+            throw new Error('Valid rideId, passengerId, and distinct driverId are required');
+        }
+        console.log(`[PaymentService] Processing tip of ${tipAmount} for ride ${rideId}`);
 
-        if (method === 'WALLET') {
-            const passengerWallet = await this.getWallet(passengerId);
-            if (passengerWallet.balance < tipAmount) throw new Error('Insufficient funds for tip');
-            passengerWallet.balance -= tipAmount;
+        if (method !== 'WALLET') {
+            throw new Error('Card tips require a verified payment-gateway charge before crediting driver wallet.');
         }
+
+        const passengerWallet = await this.getWallet(passengerId);
+        if (passengerWallet.balance < tipAmount) throw new Error('Insufficient funds for tip');
+        passengerWallet.balance -= tipAmount;
 
         // Driver gets 100% of tip
         const driverWallet = await this.getWallet(driverId);
         driverWallet.balance += tipAmount;
 
         console.log(`[PaymentService] Tip credited to driver ${driverId}`);
-        // In real app: NotificationService.notifyDriver(driverId, 'You received a tip!')
 
         return { status: 'SUCCESS', tipAmount, transactionId: `tip_${Date.now()}` };
     }

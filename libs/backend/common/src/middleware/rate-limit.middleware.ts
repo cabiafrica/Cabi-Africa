@@ -36,18 +36,21 @@ export class RateLimitMiddleware implements NestMiddleware {
         const now = Date.now();
         this.cleanupExpired(now);
 
-        const forwarded = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim();
-        const ip = forwarded || req.ip || req.socket.remoteAddress || 'unknown';
+        const ip = req.ip || req.socket.remoteAddress || 'unknown';
 
         // Stricter limits for authentication, OTP verification, biometric unlocks, and emergency overrides
-        const path = req.originalUrl || req.url || '';
+        const path = (req.originalUrl || req.url || '').split('?')[0];
 
         const isCriticalOtpRoute =
             path.includes('/auth/verify-otp') ||
             path.includes('/auth/admin/verify-identity') ||
+            path.includes('/auth/admin/recover-account') ||
+            path.includes('/auth/admin/onboarding/complete') ||
+            path.includes('/auth/reset-password') ||
             path.includes('/auth/webauthn/quick-unlock') ||
             path.includes('/auth/webauthn/verify') ||
-            path.includes('/admin/approvals/break-glass');
+            path.includes('/auth/webauthn/register') ||
+            path.includes('/break-glass');
 
         const isSensitiveRoute =
             isCriticalOtpRoute ||

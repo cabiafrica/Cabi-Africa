@@ -42,12 +42,24 @@ export class AdminSecurityService {
   private readonly STEP_UP_TTL_SECONDS = 15 * 60; // 15 minutes
 
   private getSigningKey(): Buffer {
-    const raw = process.env.ADMIN_SECURITY_SIGNING_KEY || 'cabi-admin-stepup-dev-key-change-in-prod';
+    const raw = process.env.ADMIN_SECURITY_SIGNING_KEY;
+    if (!raw || (process.env.NODE_ENV === 'production' && raw.length < 32)) {
+      if (process.env.NODE_ENV === 'production') {
+        throw new Error('CRITICAL SECURITY ERROR: ADMIN_SECURITY_SIGNING_KEY (>=32 chars) must be set in production.');
+      }
+      return crypto.createHash('sha256').update(raw || 'cabi-admin-stepup-dev-only-key').digest();
+    }
     return crypto.createHash('sha256').update(raw).digest();
   }
 
   private getEncryptionKey(): Buffer {
-    const raw = process.env.ADMIN_MFA_ENCRYPTION_KEY || 'cabi-admin-mfa-aes256-dev-key-change-in-prod';
+    const raw = process.env.ADMIN_MFA_ENCRYPTION_KEY;
+    if (!raw || (process.env.NODE_ENV === 'production' && raw.length < 32)) {
+      if (process.env.NODE_ENV === 'production') {
+        throw new Error('CRITICAL SECURITY ERROR: ADMIN_MFA_ENCRYPTION_KEY (>=32 chars) must be set in production.');
+      }
+      return crypto.createHash('sha256').update(raw || 'cabi-admin-mfa-aes256-dev-only-key').digest();
+    }
     return crypto.createHash('sha256').update(raw).digest();
   }
 
@@ -147,6 +159,13 @@ export class AdminSecurityService {
    * Step 1: Begin 2FA enrollment for an admin user.
    */
   async setup2FA(adminId: string, adminEmail?: string) {
+    const existing = this.mfaStore.get(adminId);
+    if (existing?.isEnabled) {
+      throw new ForbiddenException(
+        '2FA is already enabled for this administrator. Complete an authorized MFA reset before re-enrolling.'
+      );
+    }
+
     const secret = speakeasy.generateSecret({
       name: `Cabi Africa Admin (${adminEmail || adminId})`,
       issuer: 'Cabi Africa Limited',

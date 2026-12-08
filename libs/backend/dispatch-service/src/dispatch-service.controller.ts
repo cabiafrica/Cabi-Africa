@@ -90,8 +90,15 @@ export class DispatchController {
 
     @Post('rides')
     async requestRide(@Req() req: any, @Body() body: any) {
-        this.assertAuthenticated(req);
-        return await this.service.requestRide(body);
+        const user = this.assertAuthenticated(req);
+        const role = String(user?.role || '').toUpperCase();
+        const isDispatcherOrAdmin = role === 'ADMIN' || role === 'SUPER_ADMIN' || role === 'DISPATCHER';
+        const callerId = user?.id || user?.sub;
+        const safeBody = {
+            ...body,
+            passengerId: isDispatcherOrAdmin && body?.passengerId ? body.passengerId : callerId,
+        };
+        return await this.service.requestRide(safeBody);
     }
 
     @Post('rides/:id/assign')
@@ -114,13 +121,13 @@ export class DispatchController {
 
     @Patch('rides/:id/status')
     async updateStatus(@Req() req: any, @Param('id') id: string, @Body('status') status: string) {
-        this.assertAuthenticated(req);
+        this.assertDispatcherOrAdmin(req);
         return await this.service.updateRideStatus(id, status);
     }
 
     @Patch('rides/:id/complete')
     async completeRide(@Req() req: any, @Param('id') id: string) {
-        this.assertAuthenticated(req);
+        this.assertDispatcherOrAdmin(req);
         return await this.service.completeRide(id);
     }
 

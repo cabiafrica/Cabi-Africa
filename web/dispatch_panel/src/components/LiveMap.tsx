@@ -32,17 +32,25 @@ const LiveMap = ({ drivers, rideRequests, surgeZones, emergencyAlerts = [] }: Li
     const filteredDrivers = showOnlineOnly ? onlineDrivers : drivers;
 
     // Create markers for drivers
+    const escapeHtml = (val: unknown): string =>
+        String(val ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+
     const driverMarkers: MapMarker[] = filteredDrivers.map((driver) => ({
         id: driver.id,
         position: [driver.currentLocation.lat, driver.currentLocation.lng],
         type: 'driver',
         popup: `
             <div style="padding: 8px; min-width: 150px;">
-                <strong style="font-size: 14px;">${driver.name}</strong><br/>
+                <strong style="font-size: 14px;">${escapeHtml(driver.name)}</strong><br/>
                 <span style="color: ${driver.status === 'online' ? '#10b981' : driver.status === 'busy' ? '#f59e0b' : '#6b7280'};">
                     ${driver.status === 'online' ? '🟢 Available' : driver.status === 'busy' ? '🟡 On Trip' : '⚫ Offline'}
                 </span><br/>
-                <span style="font-size: 12px; color: #666;">Rating: ⭐ ${driver.rating.toFixed(1)}</span>
+                <span style="font-size: 12px; color: #666;">Rating: ⭐ ${escapeHtml(driver.rating.toFixed(1))}</span>
             </div>
         `,
         onClick: () => setSelectedDriver(driver),
@@ -58,8 +66,8 @@ const LiveMap = ({ drivers, rideRequests, surgeZones, emergencyAlerts = [] }: Li
             popup: `
                 <div style="padding: 8px;">
                     <strong>Pickup</strong><br/>
-                    ${ride.passengerName}<br/>
-                    <span style="font-size: 12px; color: #666;">${ride.pickupLocation.address}</span>
+                    ${escapeHtml(ride.passengerName)}<br/>
+                    <span style="font-size: 12px; color: #666;">${escapeHtml(ride.pickupLocation.address)}</span>
                 </div>
             `,
         });
@@ -70,8 +78,8 @@ const LiveMap = ({ drivers, rideRequests, surgeZones, emergencyAlerts = [] }: Li
             popup: `
                 <div style="padding: 8px;">
                     <strong>Dropoff</strong><br/>
-                    ${ride.passengerName}<br/>
-                    <span style="font-size: 12px; color: #666;">${ride.dropoffLocation.address}</span>
+                    ${escapeHtml(ride.passengerName)}<br/>
+                    <span style="font-size: 12px; color: #666;">${escapeHtml(ride.dropoffLocation.address)}</span>
                 </div>
             `,
         });
@@ -86,18 +94,18 @@ const LiveMap = ({ drivers, rideRequests, surgeZones, emergencyAlerts = [] }: Li
             <div style="padding: 10px; min-width: 220px; font-family: sans-serif;">
                 <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                     <span style="background: #ef4444; color: white; padding: 2px 6px; border-radius: 4px; font-weight: bold; font-size: 11px;">🚨 SOS DISTRESS</span>
-                    <span style="font-weight: 800; font-size: 11px; color: #111;">${alert.obNumber}</span>
+                    <span style="font-weight: 800; font-size: 11px; color: #111;">${escapeHtml(alert.obNumber)}</span>
                 </div>
                 <p style="margin: 4px 0; font-size: 13px; color: #111;">
-                    <strong>${alert.callerType || alert.userType || 'Victim'}:</strong> ${alert.callerName || 'Distressed User'}
+                    <strong>${escapeHtml(alert.callerType || alert.userType || 'Victim')}:</strong> ${escapeHtml(alert.callerName || 'Distressed User')}
                 </p>
                 <p style="margin: 2px 0; font-size: 11px; color: #666;">
-                    Trip: ${alert.tripId || 'UNASSIGNED'}
+                    Trip: ${escapeHtml(alert.tripId || 'UNASSIGNED')}
                 </p>
                 <p style="margin: 2px 0 8px 0; font-size: 11px; color: #666;">
                     Coords: [${alert.location.lat.toFixed(4)}, ${alert.location.lng.toFixed(4)}]
                 </p>
-                <a href="https://cabi.africa/sos/${alert.obNumber}" target="_blank" rel="noopener noreferrer" style="display: inline-block; background: #111; color: white; padding: 5px 12px; border-radius: 6px; text-decoration: none; font-size: 11px; font-weight: bold;">
+                <a href="https://cabi.africa/sos/${encodeURIComponent(String(alert.obNumber || ''))}" target="_blank" rel="noopener noreferrer" style="display: inline-block; background: #111; color: white; padding: 5px 12px; border-radius: 6px; text-decoration: none; font-size: 11px; font-weight: bold;">
                     Open Incident Tracking Map →
                 </a>
             </div>

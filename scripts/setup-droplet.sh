@@ -58,6 +58,9 @@ cd $APP_DIR
 if [ ! -f .env ]; then
     echo "🔑 Generating secure production .env configuration..."
     JWT_SEC=$(openssl rand -hex 32)
+    INTERNAL_KEY=$(openssl rand -hex 32)
+    ADMIN_SIGN_KEY=$(openssl rand -hex 32)
+    ADMIN_MFA_KEY=$(openssl rand -hex 32)
     DB_PASS=$(openssl rand -hex 16)
     
     cat <<EOF > .env
@@ -69,9 +72,13 @@ DATABASE_URL=postgresql://cabi_user:${DB_PASS}@postgres:5432/cabi_africa?schema=
 REDIS_URL=redis://redis:6379
 JWT_SECRET=${JWT_SEC}
 JWT_EXPIRATION=24h
+INTERNAL_API_KEY=${INTERNAL_KEY}
+ADMIN_SECURITY_SIGNING_KEY=${ADMIN_SIGN_KEY}
+ADMIN_MFA_ENCRYPTION_KEY=${ADMIN_MFA_KEY}
 PORT=3030
 EOF
-    echo "✅ Production .env generated with secure credentials."
+    chmod 600 .env
+    echo "✅ Production .env generated with secure credentials (chmod 600)."
 fi
 
 echo "============================================================"

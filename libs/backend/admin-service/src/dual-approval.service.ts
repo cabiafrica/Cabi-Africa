@@ -1,4 +1,5 @@
 import { Injectable, Logger, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import * as crypto from 'crypto';
 import { PrismaService } from '@cabi/backend/database';
 import { NotificationService } from '@cabi/backend/notification-service';
 import { globalAuditTelemetry } from '@cabi/backend/common';
@@ -97,10 +98,27 @@ export class DualApprovalService {
         return request;
     }
 
+    private isSuperAdminActor(actor?: { role?: string; userRoles?: any[] }): boolean {
+        if (!actor) return false;
+        if (String(actor.role || '').toUpperCase() === 'SUPER_ADMIN') return true;
+        const now = new Date();
+        return (
+            Array.isArray(actor.userRoles) &&
+            actor.userRoles.some(
+                (ur: any) =>
+                    ur?.isActive !== false &&
+                    ur?.role?.isActive !== false &&
+                    (!ur?.expiresAt || new Date(ur.expiresAt) > now) &&
+                    (String(ur?.role?.type || '').toUpperCase() === 'SUPER_ADMIN' ||
+                        String(ur?.role?.name || '').toUpperCase() === 'SUPER_ADMIN')
+            )
+        );
+    }
+
     /**
      * Approve a pending high-risk action (Strict Four-Eyes Enforcement)
      */
-    async approve(approvalId: string, approver: { id: string; email: string; role?: string }): Promise<DualApprovalRequest> {
+    async approve(approvalId: string, approver: { id: string; email: string; role?: string; userRoles?: any[] }): Promise<DualApprovalRequest> {
         const request = await this.getRequest(approvalId);
 
         if (request.status !== 'PENDING') {
@@ -112,6 +130,12 @@ export class DualApprovalService {
             this.logger.error(`🚨 [Four-Eyes Violation Attempt] ${approver.email} tried to self-approve proposal ${approvalId}`);
             throw new ForbiddenException(
                 'FOUR-EYES SECURITY VIOLATION: An operator cannot approve their own high-risk proposal. A second authorized administrator must review.'
+            );
+        }
+
+        if (request.actionType === 'ASSIGN_SUPER_ADMIN' && !this.isSuperAdminActor(approver)) {
+            throw new ForbiddenException(
+                'CRITICAL SECURITY ALERT: Only a verified Super Administrator can approve a SUPER_ADMIN assignment.'
             );
         }
 
@@ -170,7 +194,7 @@ export class DualApprovalService {
      */
     async executeBreakGlass(
         approvalId: string,
-        actor: { id: string; email: string; role?: string },
+        actor: { id: string; email: string; role?: string; userRoles?: any[] },
         justification: string,
         otpCode: string
     ): Promise<DualApprovalRequest> {
@@ -180,8 +204,8 @@ export class DualApprovalService {
             throw new BadRequestException(`Request ${approvalId} is already resolved (${request.status}).`);
         }
 
-        // 1. Role verification
-        if (actor.role?.toUpperCase() !== 'SUPER_ADMIN') {
+        // 1. Role verification (supports both legacy role string and Prisma userRoles relation)
+        if (!this.isSuperAdminActor(actor)) {
             throw new ForbiddenException('Break-Glass emergency override requires verified SUPER_ADMIN authority.');
         }
 
@@ -199,11 +223,28 @@ export class DualApprovalService {
         const activeOtp = dbUser?.forgotEmailOtp || dbUser?.phoneOtpCode;
         const expiry = dbUser?.forgotEmailOtpExpires || dbUser?.phoneOtpExpires;
 
-        // Strict OTP match without hardcoded master bypass
-        const otpValid = Boolean(activeOtp && expiry && new Date() <= expiry && otpCode.trim() === activeOtp.trim());
+        // Strict constant-time OTP match without hardcoded master bypass
+        const cleanProvided = (otpCode || '').trim();
+        const cleanExpected = (activeOtp || '').trim();
+        const otpMatches =
+            cleanProvided.length > 0 &&
+            cleanProvided.length === cleanExpected.length &&
+            crypto.timingSafeEqual(Buffer.from(cleanProvided), Buffer.from(cleanExpected));
+        const otpValid = Boolean(activeOtp && expiry && new Date() <= expiry && otpMatches);
         if (!otpValid) {
             throw new ForbiddenException('Invalid or expired 2FA Security PIN. Re-authenticate before executing Break-Glass.');
         }
+
+        // Consume OTP immediately to prevent replay
+        await this.prisma.user.update({
+            where: { id: actor.id },
+            data: {
+                forgotEmailOtp: null,
+                forgotEmailOtpExpires: null,
+                phoneOtpCode: null,
+                phoneOtpExpires: null,
+            },
+        });
 
         // 4. Execute action immediately
         await this.executeUnderlyingAction(request);
@@ -247,24 +288,28 @@ export class DualApprovalService {
                 if (!superAdminRole) {
                     throw new NotFoundException('Role SUPER_ADMIN not found.');
                 }
-                await this.prisma.userRole.upsert({
+                const existingRoleAssignment = await this.prisma.userRole.findFirst({
                     where: {
-                        userId_roleId_organizationId: {
-                            userId: request.targetId,
-                            roleId: superAdminRole.id,
-                            organizationId: null as any,
-                        },
-                    },
-                    create: {
                         userId: request.targetId,
                         roleId: superAdminRole.id,
-                        isActive: true,
-                        assignedAt: new Date(),
-                    },
-                    update: {
-                        isActive: true,
+                        organizationId: null,
                     },
                 });
+                if (existingRoleAssignment) {
+                    await this.prisma.userRole.update({
+                        where: { id: existingRoleAssignment.id },
+                        data: { isActive: true },
+                    });
+                } else {
+                    await this.prisma.userRole.create({
+                        data: {
+                            userId: request.targetId,
+                            roleId: superAdminRole.id,
+                            isActive: true,
+                            assignedAt: new Date(),
+                        },
+                    });
+                }
                 break;
             }
             case 'DRIVER_SUSPEND': {

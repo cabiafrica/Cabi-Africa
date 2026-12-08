@@ -29,13 +29,28 @@ elif [ -d "/Applications/Android Studio.app/Contents/jbr/Contents/Home" ]; then
     export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 fi
 
+# Load GOOGLE_MAPS_API_KEY from root .env if present (without printing)
+if [ -z "$GOOGLE_MAPS_API_KEY" ] && [ -f "$PROJECT_ROOT/.env" ]; then
+    MAPS_VAL=$(grep -E '^GOOGLE_MAPS_API_KEY=' "$PROJECT_ROOT/.env" | head -n1 | cut -d= -f2- | tr -d '"' | tr -d "'")
+    if [ -n "$MAPS_VAL" ] && [[ "$MAPS_VAL" != REPLACE_WITH* ]] && [[ "$MAPS_VAL" != your-* ]]; then
+        export GOOGLE_MAPS_API_KEY="$MAPS_VAL"
+    fi
+fi
+
+PASSENGER_VER=$(grep -E '^version:' "$PROJECT_ROOT/mobile/passenger_app/pubspec.yaml" | awk '{print $2}' | cut -d+ -f1)
+DRIVER_VER=$(grep -E '^version:' "$PROJECT_ROOT/mobile/driver_app/pubspec.yaml" | awk '{print $2}' | cut -d+ -f1)
+
 BUILD_FLAGS="--release --obfuscate --dart-define=IS_PRODUCTION=true --no-tree-shake-icons --android-skip-build-dependency-validation"
+if [ -n "$GOOGLE_MAPS_API_KEY" ]; then
+    BUILD_FLAGS="$BUILD_FLAGS --dart-define=GOOGLE_MAPS_API_KEY=$GOOGLE_MAPS_API_KEY"
+fi
 
 echo "============================================================"
 echo "   🚀 CABI AFRICA - COMPILING PLAY STORE APP BUNDLES (.AAB) "
 echo "============================================================"
 echo "Flutter Binary: $FLUTTER_CMD"
 echo "Java Home: $JAVA_HOME"
+echo "Passenger Version: v$PASSENGER_VER | Driver Version: v$DRIVER_VER"
 echo ""
 
 # ------------------------------------------------------------------------------
@@ -48,8 +63,8 @@ $FLUTTER_CMD build appbundle $BUILD_FLAGS --split-debug-info="$DEBUG_INFO_DIR/pa
 
 PASSENGER_AAB="$PROJECT_ROOT/mobile/passenger_app/build/app/outputs/bundle/release/app-release.aab"
 if [ -f "$PASSENGER_AAB" ]; then
-    cp "$PASSENGER_AAB" "$OUTPUT_DIR/Cabi-Go-Passenger-v1.2.0.aab"
-    echo "✅ CABI Go Bundle Ready: $OUTPUT_DIR/Cabi-Go-Passenger-v1.2.0.aab"
+    cp "$PASSENGER_AAB" "$OUTPUT_DIR/Cabi-Go-Passenger-v${PASSENGER_VER}.aab"
+    echo "✅ CABI Go Bundle Ready: $OUTPUT_DIR/Cabi-Go-Passenger-v${PASSENGER_VER}.aab"
 else
     echo "❌ CABI Go AAB build failed to produce expected output."
     exit 1
@@ -66,8 +81,8 @@ $FLUTTER_CMD build appbundle $BUILD_FLAGS --split-debug-info="$DEBUG_INFO_DIR/dr
 
 DRIVER_AAB="$PROJECT_ROOT/mobile/driver_app/build/app/outputs/bundle/release/app-release.aab"
 if [ -f "$DRIVER_AAB" ]; then
-    cp "$DRIVER_AAB" "$OUTPUT_DIR/Cabi-Drive-v1.2.0.aab"
-    echo "✅ CABI Drive Bundle Ready: $OUTPUT_DIR/Cabi-Drive-v1.2.0.aab"
+    cp "$DRIVER_AAB" "$OUTPUT_DIR/Cabi-Drive-v${DRIVER_VER}.aab"
+    echo "✅ CABI Drive Bundle Ready: $OUTPUT_DIR/Cabi-Drive-v${DRIVER_VER}.aab"
 else
     echo "❌ CABI Drive AAB build failed to produce expected output."
     exit 1

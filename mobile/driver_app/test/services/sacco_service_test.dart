@@ -45,10 +45,11 @@ void main() {
 
     // ── getSavingsBalance ──────────────────────────────────────────────────
     test('getSavingsBalance returns balance map on 200', () async {
-      when(() => mockClient.get(any())).thenAnswer((_) async => jsonOk({
-            'totalSavings': 5000.0,
-            'availableWithdrawal': 2000.0,
-          }));
+      when(() => mockClient.get(any(), headers: any(named: 'headers')))
+          .thenAnswer((_) async => jsonOk({
+                'totalSavings': 5000.0,
+                'availableWithdrawal': 2000.0,
+              }));
 
       final balance = await saccoService.getSavingsBalance(driverId);
       expect(balance['totalSavings'], 5000.0);
@@ -56,14 +57,16 @@ void main() {
     });
 
     test('getSavingsBalance returns zero fallback on non-200', () async {
-      when(() => mockClient.get(any())).thenAnswer((_) async => err500());
+      when(() => mockClient.get(any(), headers: any(named: 'headers')))
+          .thenAnswer((_) async => err500());
 
       final balance = await saccoService.getSavingsBalance(driverId);
       expect(balance['totalSavings'], 0.0);
     });
 
     test('getSavingsBalance returns zero fallback on network error', () async {
-      when(() => mockClient.get(any())).thenThrow(Exception('Timeout'));
+      when(() => mockClient.get(any(), headers: any(named: 'headers')))
+          .thenThrow(Exception('Timeout'));
 
       final balance = await saccoService.getSavingsBalance(driverId);
       expect(balance.containsKey('error'), isTrue);
@@ -72,7 +75,8 @@ void main() {
 
     // ── getTransactions ────────────────────────────────────────────────────
     test('getTransactions returns list of SaccoTransaction on 200', () async {
-      when(() => mockClient.get(any())).thenAnswer((_) async => jsonOk([
+      when(() => mockClient.get(any(), headers: any(named: 'headers')))
+          .thenAnswer((_) async => jsonOk([
             {
               'id': 'tx-1',
               'amount': '200',
@@ -94,7 +98,8 @@ void main() {
     });
 
     test('getTransactions returns empty list on error', () async {
-      when(() => mockClient.get(any())).thenThrow(Exception('Network error'));
+      when(() => mockClient.get(any(), headers: any(named: 'headers')))
+          .thenThrow(Exception('Network error'));
 
       final transactions = await saccoService.getTransactions(driverId);
       expect(transactions, isEmpty);

@@ -442,6 +442,38 @@ export class SaccoController {
         return this.saccoService.getRemittanceHistory(driverId);
     }
 
+    /** Record a per-trip SACCO remittance (internal dispatch-service or admin only) */
+    @Post('transactions')
+    async recordTripRemittance(
+        @Body() body: { tripId: string; driverId: string; fare?: number; amount?: number; partnerId?: string },
+        @Req() req: any,
+    ) {
+        this.assertSaccoAdmin(req);
+        if (!body?.tripId || !body?.driverId) {
+            throw new HttpException('tripId and driverId are required', HttpStatus.BAD_REQUEST);
+        }
+        const status = await this.saccoService.getDriverEnrollmentStatus(body.driverId);
+        if (!status?.isEnrolled) {
+            return { skipped: true, reason: 'Driver is not enrolled in SACCO' };
+        }
+        const config = await this.saccoService.getFinancialConfig();
+        const rawPct = Number(config?.mandatoryRemittancePct ?? 0.02);
+        const pct = rawPct > 1 ? rawPct / 100 : rawPct;
+        const computedAmount =
+            body.amount !== undefined && Number.isFinite(Number(body.amount)) && Number(body.amount) > 0
+                ? Number(body.amount)
+                : Number((Number(body.fare || 0) * pct).toFixed(2));
+        if (!Number.isFinite(computedAmount) || computedAmount <= 0) {
+            throw new HttpException('Valid positive fare or amount is required', HttpStatus.BAD_REQUEST);
+        }
+        return this.saccoService.recordRemittance(
+            body.driverId,
+            body.tripId,
+            computedAmount,
+            body.partnerId || status.partnerId || 'default',
+        );
+    }
+
     /** Get comprehensive Sacco summary, accumulated balance, and remittance percentage settings */
     @Get('driver/summary')
     async getDriverSummary(@Query('driverId') driverId: string, @Req() req: any) {

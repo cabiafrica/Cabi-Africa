@@ -16,9 +16,8 @@ export class AdminController {
   }
 
   @Get('health/detailed')
-  @Public()
   @UseGuards(AdminPermissionGuard)
-  @Permissions('SYSTEM_MONITOR_VIEW')
+  @Permissions('SYSTEM_HEALTH_MONITOR')
   async getDetailedHealth() {
     return await this.adminService.getDetailedHealth();
   }

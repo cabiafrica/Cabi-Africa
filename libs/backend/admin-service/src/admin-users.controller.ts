@@ -40,6 +40,6 @@ export class AdminUsersController {
         @Body() body: { grants: string[]; revokes: string[] },
         @Req() req: any
     ) {
-        return this.usersService.updatePermissions(id, body.grants, body.revokes, req.user.id);
+        return this.usersService.updatePermissions(id, body.grants || [], body.revokes || [], req.user.id, req.user);
     }
 }

@@ -36,18 +36,18 @@ export class AdminSecurityGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
-    const url: string = request.originalUrl || request.url || '';
+    const rawPath: string = (request.path || (request.originalUrl || request.url || '').split('?')[0] || '');
     const method: string = (request.method || 'GET').toUpperCase();
 
-    // Allow health check endpoints without admin MFA
-    if (url.endsWith('/health') || url === '/health') {
+    // Allow exact health check endpoints without admin MFA (immune to ?/health query bypass)
+    if (rawPath === '/health' || rawPath === '/api/health') {
       return true;
     }
 
     const ipAddress =
-      (request.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
       request.ip ||
       request.socket?.remoteAddress ||
+      (request.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
       '';
     const userAgent = (request.headers['user-agent'] as string) || '';
 
@@ -59,7 +59,7 @@ export class AdminSecurityGuard implements CanActivate {
         ipAddress,
         userAgent,
         severity: 'CRITICAL',
-        details: { method, url },
+        details: { method, url: rawPath },
       });
       throw new ForbiddenException('Access denied: IP address is not authorized for System Admin access.');
     }
@@ -71,10 +71,17 @@ export class AdminSecurityGuard implements CanActivate {
     }
 
     const roleName = String(user.role || '');
+    const now = new Date();
     const hasAdminRole =
       ALLOWED_ADMIN_ROLES.has(roleName) ||
       (Array.isArray(user.userRoles) &&
-        user.userRoles.some((ur: any) => ALLOWED_ADMIN_ROLES.has(String(ur?.role?.name || ''))));
+        user.userRoles.some(
+          (ur: any) =>
+            ur?.isActive !== false &&
+            ur?.role?.isActive !== false &&
+            (!ur?.expiresAt || new Date(ur.expiresAt) > now) &&
+            ALLOWED_ADMIN_ROLES.has(String(ur?.role?.name || ''))
+        ));
 
     if (!hasAdminRole) {
       throw new ForbiddenException('System Admin privileges are required to access this resource.');

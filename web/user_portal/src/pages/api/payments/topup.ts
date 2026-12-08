@@ -1,28 +1,45 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { prisma } from '@/lib/prisma';
 import { initiateAirtelCollection } from '@/lib/airtelMoney';
 import { initiateStkPush } from '@/lib/mpesa';
+import { applyCorsHeaders, requireAuth } from '@/lib/serverAuth';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+    if (applyCorsHeaders(req, res, 'POST, OPTIONS')) {
+        return;
+    }
+
     if (req.method !== 'POST') {
         return res.status(405).json({ message: 'Method not allowed' });
     }
 
+    const caller = requireAuth(req, res);
+    if (!caller) return;
+
     const { userId, phone, amount, provider = 'MPESA' } = req.body ?? {};
     const numericAmount = Number(amount);
 
-    if (!Number.isFinite(numericAmount) || numericAmount < 10) {
-        return res.status(400).json({ success: false, message: 'Minimum top-up amount is KES 10.' });
+    if (!Number.isFinite(numericAmount) || numericAmount < 10 || numericAmount > 250000) {
+        return res.status(400).json({ success: false, message: 'Top-up amount must be between KES 10 and KES 250,000.' });
     }
-    if (!phone && provider !== 'CARD') {
+
+    const callerId = String(caller.sub || caller.id).trim();
+    if (userId && String(userId).trim() !== callerId && caller.role !== 'ADMIN') {
+        return res.status(403).json({ success: false, message: 'Forbidden: Cannot initiate top-up for another account.' });
+    }
+
+    const upperProvider = String(provider).toUpperCase();
+    if (!['MPESA', 'AIRTEL', 'AIRTEL_MONEY'].includes(upperProvider)) {
+        return res.status(400).json({ success: false, message: 'Unsupported payment provider. Use MPESA or AIRTEL_MONEY.' });
+    }
+
+    if (!phone) {
         return res.status(400).json({ success: false, message: 'Phone number is required for mobile money top-up.' });
     }
 
     const reference = `TOPUP-${Date.now()}`;
-    const upperProvider = String(provider).toUpperCase();
 
     try {
-        let providerResult: any = { success: true, transactionId: reference, message: 'Top-up initiated.' };
+        let providerResult: any;
 
         if (upperProvider === 'AIRTEL_MONEY' || upperProvider === 'AIRTEL') {
             providerResult = await initiateAirtelCollection({
@@ -30,15 +47,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
                 amount: numericAmount,
                 reference,
             });
-        } else if (upperProvider === 'MPESA') {
+        } else {
             const mpesaRes = await initiateStkPush({
                 phone: String(phone),
                 amount: numericAmount,
                 accountReference: reference,
                 transactionDesc: 'CABI Wallet Top-Up',
             });
-            // Graceful sandbox fallback if Daraja env vars are not set locally
-            if (!mpesaRes.success && !process.env.MPESA_CONSUMER_KEY) {
+            if (!mpesaRes.success && !process.env.MPESA_CONSUMER_KEY && process.env.NODE_ENV !== 'production') {
                 providerResult = {
                     success: true,
                     mode: 'sandbox_mock',
@@ -54,32 +70,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             }
         }
 
-        if (!providerResult.success) {
-            return res.status(400).json({ success: false, message: providerResult.message || 'Top-up failed.' });
+        if (!providerResult?.success) {
+            return res.status(400).json({ success: false, message: providerResult?.message || 'Top-up failed.' });
         }
 
-        if (userId) {
-            const key = `wallet_balance:${String(userId)}`;
-            const existing = await prisma.setting.findUnique({ where: { key } });
-            const currentBalance = existing ? Number(existing.value) || 0 : 0;
-            const newBalance = currentBalance + numericAmount;
-            await prisma.setting.upsert({
-                where: { key },
-                update: { value: String(newBalance) },
-                create: { key, value: String(newBalance) },
-            });
-            return res.status(200).json({
-                success: true,
-                provider: upperProvider,
-                amount: numericAmount,
-                newBalance,
-                transactionId: providerResult.transactionId,
-                message: providerResult.message,
-            });
-        }
-
+        // Never credit wallet synchronously before verified provider callback settlement
         return res.status(200).json({
             success: true,
+            status: 'PENDING_CONFIRMATION',
             provider: upperProvider,
             amount: numericAmount,
             transactionId: providerResult.transactionId,
@@ -87,6 +85,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         });
     } catch (error: any) {
         console.error('Top-up error:', error);
-        return res.status(500).json({ success: false, message: error?.message || 'Top-up failed.' });
+        return res.status(500).json({ success: false, message: 'Top-up failed.' });
     }
 }

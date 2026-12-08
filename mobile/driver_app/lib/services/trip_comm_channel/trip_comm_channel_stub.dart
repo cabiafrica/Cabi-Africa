@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 import '../../config/app_config.dart';
 
@@ -20,14 +19,17 @@ class TripCommChannel {
   Future<void> _initSocket() async {
     try {
       final token = await _resolveAuthToken();
-      if (_isDisposed) return;
+      if (_isDisposed || token == null || token.isEmpty) {
+        debugPrint('💬 [Driver TripCommChannel] Aborted socket init: missing auth token');
+        return;
+      }
 
       final socketUrl = '${AppConfig.dispatchSocketUrl}/chat';
       final options = io.OptionBuilder()
           .setTransports(['websocket', 'polling'])
           .enableAutoConnect()
-          .setAuth({'token': token ?? 'mock-jwt'})
-          .setExtraHeaders(token != null ? {'Authorization': 'Bearer $token'} : {})
+          .setAuth({'token': token})
+          .setExtraHeaders({'Authorization': 'Bearer $token'})
           .build();
 
       _socket = io.io(socketUrl, options);

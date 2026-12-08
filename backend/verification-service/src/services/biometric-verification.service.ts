@@ -106,26 +106,19 @@ export class BiometricVerificationService {
       const fileName = `${verificationId}-${Date.now()}.${safeExt}`;
       const resolvedUploadDir = path.resolve(this.uploadDir);
       const filePath = path.resolve(resolvedUploadDir, fileName);
-      if (!filePath.startsWith(resolvedUploadDir)) {
+      if (!filePath.startsWith(resolvedUploadDir + path.sep)) {
         throw new Error('Invalid file path detected');
       }
       await fs.writeFile(filePath, file.buffer);
 
-      // Perform basic liveness checks
+      // Perform basic image quality check; never auto-verify biometrics without a real liveness/face-match provider
       const livenessScore = await this.performLivenessCheck(file.buffer);
+      const matchScore = 0;
 
-      // Mock match score
-      const matchScore = 0.85;
-
-      // Determine status based on scores
-      let status = BiometricVerificationStatus.PENDING;
-      if (livenessScore > 0.7 && matchScore > 0.75) {
-        status = BiometricVerificationStatus.VERIFIED;
-        // Update last check time on success
-        this.lastChecks.set(userId, new Date());
-      } else if (livenessScore < 0.5 || matchScore < 0.6) {
-        status = BiometricVerificationStatus.FAILED;
-      }
+      const status =
+        livenessScore < 0.5
+          ? BiometricVerificationStatus.FAILED
+          : BiometricVerificationStatus.PENDING;
 
       const verification: BiometricVerification = {
         id: verificationId,

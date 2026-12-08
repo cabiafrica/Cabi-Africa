@@ -23,7 +23,7 @@ export class DriverApprovalService {
     const drivers = await this.prisma.user.findMany({
       where: {
         role: 'DRIVER',
-        status: UserStatus.PROSPECT,
+        status: { in: [UserStatus.PROSPECT, UserStatus.PENDING] },
         driverProfile: { isNot: null }
       },
       include: {

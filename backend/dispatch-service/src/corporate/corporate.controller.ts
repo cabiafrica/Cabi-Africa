@@ -8,6 +8,7 @@ import {
   HttpCode,
   HttpStatus,
   UnauthorizedException,
+  ForbiddenException,
   BadRequestException,
 } from '@nestjs/common';
 import * as jwt from 'jsonwebtoken';
@@ -44,7 +45,7 @@ export class CorporateController {
       }
     }
 
-    if (!user && process.env.NODE_ENV !== 'production') {
+    if (!user && process.env.NODE_ENV === 'development' && process.env.ALLOW_DEV_AUTH_BYPASS === 'true') {
       const devUserId = req?.headers?.['x-user-id'] || 'dev-corp-user';
       const devUserRole = (req?.headers?.['x-user-role'] as string) || 'PASSENGER';
       return { id: devUserId, role: devUserRole.toUpperCase(), fullName: 'Corporate User' };
@@ -53,19 +54,25 @@ export class CorporateController {
     return user;
   }
 
-  private assertAuthenticated(req: any): any {
-    const user = this.extractUser(req);
-    if (!user) {
-      throw new UnauthorizedException('Authentication required.');
+  private assertAdmin(req: any): any {
+    const user = this.assertAuthenticated(req);
+    const role = String(user.role || '').toUpperCase();
+    const perms: string[] = Array.isArray(user.permissions) ? user.permissions : [];
+    const isAdmin =
+      role === 'ADMIN' ||
+      role === 'SUPER_ADMIN' ||
+      role === 'CORPORATE_ADMIN' ||
+      perms.some((p) => p.startsWith('FINANCE_') || p.startsWith('ORGANIZATION_') || p === 'SUPER_ADMIN');
+    if (!isAdmin) {
+      throw new ForbiddenException('Admin or Corporate Manager privileges required.');
     }
     return user;
   }
 
-  private assertAdmin(req: any): any {
-    const user = this.assertAuthenticated(req);
-    const role = String(user.role || '').toUpperCase();
-    if (!['ADMIN', 'SUPER_ADMIN', 'CORPORATE_ADMIN'].includes(role)) {
-      throw new UnauthorizedException('Administrative privileges required for corporate account operations.');
+  private assertAuthenticated(req: any): any {
+    const user = this.extractUser(req);
+    if (!user) {
+      throw new UnauthorizedException('Authentication required.');
     }
     return user;
   }
@@ -174,8 +181,8 @@ export class CorporateController {
 
   @Post('approvals/:id/approve')
   async approveTrip(@Param('id') id: string, @Req() req: any) {
-    const user = this.extractUser(req);
-    const result = await this.corporateService.approveTrip(id, user?.id || 'mgr_action');
+    const user = this.assertAdmin(req);
+    const result = await this.corporateService.approveTrip(id, user.id || user.sub);
     return {
       success: true,
       ...result,
@@ -189,8 +196,8 @@ export class CorporateController {
     @Body() body: { reason: string },
     @Req() req: any,
   ) {
-    const user = this.extractUser(req);
-    const auth = this.corporateService.rejectTrip(id, user?.id || 'mgr_action', body?.reason);
+    const user = this.assertAdmin(req);
+    const auth = this.corporateService.rejectTrip(id, user.id || user.sub, body?.reason);
     return {
       success: true,
       authorization: auth,
@@ -200,10 +207,10 @@ export class CorporateController {
 
   @Post('approvals/:id/switch-personal')
   async switchPersonal(@Param('id') id: string, @Req() req: any) {
-    const user = this.extractUser(req);
+    const user = this.assertAuthenticated(req);
     const result = await this.corporateService.switchToPersonalPayment(
       id,
-      user?.id || 'emp_action',
+      user.id || user.sub,
     );
     return {
       success: true,
@@ -218,7 +225,9 @@ export class CorporateController {
   generateInvoice(
     @Param('accountId') accountId: string,
     @Body() body: { billingMonth?: string },
+    @Req() req: any,
   ) {
+    this.assertAdmin(req);
     const month = body?.billingMonth || new Date().toISOString().substring(0, 7);
     const invoice = this.corporateService.generateMonthlyInvoice(accountId, month);
     return {
@@ -229,7 +238,8 @@ export class CorporateController {
   }
 
   @Get('invoices/:accountId')
-  listInvoices(@Param('accountId') accountId: string) {
+  listInvoices(@Param('accountId') accountId: string, @Req() req: any) {
+    this.assertAdmin(req);
     return {
       success: true,
       invoices: this.corporateService.listInvoices(accountId),
@@ -240,7 +250,9 @@ export class CorporateController {
   payInvoice(
     @Param('invoiceId') invoiceId: string,
     @Body() body: { paymentReference: string },
+    @Req() req: any,
   ) {
+    this.assertAdmin(req);
     const invoice = this.corporateService.recordInvoicePayment(
       invoiceId,
       body?.paymentReference || `EFT_${Date.now()}`,

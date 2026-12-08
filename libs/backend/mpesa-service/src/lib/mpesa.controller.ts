@@ -93,7 +93,10 @@ export class MpesaController {
 
   @Post('stk-push')
   @HttpCode(HttpStatus.OK)
-  async initiateStkPush(@Body() request: StkPushRequest) {
+  async initiateStkPush(@Req() req: any, @Body() request: StkPushRequest) {
+    if (!req?.user && !req?.headers?.authorization?.startsWith('Bearer ')) {
+      throw new UnauthorizedException('Authentication required to initiate M-Pesa STK Push.');
+    }
     this.logger.log(`STK Push request received for ${request.phoneNumber}`);
 
     if (!request.phoneNumber || !request.amount || !request.accountReference) {
@@ -126,7 +129,10 @@ export class MpesaController {
 
   @Post('stk-push/query/:checkoutRequestId')
   @HttpCode(HttpStatus.OK)
-  async queryStkStatus(@Param('checkoutRequestId') checkoutRequestId: string) {
+  async queryStkStatus(@Req() req: any, @Param('checkoutRequestId') checkoutRequestId: string) {
+    if (!req?.user && !req?.headers?.authorization?.startsWith('Bearer ')) {
+      throw new UnauthorizedException('Authentication required to query STK Push status.');
+    }
     const result = await this.mpesaService.queryStkStatus(checkoutRequestId);
     return {
       success: true,

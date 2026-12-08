@@ -8,6 +8,7 @@ import {
   HttpCode,
   HttpStatus,
   UnauthorizedException,
+  ForbiddenException,
   BadRequestException,
 } from '@nestjs/common';
 import * as jwt from 'jsonwebtoken';
@@ -42,7 +43,7 @@ export class DisputeController {
       }
     }
 
-    if (!user && process.env.NODE_ENV !== 'production') {
+    if (!user && process.env.NODE_ENV === 'development' && process.env.ALLOW_DEV_AUTH_BYPASS === 'true') {
       const devUserId = req?.headers?.['x-user-id'] || 'dev-user';
       const devUserRole = (req?.headers?.['x-user-role'] as string) || 'PASSENGER';
       return { id: devUserId, role: devUserRole.toUpperCase(), fullName: 'Dev User' };
@@ -51,15 +52,40 @@ export class DisputeController {
     return user;
   }
 
+  private assertAuthenticated(req: any): any {
+    const user = this.extractUser(req);
+    if (!user) throw new UnauthorizedException('Authentication required.');
+    return user;
+  }
+
+  private isAdmin(user: any): boolean {
+    const role = String(user?.role || '').toUpperCase();
+    const perms: string[] = Array.isArray(user?.permissions) ? user.permissions : [];
+    return (
+      role === 'ADMIN' ||
+      role === 'SUPER_ADMIN' ||
+      role === 'DISPATCHER' ||
+      perms.some((p) => p.startsWith('OCCURRENCE_') || p.startsWith('DISPATCH_') || p === 'SUPER_ADMIN')
+    );
+  }
+
+  private assertAdmin(req: any): any {
+    const user = this.assertAuthenticated(req);
+    if (!this.isAdmin(user)) {
+      throw new ForbiddenException('Administrator privileges required.');
+    }
+    return user;
+  }
+
   /**
    * Pre-check trajectory detour and fair recalculated fare
    */
   @Get('assess/:tripId')
   async assessTrip(@Param('tripId') tripId: string, @Req() req: any) {
-    const user = this.extractUser(req);
+    const user = this.assertAuthenticated(req);
     const assessment = await this.disputeService.assessTripTrajectory(
       tripId,
-      user?.id,
+      user.id || user.sub,
     );
     return {
       success: true,
@@ -125,10 +151,10 @@ export class DisputeController {
     @Body() body: AdjudicateDisputeDto,
     @Req() req: any,
   ) {
-    const user = this.extractUser(req);
+    const user = this.assertAdmin(req);
     const claim = this.disputeService.adjudicateDispute(
       id,
-      user?.id || 'admin_action',
+      user.id || user.sub,
       body,
     );
 
@@ -143,10 +169,21 @@ export class DisputeController {
    * Get dispute details
    */
   @Get(':id')
-  getDispute(@Param('id') id: string) {
+  getDispute(@Param('id') id: string, @Req() req: any) {
+    const user = this.assertAuthenticated(req);
+    const claim = this.disputeService.getClaim(id);
+    const callerId = user.id || user.sub;
+    if (
+      !this.isAdmin(user) &&
+      claim.passengerId !== callerId &&
+      claim.driverId !== callerId &&
+      claim.driverId !== user.driverProfileId
+    ) {
+      throw new ForbiddenException('Not authorized to view this dispute.');
+    }
     return {
       success: true,
-      claim: this.disputeService.getClaim(id),
+      claim,
     };
   }
 
@@ -154,7 +191,12 @@ export class DisputeController {
    * List disputes for current user
    */
   @Get('user/:userId')
-  listUserDisputes(@Param('userId') userId: string) {
+  listUserDisputes(@Param('userId') userId: string, @Req() req: any) {
+    const user = this.assertAuthenticated(req);
+    const callerId = user.id || user.sub;
+    if (!this.isAdmin(user) && callerId !== userId && user.driverProfileId !== userId) {
+      throw new ForbiddenException('Not authorized to view disputes for another user.');
+    }
     return {
       success: true,
       claims: this.disputeService.listUserDisputes(userId),
@@ -165,7 +207,8 @@ export class DisputeController {
    * List all disputes for admin panel
    */
   @Get()
-  listAll() {
+  listAll(@Req() req: any) {
+    this.assertAdmin(req);
     return {
       success: true,
       claims: this.disputeService.listAllDisputes(),

@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, UseGuards, Req } from '@nestjs/common';
 import { RequirePermissions } from '@cabi/backend/rbac';
 import { Permission } from '@prisma/client';
 import { AdminRolesService } from './admin-roles.service';
@@ -29,19 +29,19 @@ export class AdminRolesController {
 
     @Post()
     @RequirePermissions(Permission.GROUPS_ROLES_EDIT)
-    createRole(@Body() dto: CreateRoleDto) {
-        return this.rolesService.create(dto);
+    createRole(@Body() dto: CreateRoleDto, @Req() req: any) {
+        return this.rolesService.create(dto, req.user);
     }
 
     @Patch(':id')
     @RequirePermissions(Permission.GROUPS_ROLES_EDIT)
-    updateRole(@Param('id') id: string, @Body() dto: UpdateRoleDto) {
-        return this.rolesService.update(id, dto);
+    updateRole(@Param('id') id: string, @Body() dto: UpdateRoleDto, @Req() req: any) {
+        return this.rolesService.update(id, dto, req.user);
     }
 
     @Delete(':id')
     @RequirePermissions(Permission.GROUPS_ROLES_EDIT)
-    deleteRole(@Param('id') id: string) {
-        return this.rolesService.remove(id);
+    deleteRole(@Param('id') id: string, @Req() req: any) {
+        return this.rolesService.remove(id, req.user);
     }
 }

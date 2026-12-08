@@ -196,15 +196,18 @@ export class ReferralController {
             driverEarnings: number;
         },
     ) {
-        // Internal service or Admin authorized call
-        const user = this.extractUser(req);
-        if (!user) throw new UnauthorizedException('Authentication required.');
+        // Strictly Internal service or Admin authorized call
+        this.assertAdmin(req);
+        if (!body?.tripId || !Number.isFinite(Number(body.baseFare)) || Number(body.baseFare) <= 0) {
+            throw new HttpException('Valid tripId and positive baseFare are required', HttpStatus.BAD_REQUEST);
+        }
         return this.referralService.processTripReferral(body);
     }
 
     @Get('driver/commissions')
     async getDriverCommissions(@Req() req: any, @Query('driverProfileId') driverProfileId: string) {
         if (!driverProfileId) throw new HttpException('driverProfileId is required', 400);
+        this.assertSelfOrAdmin(req, driverProfileId);
         return this.referralService.getDriverCommissions(driverProfileId);
     }
 

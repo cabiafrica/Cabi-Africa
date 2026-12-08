@@ -163,8 +163,8 @@ export class SOSGateway
         });
       });
 
-      // Also emit to general proximity rescue channel
-      this.server.emit('nearby_captains_distress', {
+      // Emit only to dispatch operations room (never broadcast victim GPS globally to all connected sockets)
+      this.server.to('dispatch_ops_room').emit('nearby_captains_distress', {
         captainUserIds,
         ...distressPayload,
         priority: 'EMERGENCY_RESCUE',
@@ -181,7 +181,7 @@ export class SOSGateway
    */
   sendAcknowledge(occurrenceId: string, obNumber: string, adminId: string) {
     if (this.server) {
-      this.server.emit('sos_acknowledged', {
+      this.server.to('dispatch_ops_room').emit('sos_acknowledged', {
         occurrenceId,
         obNumber,
         handledBy: adminId,
@@ -195,7 +195,7 @@ export class SOSGateway
    */
   sendResolution(occurrenceId: string, obNumber: string, outcome: string, notes: string) {
     if (this.server) {
-      this.server.emit('sos_resolved', {
+      this.server.to('dispatch_ops_room').emit('sos_resolved', {
         occurrenceId,
         obNumber,
         outcome,
@@ -210,7 +210,7 @@ export class SOSGateway
    */
   sendResponderUpdate(occurrenceId: string, captainUserId: string, captainName: string) {
     if (this.server) {
-      this.server.emit('sos_responder_update', {
+      this.server.to('dispatch_ops_room').emit('sos_responder_update', {
         occurrenceId,
         captainUserId,
         captainName,

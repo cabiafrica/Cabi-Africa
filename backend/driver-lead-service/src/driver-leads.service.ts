@@ -1,4 +1,5 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import * as crypto from 'crypto';
 import { PrismaService } from './prisma.service';
 import { RegisterLeadDto } from './driver-leads/dto/register-lead.dto';
 import { UserService } from '@cabi/backend/user-service';

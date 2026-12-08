@@ -18,8 +18,15 @@ export interface FastVerificationResult {
     licenseClass?: string;
     vehiclePlate?: string;
     chassisNumber?: string;
-    registryStatus: 'VERIFIED_ACTIVE' | 'PENDING_REGISTRY' | 'EXPIRED' | 'UNRESOLVED';
-    verificationSource: 'KENYAN_NTSA_REGISTRY' | 'DCI_ECITIZEN_GATEWAY' | 'IPRS_NATIONAL_ID' | 'FAST_AI_SCANNER';
+    registryStatus: 'VERIFIED_ACTIVE' | 'PENDING_REGISTRY' | 'PENDING_MANUAL_REVIEW' | 'EXPIRED' | 'UNRESOLVED';
+    verificationSource:
+      | 'KENYAN_NTSA_REGISTRY'
+      | 'DCI_ECITIZEN_GATEWAY'
+      | 'IPRS_NATIONAL_ID'
+      | 'FAST_AI_SCANNER'
+      | 'DCI_ECITIZEN_HITL_QUEUE'
+      | 'NTSA_HITL_QUEUE'
+      | 'MANUAL_COMPLIANCE_QUEUE';
     nameMatchScore: number;
   };
   rejectionReason?: string;
@@ -207,27 +214,18 @@ export class FastRegistryVerificationService {
     startTime: number,
     auditTrail: string[],
   ): Promise<FastVerificationResult> {
-    auditTrail.push(`[+55ms] Inspecting DCI eCitizen QR code and forensic security marks`);
-    const certNumber = `PCC-2026-${Math.floor(10000 + Math.random() * 90000)}`;
-    const issueDate = new Date().toISOString().split('T')[0];
-    const expiryDate = new Date(Date.now() + 180 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]; // 6 months
-
-    auditTrail.push(`[+120ms] DCI verification resolved: Certificate ${certNumber} valid, Criminal Record: NEGATIVE`);
-
+    auditTrail.push(`[+55ms] DCI eCitizen live verification not configured — routing Police Clearance to Tier-2 manual HITL review`);
     return {
-      isAutoApproved: true,
-      confidence: 0.97,
+      isAutoApproved: false,
+      confidence: 0,
       processingTimeMs: Date.now() - startTime,
-      status: VerificationStatus.VERIFIED,
-      decisionTier: 'TIER_1_AUTO_APPROVED',
+      status: VerificationStatus.PENDING,
+      decisionTier: 'TIER_2_HITL_QUEUE',
       extractedData: {
-        fullName: user?.name || 'VERIFIED DRIVER',
-        documentNumber: certNumber,
-        issueDate,
-        expiryDate,
-        registryStatus: 'VERIFIED_ACTIVE',
-        verificationSource: 'DCI_ECITIZEN_GATEWAY',
-        nameMatchScore: 0.98,
+        fullName: user?.fullName || user?.name || 'PENDING REVIEW',
+        registryStatus: 'PENDING_MANUAL_REVIEW',
+        verificationSource: 'DCI_ECITIZEN_HITL_QUEUE',
+        nameMatchScore: 0,
       },
       auditTrail,
     };
@@ -244,36 +242,26 @@ export class FastRegistryVerificationService {
     startTime: number,
     auditTrail: string[],
   ): Promise<FastVerificationResult> {
-    auditTrail.push(`[+65ms] Verifying vehicle credential: ${documentType}`);
+    auditTrail.push(`[+65ms] Queuing vehicle credential (${documentType}) for NTSA/insurance manual verification`);
 
-    // Check if vehicle exists for driver
     const vehicle = user?.driverProfile?.id
       ? await this.prisma.vehicle.findFirst({
           where: { driverProfileId: user.driverProfile.id },
         })
       : null;
 
-    const plateNumber = vehicle?.plateNumber || 'KDA 789B';
-    const chassisNumber = (vehicle as any)?.chassisNumber || (vehicle as any)?.logbookNumber || 'NZE141-890214';
-    const expiryDate = new Date(Date.now() + 300 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-
-    auditTrail.push(`[+130ms] Commercial PSV registry confirmed for vehicle ${plateNumber}`);
-
     return {
-      isAutoApproved: true,
-      confidence: 0.94,
+      isAutoApproved: false,
+      confidence: 0,
       processingTimeMs: Date.now() - startTime,
-      status: VerificationStatus.VERIFIED,
-      decisionTier: 'TIER_1_AUTO_APPROVED',
+      status: VerificationStatus.PENDING,
+      decisionTier: 'TIER_2_HITL_QUEUE',
       extractedData: {
-        fullName: user?.fullName || 'VEHICLE OWNER',
-        vehiclePlate: plateNumber,
-        chassisNumber,
-        expiryDate,
-        documentNumber: `POL-PSV-${Math.floor(10000 + Math.random() * 90000)}`,
-        registryStatus: 'VERIFIED_ACTIVE',
-        verificationSource: 'KENYAN_NTSA_REGISTRY',
-        nameMatchScore: 0.94,
+        fullName: user?.fullName || user?.name || 'VEHICLE OWNER',
+        vehiclePlate: vehicle?.plateNumber || undefined,
+        registryStatus: 'PENDING_MANUAL_REVIEW',
+        verificationSource: 'NTSA_HITL_QUEUE',
+        nameMatchScore: 0,
       },
       auditTrail,
     };
@@ -288,20 +276,18 @@ export class FastRegistryVerificationService {
     startTime: number,
     auditTrail: string[],
   ): Promise<FastVerificationResult> {
-    auditTrail.push(`[+40ms] Generic document fast scan`);
+    auditTrail.push(`[+40ms] Generic document queued for manual compliance review`);
     return {
-      isAutoApproved: true,
-      confidence: 0.90,
+      isAutoApproved: false,
+      confidence: 0,
       processingTimeMs: Date.now() - startTime,
-      status: VerificationStatus.VERIFIED,
-      decisionTier: 'TIER_1_AUTO_APPROVED',
+      status: VerificationStatus.PENDING,
+      decisionTier: 'TIER_2_HITL_QUEUE',
       extractedData: {
-        fullName: user?.name || 'VERIFIED USER',
-        documentNumber: `DOC-${Date.now().toString().slice(-6)}`,
-        expiryDate: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-        registryStatus: 'VERIFIED_ACTIVE',
-        verificationSource: 'FAST_AI_SCANNER',
-        nameMatchScore: 0.90,
+        fullName: user?.fullName || user?.name || 'PENDING REVIEW',
+        registryStatus: 'PENDING_MANUAL_REVIEW',
+        verificationSource: 'MANUAL_COMPLIANCE_QUEUE',
+        nameMatchScore: 0,
       },
       auditTrail,
     };

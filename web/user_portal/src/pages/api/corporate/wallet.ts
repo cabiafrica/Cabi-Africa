@@ -7,7 +7,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!caller) return;
 
     const { orgId } = req.query;
-    const targetOrgId = (typeof orgId === 'string' && orgId) ? orgId : 'corp-nexus-tech-01';
+    const callerOrgId = (caller as any).organizationId || (caller as any).orgId;
+    const isAdmin = ['ADMIN', 'SUPER_ADMIN'].includes(String(caller.role || '').toUpperCase());
+    const targetOrgId = (typeof orgId === 'string' && orgId) ? orgId : callerOrgId;
+
+    if (!targetOrgId) {
+        return res.status(400).json({ success: false, message: 'Organization ID is required.' });
+    }
+    if (!isAdmin && callerOrgId !== targetOrgId) {
+        return res.status(403).json({ success: false, message: 'Forbidden: Not authorized to access this corporate wallet.' });
+    }
 
     if (req.method === 'GET') {
         try {
@@ -26,11 +35,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     if (req.method === 'POST') {
+        if (!isAdmin) {
+            return res.status(403).json({
+                success: false,
+                message: 'Corporate wallet credits require verified payment settlement or administrator authorization.',
+            });
+        }
         try {
-            const { amount, paymentMethod, reference, phone } = req.body;
+            const { amount, paymentMethod, reference } = req.body ?? {};
             const numericAmount = Number(amount);
 
-            if (!numericAmount || numericAmount <= 0) {
+            if (!Number.isFinite(numericAmount) || numericAmount <= 0 || numericAmount > 10000000) {
                 return res.status(400).json({ success: false, message: 'Valid top-up amount is required' });
             }
 

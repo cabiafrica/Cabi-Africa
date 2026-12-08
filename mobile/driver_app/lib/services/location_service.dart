@@ -1,6 +1,7 @@
 import '../config/app_config.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 
@@ -9,6 +10,7 @@ class LocationService {
   StreamSubscription<Position>? _positionStreamSubscription;
   String? _driverId;
   String? _activeTripId;
+  final FlutterSecureStorage _storage = const FlutterSecureStorage();
 
   // Base URL for Dispatch Service
   String get _baseUrl => AppConfig.dispatchSocketUrl;
@@ -18,18 +20,33 @@ class LocationService {
     _connectSocket();
   }
 
-  void _connectSocket() {
+  Future<void> _connectSocket() async {
+    final token = await _storage.read(key: 'jwt_token');
+    if (token == null || token.isEmpty) {
+      debugPrint('Location Socket aborted: missing JWT token');
+      return;
+    }
+
     // Note: namespace must match backend gateway namespace
     _socket = io.io(
       '$_baseUrl/trip-tracking',
       io.OptionBuilder()
           .setTransports(['websocket'])
+          .setAuth({'token': token})
+          .setExtraHeaders({'Authorization': 'Bearer $token'})
+          .enableReconnection()
           .disableAutoConnect()
           .build(),
     );
     _socket?.connect();
     _socket?.onConnect((_) {
       debugPrint('Location Socket connected: ${_socket?.id}');
+      if (_driverId != null) {
+        _socket?.emit('driverGoOnline', _driverId);
+      }
+    });
+    _socket?.onReconnect((_) {
+      debugPrint('Location Socket reconnected: ${_socket?.id}');
       if (_driverId != null) {
         _socket?.emit('driverGoOnline', _driverId);
       }

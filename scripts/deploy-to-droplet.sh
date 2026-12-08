@@ -5,7 +5,7 @@
 
 set -e
 
-DROPLET_IP="104.248.168.68"
+DROPLET_IP="${DROPLET_IP:?DROPLET_IP environment variable must be set (e.g. export DROPLET_IP=...)}"
 REMOTE_DIR="/opt/cabi-africa"
 LOCAL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
@@ -29,6 +29,12 @@ rsync -avz --progress \
   --exclude 'scratch' \
   --exclude '*.apk' \
   --exclude '*.aab' \
+  --exclude '.env' \
+  --exclude '.env.*' \
+  --exclude '*.log' \
+  --exclude 'key.properties' \
+  --exclude '*.jks' \
+  --exclude '*.keystore' \
   "$LOCAL_DIR/" "root@$DROPLET_IP:$REMOTE_DIR/"
 
 echo ""
@@ -49,8 +55,8 @@ ssh "root@$DROPLET_IP" "bash -c '
   echo \"⏳ Waiting 15 seconds for PostgreSQL and services to initialize...\"
   sleep 15
 
-  echo \"🗄️ Initializing database tables and schema migrations...\"
-  docker compose exec -T auth-gateway npx prisma db push --schema=libs/backend/database/prisma/schema.prisma --accept-data-loss || true
+  echo \"🗄️ Applying Prisma schema migrations safely...\"
+  docker compose exec -T auth-gateway npx prisma migrate deploy --schema=libs/backend/database/prisma/schema.prisma
 
   echo \"📋 Live Container Status:\"
   docker compose ps

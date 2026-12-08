@@ -28,9 +28,9 @@ interface WalletState {
 
 const DEFAULT_WALLET: WalletState = {
     walletBalance: 0,
-    referralBonusBalance: 500,
-    commissionDue: 350,
-    driverEarningsBalance: 2400,
+    referralBonusBalance: 0,
+    commissionDue: 0,
+    driverEarningsBalance: 0,
     transactions: [],
 };
 
@@ -62,20 +62,19 @@ async function saveWalletState(userId: string, state: WalletState): Promise<void
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
     if (req.method === 'GET') {
-        const caller = extractCallerUser(req);
-        const queryUserId = typeof req.query.userId === 'string' ? req.query.userId.trim() : null;
+        const caller = requireAuth(req, res);
+        if (!caller) return;
 
-        // If caller is authenticated, prioritize their own ID to prevent balance snooping
-        const targetUserId = caller ? (caller.sub || caller.id) : (queryUserId || null);
-        if (!targetUserId) {
-            return res.status(401).json({ success: false, message: 'Authentication required to access wallet.' });
-        }
+        const queryUserId = typeof req.query.userId === 'string' ? req.query.userId.trim() : null;
+        const callerId = String(caller.sub || caller.id);
+        const isAdmin = ['ADMIN', 'SUPER_ADMIN'].includes(String(caller.role || '').toUpperCase());
 
         // Prevent unauthorized querying of another user's balance
-        if (caller && queryUserId && queryUserId !== targetUserId && caller.role !== 'ADMIN') {
+        if (queryUserId && queryUserId !== callerId && !isAdmin) {
             return res.status(403).json({ success: false, message: 'Forbidden: Cannot view another user wallet.' });
         }
 
+        const targetUserId = isAdmin && queryUserId ? queryUserId : callerId;
         const wallet = await getWalletState(targetUserId);
         return res.status(200).json({ success: true, wallet });
     }

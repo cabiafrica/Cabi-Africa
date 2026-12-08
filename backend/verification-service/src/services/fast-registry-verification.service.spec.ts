@@ -91,10 +91,10 @@ describe('FastRegistryVerificationService', () => {
   });
 
   describe('DCI Police Clearance Certificate', () => {
-    it('should validate Police Clearance Certificate and mark ACTIVE', async () => {
+    it('should fail closed and queue Police Clearance Certificate for Tier-2 HITL manual review', async () => {
       mockPrisma.user.findUnique.mockResolvedValue({
         id: 'user-valid',
-        name: 'JOHN KAMAU MWANGI',
+        fullName: 'JOHN KAMAU MWANGI',
       });
 
       const fakeImageBuffer = Buffer.from('FAKE_PCC_QR_CODE');
@@ -104,10 +104,11 @@ describe('FastRegistryVerificationService', () => {
         fakeImageBuffer,
       );
 
-      expect(result.isAutoApproved).toBe(true);
-      expect(result.status).toBe(VerificationStatus.VERIFIED);
-      expect(result.extractedData.verificationSource).toBe('DCI_ECITIZEN_GATEWAY');
-      expect(result.extractedData.registryStatus).toBe('VERIFIED_ACTIVE');
+      expect(result.isAutoApproved).toBe(false);
+      expect(result.status).toBe(VerificationStatus.PENDING);
+      expect(result.decisionTier).toBe('TIER_2_HITL_QUEUE');
+      expect(result.extractedData.verificationSource).toBe('DCI_ECITIZEN_HITL_QUEUE');
+      expect(result.extractedData.registryStatus).toBe('PENDING_MANUAL_REVIEW');
     });
   });
 });

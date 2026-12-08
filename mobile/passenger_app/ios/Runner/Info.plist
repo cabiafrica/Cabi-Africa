@@ -36,6 +36,8 @@
 	<string>CABI Go uses your camera for rider profile verification and support verification.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>CABI Go accesses your photo library to select profile photos.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>CABI Go uses Face ID to securely protect your account, wallet, and trip verifications.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

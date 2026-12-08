@@ -1,10 +1,18 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { prisma } from '@/lib/prisma';
+import { applyCorsHeaders, requireAuth } from '@/lib/serverAuth';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+    if (applyCorsHeaders(req, res, 'POST, OPTIONS')) {
+        return;
+    }
+
     if (req.method !== 'POST') {
         return res.status(405).json({ message: 'Method not allowed' });
     }
+
+    const caller = requireAuth(req, res);
+    if (!caller) return;
 
     const { vehicleId, plateNumber } = req.body ?? {};
     if (!vehicleId && !plateNumber) {
@@ -16,10 +24,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             where: vehicleId
                 ? { id: String(vehicleId) }
                 : { plateNumber: { equals: String(plateNumber).trim(), mode: 'insensitive' } },
+            include: { driver_profiles: { select: { userId: true } } },
         });
 
         if (!vehicle) {
             return res.status(404).json({ message: 'Vehicle not found.' });
+        }
+
+        const callerId = String(caller.sub || caller.id);
+        const isAdmin = ['ADMIN', 'SUPER_ADMIN'].includes(String(caller.role || '').toUpperCase());
+        const isOwner =
+            vehicle.fleetManagerId === callerId || vehicle.driver_profiles?.userId === callerId;
+        if (!isAdmin && !isOwner) {
+            return res.status(403).json({ message: 'Forbidden: Only the vehicle owner or an administrator can release this vehicle.' });
         }
 
         const originalPlate = vehicle.plateNumber;
@@ -47,6 +64,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         });
     } catch (error: any) {
         console.error('Vehicle release error:', error);
-        return res.status(500).json({ message: error?.message || 'Failed to release vehicle.' });
+        return res.status(500).json({ message: 'Failed to release vehicle.' });
     }
 }
