@@ -19,6 +19,7 @@ describe('CommissionService', () => {
         },
         transactionLedger: {
             create: jest.fn(),
+            findFirst: jest.fn().mockResolvedValue(null),
             findMany: jest.fn(),
         },
         driverSavingsPreference: {
@@ -153,13 +154,17 @@ describe('CommissionService', () => {
             expect(result.totalSaccoDeposit).toBe(100);   // 5% total to Sacco (100 KES)
             expect(result.pensionDeduction).toBe(10);     // Compulsory 10/- pension
             expect(result.platformNet).toBe(2000 * 0.18 - 60 - (2000 * 0.03)); // 360 - 60 match - 60 rebate = 240
-            expect(result.driverNetTakeHome).toBe(1640 - 40 - 10); // 1590 KES
+            expect(result.commissionRebate).toBe(60);     // 3% badge commission rebate credited to driver
+            expect(result.driverNetTakeHome).toBe(1640 + 60 - 40 - 10); // 1650 KES
+            // Exact 100% reconciliation: Driver (1650) + Platform (240) + Sacco (100) + Pension (10) = 2000 KES
+            expect(result.driverNetTakeHome + result.platformNet + result.totalSaccoDeposit + result.pensionDeduction).toBe(2000);
         });
 
         it('should deduct only 2% driver saving without 3% match for established drivers without top badge (+ 10/- pension)', async () => {
             const mockDriver = {
                 id: 'regular-driver',
                 saccoEnrolled: true,
+                saccoEnrolledAt: new Date(Date.now() - 200 * 24 * 60 * 60 * 1000), // > 180 days ago
                 totalRidesCompleted: 150, // Beyond grace period
                 badgeStatus: [],          // No top badge
                 savingsPreference: null,
@@ -264,6 +269,33 @@ describe('CommissionService', () => {
             expect(result.wealthProgramDeductions).toBe(41);
             expect(result.pensionDeduction).toBe(10); // Compulsory 10/- pension
             expect(result.driverNetTakeHome).toBe(820 - 41 - 10); // 769 KES
+        });
+
+        it('should never produce negative driverNetTakeHome on minimal fares with heavy deductions', async () => {
+            const mockDriver = {
+                id: 'driver-low-fare',
+                saccoEnrolled: true,
+                totalRidesCompleted: 200,
+                badgeStatus: [],
+                savingsPreference: { isEnabled: true, savingPercentage: 0.3 },
+            };
+            mockPrismaService.driverProfile.findUnique.mockResolvedValue(mockDriver);
+            mockPrismaService.driverWealthEnrollment.findMany.mockResolvedValue([
+                {
+                    programId: 'mmf-max',
+                    deductionPct: 0.30,
+                    status: 'ACTIVE',
+                    program: { category: 'INVESTMENT_MMF' },
+                }
+            ]);
+
+            const result = await service.calculateTripPayout({
+                baseFare: 50,
+                driverProfileId: 'driver-low-fare',
+                tripId: 'trip-min-fare',
+            });
+
+            expect(result.driverNetTakeHome).toBeGreaterThanOrEqual(0);
         });
     });
 });

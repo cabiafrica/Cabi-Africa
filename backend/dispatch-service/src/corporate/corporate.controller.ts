@@ -77,6 +77,25 @@ export class CorporateController {
     return user;
   }
 
+  private assertAccountAccess(req: any, accountId: string): any {
+    const user = this.assertAuthenticated(req);
+    const role = String(user.role || '').toUpperCase();
+    const perms: string[] = Array.isArray(user.permissions) ? user.permissions : [];
+    const isAdmin =
+      role === 'ADMIN' ||
+      role === 'SUPER_ADMIN' ||
+      role === 'DISPATCHER' ||
+      perms.some((p) => p.startsWith('FINANCE_') || p.startsWith('ORGANIZATION_') || p === 'SUPER_ADMIN');
+    if (isAdmin) return user;
+
+    const callerOrgId = user.orgId || user.organizationId || user.corporateAccountId;
+    if (callerOrgId && callerOrgId === accountId) {
+      return user;
+    }
+
+    throw new ForbiddenException('Access denied: you are not authorized to view this corporate account.');
+  }
+
   // --- Corporate Accounts ---
 
   @Get('accounts')
@@ -104,7 +123,7 @@ export class CorporateController {
 
   @Get('accounts/:id')
   getAccount(@Req() req: any, @Param('id') id: string) {
-    this.assertAuthenticated(req);
+    this.assertAccountAccess(req, id);
     const account = this.corporateService.getAccount(id);
     const costCenters = this.corporateService.listCostCenters(id);
     return {
@@ -129,7 +148,7 @@ export class CorporateController {
 
   @Get('cost-centers/:accountId')
   listCostCenters(@Req() req: any, @Param('accountId') accountId: string) {
-    this.assertAuthenticated(req);
+    this.assertAccountAccess(req, accountId);
     return {
       success: true,
       costCenters: this.corporateService.listCostCenters(accountId),

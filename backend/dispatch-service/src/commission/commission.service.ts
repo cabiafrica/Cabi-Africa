@@ -162,9 +162,9 @@ export class CommissionService {
         const totalSaccoDeposit = driverSaccoFee.plus(badgeBonusAmount).plus(personalSavingsAmount);
 
         // Driver Net Take-Home:
-        // Unenrolled: 82% - 0 = 82% (KES 820 on KES 1,000)
-        // Enrolled: 82% - 2% = 80% (KES 800 on KES 1,000)
-        let driverNetTakeHome = driverShare.minus(driverSaccoFee).minus(personalSavingsAmount);
+        // Unenrolled: 82% + badge rebate - 0 = 82%+ (KES 820+ on KES 1,000)
+        // Enrolled: 82% + badge rebate - 2% = 80%+ (KES 800+ on KES 1,000)
+        let driverNetTakeHome = driverShare.plus(commissionRebate).minus(driverSaccoFee).minus(personalSavingsAmount);
 
         // ─── Welfare Deductions (Compulsory Pension 10/- & Housing) ─────────
         let pensionDeduction = new Decimal(0);
@@ -277,17 +277,23 @@ export class CommissionService {
                     ? Number((driverProfile as any).customMaxDeductionCap)
                     : 0.30;
                 const effectivePct = Math.min(totalVoluntaryPct, customCap);
-                wealthProgramDeductions = driverShare.times(effectivePct);
-                driverNetTakeHome = driverNetTakeHome.minus(wealthProgramDeductions);
+                const maxSafeDeduction = Decimal.max(new Decimal(0), driverNetTakeHome);
+                wealthProgramDeductions = Decimal.min(driverShare.times(effectivePct), maxSafeDeduction);
+                driverNetTakeHome = Decimal.max(new Decimal(0), driverNetTakeHome.minus(wealthProgramDeductions));
             }
         } catch (consentErr: any) {
             this.logger.warn(`Could not compute voluntary wealth deductions: ${consentErr?.message}`);
         }
 
+        // Enforce non-negative net take-home floor even on minimal fares
+        driverNetTakeHome = Decimal.max(new Decimal(0), driverNetTakeHome);
+
         const totalDeductionRate = platformCommissionRate
             + personalSavingFraction
             + (isSaccoEnrolled ? saccoSavingsRate : 0)
-            + totalWelfareDeductions.dividedBy(fare).toNumber();
+            + (fare.greaterThan(0)
+                ? totalWelfareDeductions.plus(wealthProgramDeductions).dividedBy(fare).toNumber()
+                : 0);
         let isFlagged = false;
         let flagReason: string | undefined;
 
@@ -458,6 +464,14 @@ export class CommissionService {
         flagReason?: string;
     }): Promise<void> {
         try {
+            const existing = await this.prisma.transactionLedger.findFirst({
+                where: { tripId: data.tripId },
+                select: { id: true },
+            });
+            if (existing) {
+                this.logger.warn(`Duplicate transaction ledger write skipped for trip ${data.tripId}`);
+                return;
+            }
             await this.prisma.transactionLedger.create({
                 data: {
                     tripId: data.tripId,

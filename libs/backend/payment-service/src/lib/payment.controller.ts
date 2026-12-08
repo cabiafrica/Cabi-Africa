@@ -100,11 +100,13 @@ export class EarningsController {
             req?.user?.role === 'ADMIN' ||
             (Array.isArray(req?.user?.permissions) &&
                 req.user.permissions.some((p: string) => p.startsWith('FINANCE_') || p === 'SUPER_ADMIN'));
+        const callerDriverProfileId = req?.user?.driverProfile?.id || req?.user?.driverProfileId;
         const targetId = driverId && driverId !== 'driver-default' ? driverId : callerId;
-        if (targetId !== callerId && targetId !== req?.user?.driverProfileId && !isAdmin) {
+        if (targetId !== callerId && targetId !== callerDriverProfileId && !isAdmin) {
             throw new ForbiddenException('You are not authorized to access another driver earnings balance.');
         }
-        const wallet = await this.paymentService.getWallet(callerId);
+        const walletLookupId = targetId === callerDriverProfileId ? callerId : targetId;
+        const wallet = await this.paymentService.getWallet(walletLookupId);
         return {
             balance: Number(wallet?.balance ?? 0),
             currency: 'KES',

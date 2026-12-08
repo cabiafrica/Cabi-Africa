@@ -55,8 +55,7 @@ export class ChatGateway
   handleConnection(client: Socket) {
     const rawToken =
       client.handshake.auth?.token ||
-      client.handshake.headers?.authorization?.replace(/^Bearer\s+/i, '') ||
-      (client.handshake.query?.token as string | undefined);
+      client.handshake.headers?.authorization?.replace(/^Bearer\s+/i, '');
 
     const secret =
       process.env.JWT_SECRET ||
@@ -79,8 +78,8 @@ export class ChatGateway
       }
     }
 
-    // In development or simulation mode, accept dev mock tokens
-    if (!userSession && process.env.NODE_ENV !== 'production') {
+    // Only allow dev mock tokens when explicitly opted into local development bypass
+    if (!userSession && process.env.NODE_ENV === 'development' && process.env.ALLOW_DEV_AUTH_BYPASS === 'true') {
       const mockRole = (client.handshake.query?.role as string) || 'PASSENGER';
       const mockId = (client.handshake.query?.userId as string) || `user-${client.id.substring(0, 6)}`;
       const mockName = (client.handshake.query?.name as string) || (mockRole === 'DRIVER' ? 'Captain' : 'Passenger');

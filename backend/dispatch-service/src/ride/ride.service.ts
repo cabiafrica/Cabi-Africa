@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException, BadRequestException, HttpException, HttpStatus, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException, ConflictException, HttpException, HttpStatus, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '@cabi/backend/database';
 import { MatchingService } from '../matching/matching.service';
 import { BadgeService } from '../badge/badge.service';
@@ -199,6 +199,51 @@ export class RideService implements OnModuleInit {
     }
   }
 
+  private isPrivilegedCaller(caller?: any): boolean {
+    if (!caller) return false;
+    const role = String(caller.role || '').toUpperCase();
+    if (['ADMIN', 'SUPER_ADMIN', 'DISPATCHER', 'OPERATIONS_MANAGER'].includes(role)) {
+      return true;
+    }
+    return Array.isArray(caller.permissions) && caller.permissions.some((p: string) =>
+      ['ADMIN', 'SUPER_ADMIN', 'DISPATCHER'].includes(String(p || '').toUpperCase()),
+    );
+  }
+
+  private async assertRideParticipant(
+    ride: { id: string; passengerId: string; driverId: string | null },
+    caller: any,
+    allowedRoles: Array<'PASSENGER' | 'DRIVER'>,
+  ): Promise<void> {
+    if (!caller) return;
+    if (this.isPrivilegedCaller(caller)) return;
+
+    const callerId = String(caller.id || caller.userId || caller.sub || '');
+    const callerDriverProfileId = caller.driverProfileId || caller.driverProfile?.id;
+
+    if (allowedRoles.includes('PASSENGER') && callerId && ride.passengerId === callerId) {
+      return;
+    }
+
+    if (allowedRoles.includes('DRIVER') && ride.driverId) {
+      if (callerDriverProfileId && ride.driverId === callerDriverProfileId) {
+        return;
+      }
+      if (callerId && ride.driverId === callerId) {
+        return;
+      }
+      if (callerId) {
+        const driverProfile = await this.prisma.driverProfile.findFirst({
+          where: { id: ride.driverId, userId: callerId },
+          select: { id: true },
+        });
+        if (driverProfile) return;
+      }
+    }
+
+    throw new ForbiddenException('Access denied: you are not authorized to perform this action on this ride.');
+  }
+
   async createRide(
     passengerId: string,
     pickup: any,
@@ -206,8 +251,29 @@ export class RideService implements OnModuleInit {
     fare: number,
     vehicleType?: string,
     isVerifiedPassenger?: boolean,
-    verificationMethod?: string
+    verificationMethod?: string,
+    caller?: any,
   ) {
+    const rawFare = Number(fare ?? 0);
+    if (!Number.isFinite(rawFare) || rawFare < 0) {
+      throw new BadRequestException('Fare must be a valid non-negative number.');
+    }
+
+    // Prevent concurrent active-ride spam for standard passengers
+    if (!this.isPrivilegedCaller(caller)) {
+      const existingActive = await this.prisma.ride.findFirst({
+        where: {
+          passengerId,
+          isScheduled: false,
+          status: { in: ['REQUESTED', 'MATCHING', 'DRIVER_ASSIGNED', 'DRIVER_ARRIVED', 'IN_PROGRESS'] },
+        },
+        select: { id: true, status: true },
+      });
+      if (existingActive) {
+        throw new ConflictException('You already have an active ride in progress. Please complete or cancel it before requesting another.');
+      }
+    }
+
     // Check passenger verification strictly server-side (never trust client-supplied isVerifiedPassenger)
     const verificationCheck = await this.checkPassengerVerification(passengerId);
 
@@ -244,9 +310,44 @@ export class RideService implements OnModuleInit {
     const tripCode = `TRP-${yearSuffix}${monthHex}-${randomSequence}`;
     const boardingPin = randomSequence.toString().slice(-4);
 
+    // Compute authoritative initial fare server-side when valid coordinates exist
+    let finalFare = rawFare;
+    const pLat = Number(pickup?.lat);
+    const pLng = Number(pickup?.lng);
+    const dLat = Number(dropoff?.lat);
+    const dLng = Number(dropoff?.lng);
+    if (Number.isFinite(pLat) && Number.isFinite(pLng) && Number.isFinite(dLat) && Number.isFinite(dLng)) {
+      try {
+        const R = 6371;
+        const dLatRad = ((dLat - pLat) * Math.PI) / 180;
+        const dLngRad = ((dLng - pLng) * Math.PI) / 180;
+        const a =
+          Math.sin(dLatRad / 2) ** 2 +
+          Math.cos((pLat * Math.PI) / 180) *
+            Math.cos((dLat * Math.PI) / 180) *
+            Math.sin(dLngRad / 2) ** 2;
+        const rawKm = 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        const estDistanceKm = Number(Math.max(1.0, rawKm * 1.25).toFixed(2));
+        const estDurationMinutes = Math.max(5, Math.round(estDistanceKm * 2.5));
+        const serverCalc = await this.pricingService.calculateFare({
+          category: resolvedVehicleType,
+          distanceKm: estDistanceKm,
+          durationMinutes: estDurationMinutes,
+          surgeMultiplier: 1.0,
+        });
+        if (serverCalc?.finalFare > 0) {
+          finalFare = serverCalc.finalFare;
+        }
+      } catch (fareErr: any) {
+        this.logger.warn(`Server fare computation fallback on createRide: ${fareErr?.message}`);
+      }
+    }
+    if (!Number.isFinite(finalFare) || finalFare <= 0) {
+      finalFare = Math.max(100, rawFare || 150);
+    }
+
     // Check for pending wait fee from previous cancelled ride
     const pendingKey = `PENDING_WAIT_FEE_${passengerId}`;
-    let finalFare = Number(fare);
     let pendingAmount = 0;
     try {
       const pendingData = await this.settingsService.getSystemSetting(pendingKey);
@@ -377,11 +478,12 @@ export class RideService implements OnModuleInit {
   }
 
   async getCurrentRide(userId: string, role: string) {
+    const isDriver = String(role || '').toUpperCase() === 'DRIVER';
     const ride = await this.prisma.ride.findFirst({
       where: {
-        OR: [
-          role === 'DRIVER' ? { driverId: userId } : { passengerId: userId }
-        ],
+        ...(isDriver
+          ? { OR: [{ driverId: userId }, { driver: { userId } }] }
+          : { passengerId: userId }),
         status: {
           in: ['REQUESTED', 'MATCHING', 'DRIVER_ASSIGNED', 'DRIVER_ARRIVED', 'IN_PROGRESS']
         }
@@ -460,15 +562,28 @@ export class RideService implements OnModuleInit {
     const currentPassed: string[] = (ride as any).passedDriverIds || [];
     const cleanedPassed = currentPassed.filter(id => id !== driver.id && id !== driverId);
 
-    const updatedRide = await this.prisma.ride.update({
-      where: { id: rideId },
+    // Atomic conditional claim prevents double-acceptance and driver hijack races
+    const claimed = await this.prisma.ride.updateMany({
+      where: {
+        id: rideId,
+        status: { in: ['REQUESTED', 'MATCHING', 'DRIVER_ASSIGNED'] },
+        OR: [{ driverId: null }, { driverId: driver.id }],
+      },
       data: {
         driverId: driver.id,
         status: 'DRIVER_ASSIGNED',
         assignmentExpiresAt: null, // Clear countdown once accepted
         passedDriverIds: cleanedPassed, // Clean up race-condition entries
       } as any,
-      include: { passenger: true, driver: true }
+    });
+
+    if (claimed.count === 0) {
+      throw new ConflictException('Ride has already been accepted by another driver or is no longer available.');
+    }
+
+    const updatedRide = await this.prisma.ride.findUnique({
+      where: { id: rideId },
+      include: { passenger: true, driver: true },
     });
 
     // Reset consecutive missed qualifying trips on acceptance
@@ -748,10 +863,13 @@ export class RideService implements OnModuleInit {
 
   async arriveDriver(
     rideId: string,
-    driverLocation?: { lat: number; lng: number; accuracyMeters?: number }
+    driverLocation?: { lat: number; lng: number; accuracyMeters?: number },
+    caller?: any,
   ) {
     const ride = await this.prisma.ride.findUnique({ where: { id: rideId } });
     if (!ride) throw new NotFoundException('Ride not found');
+
+    await this.assertRideParticipant(ride, caller, ['DRIVER']);
 
     if (!['DRIVER_ASSIGNED', 'ACCEPTED', 'MATCHING'].includes(ride.status)) {
       throw new BadRequestException(`Cannot mark arrived for ride in status: ${ride.status}`);
@@ -792,13 +910,20 @@ export class RideService implements OnModuleInit {
     }
 
     const arrivedAt = new Date();
-    const updatedRide = await this.prisma.ride.update({
-      where: { id: rideId },
+    const transitioned = await this.prisma.ride.updateMany({
+      where: {
+        id: rideId,
+        status: { in: ['DRIVER_ASSIGNED', 'MATCHING'] },
+      },
       data: {
         status: 'DRIVER_ARRIVED',
         driverArrivedAt: arrivedAt,
-      } as any
+      } as any,
     });
+    if (transitioned.count === 0) {
+      throw new ConflictException(`Ride ${rideId} is no longer in an assignable state for arrival.`);
+    }
+    const updatedRide = await this.prisma.ride.findUnique({ where: { id: rideId } });
 
     const activeTripCode = (ride as any).tripCode || 'TRP-RIDE';
     this.logger.log(`Driver arrived at pickup for ride ${rideId} [${activeTripCode}] at ${arrivedAt.toISOString()}`);
@@ -812,9 +937,11 @@ export class RideService implements OnModuleInit {
     return updatedRide;
   }
 
-  async startRide(rideId: string, tripCode?: string) {
+  async startRide(rideId: string, tripCode?: string, caller?: any) {
     const ride = await this.prisma.ride.findUnique({ where: { id: rideId } });
     if (!ride) throw new NotFoundException('Ride not found');
+
+    await this.assertRideParticipant(ride, caller, ['DRIVER']);
 
     // Guard: only allow starting a ride that has been assigned or driver has arrived
     if (!['DRIVER_ASSIGNED', 'DRIVER_ARRIVED', 'ACCEPTED'].includes(ride.status)) {
@@ -838,10 +965,17 @@ export class RideService implements OnModuleInit {
       }
     }
 
-    const updatedRide = await this.prisma.ride.update({
-      where: { id: rideId },
-      data: { status: 'IN_PROGRESS' }
+    const transitioned = await this.prisma.ride.updateMany({
+      where: {
+        id: rideId,
+        status: { in: ['DRIVER_ASSIGNED', 'DRIVER_ARRIVED'] },
+      },
+      data: { status: 'IN_PROGRESS' },
     });
+    if (transitioned.count === 0) {
+      throw new ConflictException(`Ride ${rideId} cannot be started in its current status.`);
+    }
+    const updatedRide = await this.prisma.ride.findUnique({ where: { id: rideId } });
 
     const activeTripCode = (ride as any).tripCode || 'TRP-RIDE';
     this.logger.log(`Ride ${rideId} started (IN_PROGRESS). Trip Code: ${activeTripCode}`);
@@ -858,25 +992,26 @@ export class RideService implements OnModuleInit {
 
   async completeRide(
     rideId: string,
-    telemetry?: { distanceKm?: number; durationMinutes?: number }
+    telemetry?: { distanceKm?: number; durationMinutes?: number },
+    caller?: any,
   ) {
     const ride = await this.prisma.ride.findUnique({ where: { id: rideId } });
     if (!ride) {
       throw new NotFoundException('Ride not found');
     }
 
+    await this.assertRideParticipant(ride, caller, ['DRIVER']);
+
     // Guard: only allow completing a ride that is IN_PROGRESS
     if (ride.status !== 'IN_PROGRESS') {
       throw new BadRequestException(`Cannot complete ride in status: ${ride.status}. Must be IN_PROGRESS.`);
     }
 
-    // Estimate distance: prioritize telemetry reported by driver meter if positive, else Haversine
+    // Compute baseline Haversine distance to bound untrusted client telemetry
     const pickup = ride.pickupLocation as any;
     const dropoff = ride.dropoffLocation as any;
-    let finalDistanceKm = 0;
-    if (telemetry?.distanceKm && telemetry.distanceKm > 0) {
-      finalDistanceKm = Number(telemetry.distanceKm);
-    } else if (pickup?.lat && pickup?.lng && dropoff?.lat && dropoff?.lng) {
+    let haversineKm = 0;
+    if (pickup?.lat && pickup?.lng && dropoff?.lat && dropoff?.lng) {
       const R = 6371; // Earth radius in km
       const dLat = ((dropoff.lat - pickup.lat) * Math.PI) / 180;
       const dLon = ((dropoff.lng - pickup.lng) * Math.PI) / 180;
@@ -885,18 +1020,27 @@ export class RideService implements OnModuleInit {
         Math.cos((pickup.lat * Math.PI) / 180) *
           Math.cos((dropoff.lat * Math.PI) / 180) *
           Math.sin(dLon / 2) ** 2;
-      finalDistanceKm = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    } else if (ride.distance && ride.distance > 0) {
-      finalDistanceKm = Number(ride.distance);
+      haversineKm = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     }
 
-    // Estimate duration: prioritize driver meter duration in minutes, else elapsed time
-    let finalDurationMinutes = 1.0;
-    if (telemetry?.durationMinutes && telemetry.durationMinutes > 0) {
-      finalDurationMinutes = Number(telemetry.durationMinutes);
-    } else if (ride.updatedAt) {
-      const elapsedMs = Date.now() - new Date(ride.updatedAt).getTime();
-      finalDurationMinutes = Math.max(1.0, elapsedMs / 60000);
+    const maxAllowedDistanceKm = haversineKm > 0 ? Math.min(300, Math.max(haversineKm * 3.0 + 5, 10)) : 250;
+    let finalDistanceKm = 0;
+    if (telemetry?.distanceKm && Number.isFinite(Number(telemetry.distanceKm)) && Number(telemetry.distanceKm) > 0) {
+      finalDistanceKm = Math.min(Number(telemetry.distanceKm), maxAllowedDistanceKm);
+    } else if (haversineKm > 0) {
+      finalDistanceKm = haversineKm;
+    } else if (ride.distance && ride.distance > 0) {
+      finalDistanceKm = Math.min(Number(ride.distance), maxAllowedDistanceKm);
+    }
+
+    // Bound duration telemetry to elapsed time & reasonable 12h ceiling
+    const elapsedMinutes = ride.updatedAt
+      ? Math.max(1.0, (Date.now() - new Date(ride.updatedAt).getTime()) / 60000)
+      : 10.0;
+    const maxAllowedDurationMin = Math.min(720, Math.max(elapsedMinutes * 2.5 + 15, 60));
+    let finalDurationMinutes = elapsedMinutes;
+    if (telemetry?.durationMinutes && Number.isFinite(Number(telemetry.durationMinutes)) && Number(telemetry.durationMinutes) > 0) {
+      finalDurationMinutes = Math.min(Math.max(1.0, Number(telemetry.durationMinutes)), maxAllowedDurationMin);
     }
 
     // Determine category and compute metered fare with category rounding
@@ -930,6 +1074,20 @@ export class RideService implements OnModuleInit {
       this.logger.warn(`Could not check locked wait fee in completeRide: ${e.message}`);
     }
 
+    // Atomically lock and transition IN_PROGRESS -> COMPLETED BEFORE settlement to prevent double-crediting
+    const transitioned = await this.prisma.ride.updateMany({
+      where: { id: rideId, status: 'IN_PROGRESS' },
+      data: {
+        status: 'COMPLETED',
+        fare: finalFare,
+        distance: finalDistanceKm > 0 ? Number(finalDistanceKm.toFixed(2)) : undefined,
+        duration: Math.round(finalDurationMinutes * 60),
+      },
+    });
+    if (transitioned.count === 0) {
+      throw new ConflictException(`Ride ${rideId} has already been completed or is no longer IN_PROGRESS.`);
+    }
+
     // Trigger payment processing
     const chargeResult = await this.paymentService.createCharge(ride.passengerId, finalFare);
 
@@ -951,15 +1109,10 @@ export class RideService implements OnModuleInit {
       this.logger.error(`Ride ${rideId} payment failed.`);
     }
 
-    const updatedRide = await this.prisma.ride.update({
-      where: { id: rideId },
-      data: {
-        status: 'COMPLETED',
-        fare: finalFare,
-        distance: finalDistanceKm > 0 ? Number(finalDistanceKm.toFixed(2)) : undefined,
-        duration: Math.round(finalDurationMinutes * 60),
-      }
-    });
+    const updatedRide = await this.prisma.ride.findUnique({ where: { id: rideId } });
+    if (!updatedRide) {
+      throw new NotFoundException('Ride not found after completion');
+    }
 
     // Award badges and loyalty points to passenger and driver
     this.awardRideCompletionBadges(updatedRide.passengerId, updatedRide.driverId, Number(finalFare), rideId);
@@ -1057,7 +1210,7 @@ export class RideService implements OnModuleInit {
    * Generates and dispatches HTML email receipts to the passenger and driver.
    * Can be called automatically upon ride completion or manually via API.
    */
-  async sendRideReceipts(rideId: string) {
+  async sendRideReceipts(rideId: string, caller?: any) {
     const fullRide = await this.prisma.ride.findUnique({
       where: { id: rideId },
       include: {
@@ -1074,6 +1227,8 @@ export class RideService implements OnModuleInit {
     if (!fullRide) {
       throw new NotFoundException(`Ride with ID ${rideId} not found`);
     }
+
+    await this.assertRideParticipant(fullRide, caller, ['PASSENGER', 'DRIVER']);
 
     const results: {
       passengerReceiptSent: boolean;
@@ -1152,9 +1307,18 @@ export class RideService implements OnModuleInit {
     if (driverUser?.email && driverUser.email.includes('@')) {
       results.driverEmail = driverUser.email;
       try {
-        const commissionRate = 20; // 20% platform commission
-        const commissionAmount = Number((totalFare * (commissionRate / 100)).toFixed(2));
-        const netDriverEarnings = Number((totalFare - commissionAmount).toFixed(2));
+        // Align with NTSA Regulation 9 (18% platform commission) and actual ledger entry when recorded
+        const ledger = await this.prisma.transactionLedger.findFirst({
+          where: { tripId: fullRide.id },
+          orderBy: { createdAt: 'desc' },
+        }).catch(() => null);
+        const commissionRate = 18;
+        const commissionAmount = ledger
+          ? Number(ledger.platformCommission)
+          : Number((totalFare * (commissionRate / 100)).toFixed(2));
+        const netDriverEarnings = ledger
+          ? Number(ledger.driverNetTakeHome)
+          : Number((totalFare - commissionAmount).toFixed(2));
 
         const sendResult = await this.notificationService.sendDriverReceipt({
           to: driverUser.email,
@@ -1225,22 +1389,33 @@ export class RideService implements OnModuleInit {
     }
   }
 
-  async confirmCashPayment(rideId: string, amount: number) {
-    // In real app, verify amount matches fare
-    // For now, just ensure it's completed
+  async confirmCashPayment(rideId: string, amount: number, caller?: any) {
     const ride = await this.prisma.ride.findUnique({ where: { id: rideId } });
     if (!ride) throw new NotFoundException('Ride not found');
 
-    const updatedRide = await this.prisma.ride.update({
-      where: { id: rideId },
-      data: {
-        status: 'COMPLETED',
-        fare: amount
-      }
-    });
+    await this.assertRideParticipant(ride, caller, ['DRIVER']);
 
-    this.logger.log(`Cash payment confirmed for ride ${rideId}. Amount: ${amount}`);
-    return updatedRide;
+    if (!['IN_PROGRESS', 'COMPLETED'].includes(ride.status)) {
+      throw new BadRequestException(`Cannot confirm cash payment for ride in status: ${ride.status}.`);
+    }
+
+    const expectedFare = Number(ride.fare ?? 0);
+    const numericAmount = amount !== undefined && amount !== null ? Number(amount) : expectedFare;
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      throw new BadRequestException('Cash payment amount must be a positive number.');
+    }
+    if (expectedFare > 0 && Math.abs(numericAmount - expectedFare) > Math.max(5, expectedFare * 0.05)) {
+      throw new BadRequestException(`Cash amount (KES ${numericAmount}) does not match trip fare (KES ${expectedFare}).`);
+    }
+
+    if (ride.status === 'IN_PROGRESS') {
+      const completed = await this.completeRide(rideId, undefined, caller);
+      this.logger.log(`Cash payment confirmed and ride ${rideId} completed. Amount: KES ${completed.fare}`);
+      return completed;
+    }
+
+    this.logger.log(`Cash payment confirmed for already-completed ride ${rideId}. Amount: KES ${expectedFare || numericAmount}`);
+    return ride;
   }
 
   async ratePassenger(rideId: string, rating: number, comment?: string) {
@@ -1409,15 +1584,26 @@ export class RideService implements OnModuleInit {
     };
   }
 
-  async cancelRide(rideId: string, reason: string) {
+  async cancelRide(rideId: string, reason: string, caller?: any) {
     const ride = await this.prisma.ride.findUnique({ where: { id: rideId } });
     if (!ride) throw new NotFoundException('Ride not found');
 
-    const updatedRide = await this.prisma.ride.update({
-      where: { id: rideId },
-      data: { status: 'CANCELLED' }
-    });
+    await this.assertRideParticipant(ride, caller, ['PASSENGER', 'DRIVER']);
 
+    // Atomic conditional cancellation prevents cancelling already-completed/cancelled rides
+    // and blocks repeated wait-fee wallet inflation
+    const cancelled = await this.prisma.ride.updateMany({
+      where: {
+        id: rideId,
+        status: { in: ['REQUESTED', 'MATCHING', 'DRIVER_ASSIGNED', 'DRIVER_ARRIVED', 'IN_PROGRESS'] },
+      },
+      data: { status: 'CANCELLED' },
+    });
+    if (cancelled.count === 0) {
+      throw new ConflictException(`Ride cannot be cancelled in its current status (${ride.status}).`);
+    }
+
+    const updatedRide = await this.prisma.ride.findUnique({ where: { id: rideId } });
     this.logger.log(`Ride ${rideId} cancelled. Reason: ${reason}`);
 
     // --- Restore any locked wait fee that was attached to this cancelled ride ---
@@ -1449,7 +1635,7 @@ export class RideService implements OnModuleInit {
     let gracePeriodMinutes = 3;
 
     const driverArrivedAt = (ride as any).driverArrivedAt as Date | null;
-    if (driverArrivedAt && ride.driverId) {
+    if (ride.status === 'DRIVER_ARRIVED' && driverArrivedAt && ride.driverId) {
       const config = await this.getWaitTimeConfig();
       feePerMinute = config.feePerMinute;
       gracePeriodMinutes = config.gracePeriodMinutes;
@@ -1580,7 +1766,7 @@ export class RideService implements OnModuleInit {
     return updatedRide;
   }
 
-  async arriveAtStop(rideId: string, stopIndex: number) {
+  async arriveAtStop(rideId: string, stopIndex: number, caller?: any) {
     const ride = await (this.prisma.ride as any).findUnique({
       where: { id: rideId },
       include: { stops: { orderBy: { stopOrder: 'asc' } } }
@@ -1589,6 +1775,8 @@ export class RideService implements OnModuleInit {
     if (!ride) {
       throw new NotFoundException(`Ride with ID ${rideId} not found`);
     }
+
+    await this.assertRideParticipant(ride, caller, ['DRIVER']);
 
     const stops = (ride as any).stops;
     if (stops && stops.length > stopIndex) {
@@ -1613,7 +1801,7 @@ export class RideService implements OnModuleInit {
     return { success: true, message: `Stop ${stopIndex + 1} marked for ride ${rideId}` };
   }
 
-  async addStop(rideId: string, newStopAddress: string, location?: any) {
+  async addStop(rideId: string, newStopAddress: string, location?: any, caller?: any) {
     const ride = await (this.prisma.ride as any).findUnique({
       where: { id: rideId },
       include: { stops: { orderBy: { stopOrder: 'asc' } } }
@@ -1621,6 +1809,11 @@ export class RideService implements OnModuleInit {
 
     if (!ride) {
       throw new NotFoundException(`Ride with ID ${rideId} not found`);
+    }
+
+    await this.assertRideParticipant(ride, caller, ['PASSENGER']);
+    if (!['REQUESTED', 'MATCHING', 'DRIVER_ASSIGNED', 'DRIVER_ARRIVED', 'IN_PROGRESS'].includes(ride.status)) {
+      throw new BadRequestException(`Cannot add a stop to a ride with status ${ride.status}.`);
     }
 
     const currentStopCount = (ride as any).stops?.length ?? 0;
@@ -1652,11 +1845,13 @@ export class RideService implements OnModuleInit {
     return { success: true, stop: newStop, newFare: updatedFare };
   }
 
-  async respondToChange(rideId: string, response: 'accepted' | 'declined') {
+  async respondToChange(rideId: string, response: 'accepted' | 'declined', caller?: any) {
     const ride = await this.prisma.ride.findUnique({ where: { id: rideId } });
     if (!ride) {
       throw new NotFoundException(`Ride with ID ${rideId} not found`);
     }
+
+    await this.assertRideParticipant(ride, caller, ['DRIVER']);
 
     this.notificationService.sendNotification({
       userId: ride.passengerId,

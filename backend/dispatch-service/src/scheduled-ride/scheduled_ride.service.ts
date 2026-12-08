@@ -99,18 +99,16 @@ export class ScheduledRideService implements OnModuleInit, OnModuleDestroy {
     const pickup = (ride.pickupLocation || {}) as Record<string, any>;
     const dropoff = (ride.dropoffLocation || {}) as Record<string, any>;
     const driverUser = ride.driver?.user;
-    const activeVehicle = Array.isArray(ride.driver?.vehicles) && ride.driver.vehicles.length > 0
-      ? ride.driver.vehicles[0]
-      : null;
+    const rawVehicles = ride.driver?.vehicles;
+    const activeVehicle = Array.isArray(rawVehicles)
+      ? (rawVehicles.length > 0 ? rawVehicles[0] : null)
+      : (rawVehicles || null);
 
     const passengerName = ride.passenger?.fullName ||
-      `${ride.passenger?.firstName || ''} ${ride.passenger?.lastName || ''}`.trim() ||
       ride.passenger?.email ||
       'Passenger';
 
-    const driverName = driverUser?.fullName ||
-      `${driverUser?.firstName || ''} ${driverUser?.lastName || ''}`.trim() ||
-      null;
+    const driverName = driverUser?.fullName || null;
 
     const vehicleInfo = activeVehicle
       ? `${activeVehicle.make || ''} ${activeVehicle.model || ''} • ${activeVehicle.plateNumber || ''}`.trim()
@@ -129,7 +127,7 @@ export class ScheduledRideService implements OnModuleInit, OnModuleDestroy {
       driverId: ride.driverId || null,
       assignedCaptain: driverName,
       driverPhone: driverUser?.phone || null,
-      driverRating: ride.driver?.rating ?? null,
+      driverRating: ride.driver?.averageRating ?? ride.driver?.rating ?? null,
       vehicleInfo,
       vehicleType: ride.requestedVehicleType || 'STANDARD',
       pickupLocation: pickup.address || 'Pickup Location',
@@ -218,11 +216,11 @@ export class ScheduledRideService implements OnModuleInit, OnModuleDestroy {
         scheduledNotes: input.notes?.trim() || null,
       },
       include: {
-        passenger: { select: { id: true, fullName: true, firstName: true, lastName: true, email: true, phone: true } },
+        passenger: { select: { id: true, fullName: true, email: true, phone: true } },
         driver: {
           include: {
-            user: { select: { id: true, fullName: true, firstName: true, lastName: true, phone: true } },
-            vehicles: { take: 1 },
+            user: { select: { id: true, fullName: true, phone: true } },
+            vehicles: true,
           },
         },
       },
@@ -240,11 +238,11 @@ export class ScheduledRideService implements OnModuleInit, OnModuleDestroy {
       },
       orderBy: { scheduledAt: 'asc' },
       include: {
-        passenger: { select: { id: true, fullName: true, firstName: true, lastName: true, email: true, phone: true } },
+        passenger: { select: { id: true, fullName: true, email: true, phone: true } },
         driver: {
           include: {
-            user: { select: { id: true, fullName: true, firstName: true, lastName: true, phone: true } },
-            vehicles: { take: 1 },
+            user: { select: { id: true, fullName: true, phone: true } },
+            vehicles: true,
           },
         },
       },
@@ -273,7 +271,7 @@ export class ScheduledRideService implements OnModuleInit, OnModuleDestroy {
       orderBy: { scheduledAt: 'asc' },
       take: 50,
       include: {
-        passenger: { select: { id: true, fullName: true, firstName: true, lastName: true, email: true, phone: true } },
+        passenger: { select: { id: true, fullName: true, email: true, phone: true } },
       },
     });
     return rides.map((r: any) => this.formatRideResponse(r));
@@ -291,11 +289,11 @@ export class ScheduledRideService implements OnModuleInit, OnModuleDestroy {
       },
       orderBy: { scheduledAt: 'asc' },
       include: {
-        passenger: { select: { id: true, fullName: true, firstName: true, lastName: true, email: true, phone: true } },
+        passenger: { select: { id: true, fullName: true, email: true, phone: true } },
         driver: {
           include: {
-            user: { select: { id: true, fullName: true, firstName: true, lastName: true, phone: true } },
-            vehicles: { take: 1 },
+            user: { select: { id: true, fullName: true, phone: true } },
+            vehicles: true,
           },
         },
       },
@@ -356,11 +354,11 @@ export class ScheduledRideService implements OnModuleInit, OnModuleDestroy {
     const updated = await (this.prisma.ride as any).findUnique({
       where: { id: rideId },
       include: {
-        passenger: { select: { id: true, fullName: true, firstName: true, lastName: true, email: true, phone: true } },
+        passenger: { select: { id: true, fullName: true, email: true, phone: true } },
         driver: {
           include: {
-            user: { select: { id: true, fullName: true, firstName: true, lastName: true, phone: true } },
-            vehicles: { take: 1 },
+            user: { select: { id: true, fullName: true, phone: true } },
+            vehicles: true,
           },
         },
       },
@@ -456,11 +454,11 @@ export class ScheduledRideService implements OnModuleInit, OnModuleDestroy {
       orderBy: { scheduledAt: 'asc' },
       take: 100,
       include: {
-        passenger: { select: { id: true, fullName: true, firstName: true, lastName: true, email: true, phone: true } },
+        passenger: { select: { id: true, fullName: true, email: true, phone: true } },
         driver: {
           include: {
-            user: { select: { id: true, fullName: true, firstName: true, lastName: true, phone: true } },
-            vehicles: { take: 1 },
+            user: { select: { id: true, fullName: true, phone: true } },
+            vehicles: true,
           },
         },
       },

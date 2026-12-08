@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException, HttpException, HttpStatus } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, ConflictException, HttpException, HttpStatus } from '@nestjs/common';
 import { PrismaService } from '@cabi/backend/database';
 import { RideStatus, VehicleType } from '@prisma/client';
 import { DispatchGateway } from './dispatch-service.gateway';
@@ -148,17 +148,37 @@ export class DispatchService {
     }
 
     async acceptRide(rideId: string, driverId: string) {
-        const ride = await this.prisma.ride.update({
-            where: { id: rideId },
+        const driver = await this.prisma.driverProfile.findFirst({
+            where: { OR: [{ id: driverId }, { userId: driverId }] },
+            select: { id: true },
+        });
+        const resolvedDriverId = driver?.id || driverId;
+
+        const claimed = await this.prisma.ride.updateMany({
+            where: {
+                id: rideId,
+                status: { in: [RideStatus.REQUESTED, RideStatus.MATCHING, RideStatus.DRIVER_ASSIGNED] },
+                OR: [{ driverId: null }, { driverId: resolvedDriverId }],
+            },
             data: {
-                driverId: driverId,
+                driverId: resolvedDriverId,
                 status: RideStatus.DRIVER_ASSIGNED,
             },
+        });
+        if (claimed.count === 0) {
+            throw new ConflictException('Ride is no longer available for acceptance.');
+        }
+
+        const ride = await this.prisma.ride.findUnique({
+            where: { id: rideId },
             include: {
                 passenger: { select: DispatchService.SAFE_USER_SELECT },
                 driver: { include: { user: { select: DispatchService.SAFE_USER_SELECT } } },
             },
         });
+        if (!ride) {
+            throw new NotFoundException('Ride not found');
+        }
 
         this.gateway.server.to(rideId).emit('statusUpdate', { status: RideStatus.DRIVER_ASSIGNED, ride });
         this.gateway.server.to('dispatch-monitors').emit('tripUpdate', ride);

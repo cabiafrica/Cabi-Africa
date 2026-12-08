@@ -4,7 +4,7 @@ import * as crypto from 'crypto';
 import { RideService } from './ride.service';
 import { PricingService } from '../pricing/pricing.service';
 
-import { IsString, IsNotEmpty, IsOptional, IsObject, IsNumber, IsEnum } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, IsObject, IsNumber, IsEnum, Min } from 'class-validator';
 
 class CreateRideDto {
   @IsString()
@@ -24,8 +24,9 @@ class CreateRideDto {
   vehicleType?: string;
 
   @IsNumber()
-  @IsNotEmpty()
-  fare: number;
+  @Min(0)
+  @IsOptional()
+  fare?: number;
 
   @IsOptional()
   isVerifiedPassenger?: boolean;
@@ -200,34 +201,41 @@ export class RideController {
     return user;
   }
 
-  private assertAdmin(req: any): void {
-    const user = this.extractUser(req);
-    if (!user) {
-      throw new UnauthorizedException('Authentication required');
-    }
+  private isAdminUser(user: any): boolean {
+    if (!user) return false;
     const role = (user.role || '').toUpperCase();
-    const isAdmin = ['ADMIN', 'SUPER_ADMIN', 'DISPATCHER'].includes(role) ||
-      (Array.isArray(user.permissions) && (user.permissions.includes('ADMIN') || user.permissions.includes('SUPER_ADMIN') || user.permissions.includes('DISPATCHER')));
-    if (!isAdmin) {
-      throw new ForbiddenException('Administrative privilege required');
-    }
+    return ['ADMIN', 'SUPER_ADMIN', 'DISPATCHER', 'OPERATIONS_MANAGER'].includes(role) ||
+      (Array.isArray(user.permissions) && (
+        user.permissions.includes('ADMIN') ||
+        user.permissions.includes('SUPER_ADMIN') ||
+        user.permissions.includes('DISPATCHER')
+      ));
   }
 
-  private assertSelfOrAdmin(req: any, targetUserId?: string): void {
+  private assertAdmin(req: any): any {
     const user = this.extractUser(req);
     if (!user) {
       throw new UnauthorizedException('Authentication required');
     }
-    const role = (user.role || '').toUpperCase();
-    const isAdmin = ['ADMIN', 'SUPER_ADMIN', 'DISPATCHER'].includes(role) ||
-      (Array.isArray(user.permissions) && (user.permissions.includes('ADMIN') || user.permissions.includes('SUPER_ADMIN') || user.permissions.includes('DISPATCHER')));
-    if (isAdmin) return;
+    if (!this.isAdminUser(user)) {
+      throw new ForbiddenException('Administrative privilege required');
+    }
+    return user;
+  }
+
+  private assertSelfOrAdmin(req: any, targetUserId?: string): any {
+    const user = this.extractUser(req);
+    if (!user) {
+      throw new UnauthorizedException('Authentication required');
+    }
+    if (this.isAdminUser(user)) return user;
 
     const callerId = user.id || user.userId || user.sub;
     const callerDriverId = user.driverProfileId || user.driverProfile?.id;
     if (targetUserId && callerId !== targetUserId && callerDriverId !== targetUserId) {
       throw new ForbiddenException('Access denied: Cannot act on behalf of another user');
     }
+    return user;
   }
 
   @Get('current')
@@ -246,25 +254,55 @@ export class RideController {
     @Query('pickupLng') pickupLng: string,
     @Query('vehicleType') vehicleType?: string,
     @Query('maxDistanceKm') maxDistanceKm?: string,
+    @Req() req?: any,
   ) {
     const lat = parseFloat(pickupLat);
     const lng = parseFloat(pickupLng);
 
-    if (isNaN(lat) || isNaN(lng)) {
+    if (isNaN(lat) || isNaN(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
       throw new BadRequestException('Valid pickupLat and pickupLng query parameters are required.');
     }
+
+    const caller = this.extractUser(req);
+    const isAdmin = this.isAdminUser(caller);
+    const parsedRadius = maxDistanceKm ? parseFloat(maxDistanceKm) : 5.0;
+    const safeRadiusKm = Number.isFinite(parsedRadius)
+      ? Math.min(Math.max(parsedRadius, 0.5), isAdmin ? 50.0 : 15.0)
+      : 5.0;
 
     try {
       const drivers = await this.rideService.matchingService.findNearbyDrivers({
         pickupLat: lat,
         pickupLng: lng,
         vehicleType: vehicleType as any,
-        maxDistanceKm: maxDistanceKm ? parseFloat(maxDistanceKm) : 5.0,
+        maxDistanceKm: safeRadiusKm,
       });
-      return { success: true, data: drivers };
+
+      if (isAdmin) {
+        return { success: true, data: drivers };
+      }
+
+      // Limit fleet visibility & fuzz exact GPS precision for non-admin callers
+      const sanitized = (Array.isArray(drivers) ? drivers : []).slice(0, 10).map((d: any) => {
+        const anonId = d.driverId
+          ? `drv_${crypto.createHash('sha256').update(String(d.driverId)).digest('hex').slice(0, 8)}`
+          : undefined;
+        return {
+          driverId: anonId,
+          lat: typeof d.lat === 'number' ? Number(d.lat.toFixed(4)) : d.lat,
+          lng: typeof d.lng === 'number' ? Number(d.lng.toFixed(4)) : d.lng,
+          heading: d.heading,
+          distanceKm: d.distanceKm,
+          etaMinutes: d.etaMinutes,
+          vehicleType: d.vehicleType,
+          rating: d.rating,
+          badgeTier: d.badgeTier,
+        };
+      });
+      return { success: true, data: sanitized };
     } catch (error: any) {
       this.logger.error(`Error finding nearby drivers: ${error.message}`, error.stack);
-      return { success: false, data: [], error: error.message };
+      return { success: false, data: [], error: 'Unable to fetch nearby drivers right now.' };
     }
   }
 
@@ -276,15 +314,16 @@ export class RideController {
 
   @Post()
   createRide(@Body() body: CreateRideDto, @Req() req: any) {
-    this.assertSelfOrAdmin(req, body.passengerId);
+    const caller = this.assertSelfOrAdmin(req, body.passengerId);
     return this.rideService.createRide(
       body.passengerId,
       body.pickupLocation,
       body.dropoffLocation,
-      body.fare,
+      body.fare ?? 0,
       body.vehicleType,
       body.isVerifiedPassenger,
-      body.verificationMethod
+      body.verificationMethod,
+      caller,
     );
   }
 
@@ -300,18 +339,18 @@ export class RideController {
     @Body() body?: { lat?: number; lng?: number; accuracyMeters?: number },
     @Req() req?: any
   ) {
-    this.assertAuthenticated(req);
+    const caller = this.assertAuthenticated(req);
     const coords =
       body?.lat !== undefined && body?.lng !== undefined
         ? { lat: Number(body.lat), lng: Number(body.lng), accuracyMeters: body.accuracyMeters ? Number(body.accuracyMeters) : undefined }
         : undefined;
-    return this.rideService.arriveDriver(id, coords);
+    return this.rideService.arriveDriver(id, coords, caller);
   }
 
   @Post(':id/start')
   startRide(@Param('id') id: string, @Body() body?: StartRideDto, @Req() req?: any) {
-    this.assertAuthenticated(req);
-    return this.rideService.startRide(id, body?.tripCode);
+    const caller = this.assertAuthenticated(req);
+    return this.rideService.startRide(id, body?.tripCode, caller);
   }
 
   @Post(':id/complete')
@@ -320,14 +359,14 @@ export class RideController {
     @Body() body?: { distanceKm?: number; durationMinutes?: number },
     @Req() req?: any
   ) {
-    this.assertAuthenticated(req);
-    return this.rideService.completeRide(id, body);
+    const caller = this.assertAuthenticated(req);
+    return this.rideService.completeRide(id, body, caller);
   }
 
   @Post(':id/receipt')
   sendReceipts(@Param('id') id: string, @Req() req: any) {
-    this.assertAuthenticated(req);
-    return this.rideService.sendRideReceipts(id);
+    const caller = this.assertAuthenticated(req);
+    return this.rideService.sendRideReceipts(id, caller);
   }
 
   @Post(':id/reject')
@@ -367,8 +406,8 @@ export class RideController {
     @Body('amount') amount: number,
     @Req() req: any
   ) {
-    this.assertAuthenticated(req);
-    return this.rideService.confirmCashPayment(id, amount);
+    const caller = this.assertAuthenticated(req);
+    return this.rideService.confirmCashPayment(id, amount, caller);
   }
 
   @Post(':id/rate')
@@ -394,8 +433,8 @@ export class RideController {
     @Body('reason') reason: string,
     @Req() req: any
   ) {
-    this.assertAuthenticated(req);
-    return this.rideService.cancelRide(id, reason);
+    const caller = this.assertAuthenticated(req);
+    return this.rideService.cancelRide(id, reason, caller);
   }
 
   @Post(':id/arrive-at-stop')
@@ -404,8 +443,8 @@ export class RideController {
     @Body() body: StopActionDto,
     @Req() req: any
   ) {
-    this.assertAuthenticated(req);
-    return this.rideService.arriveAtStop(id, body.stopIndex);
+    const caller = this.assertAuthenticated(req);
+    return this.rideService.arriveAtStop(id, body.stopIndex, caller);
   }
 
   @Put(':id/add-stop')
@@ -414,8 +453,8 @@ export class RideController {
     @Body() body: AddStopDto,
     @Req() req: any
   ) {
-    this.assertAuthenticated(req);
-    return this.rideService.addStop(id, body.address);
+    const caller = this.assertAuthenticated(req);
+    return this.rideService.addStop(id, body.address, undefined, caller);
   }
 
   @Post(':id/respond-to-change')
@@ -425,8 +464,8 @@ export class RideController {
     @Body() body: RespondToChangeDto,
     @Req() req: any
   ) {
-    this.assertAuthenticated(req);
-    return this.rideService.respondToChange(id, body.response);
+    const caller = this.assertAuthenticated(req);
+    return this.rideService.respondToChange(id, body.response, caller);
   }
 
   @Get('back-to-back/:driverId')

@@ -186,7 +186,9 @@ export default function BookingSection() {
     const [showVerification, setShowVerification] = useState(false);
     const [verifyName, setVerifyName] = useState('');
     const [verifyPhone, setVerifyPhone] = useState('');
-    const [otpSentCode, setOtpSentCode] = useState<string | null>(null);
+    const [otpSent, setOtpSent] = useState(false);
+    const [otpSending, setOtpSending] = useState(false);
+    const [otpStatusMessage, setOtpStatusMessage] = useState<string | null>(null);
     const [otpInput, setOtpInput] = useState('');
     const [identityAttested, setIdentityAttested] = useState(true);
     const [verificationError, setVerificationError] = useState<string | null>(null);
@@ -506,36 +508,41 @@ export default function BookingSection() {
     const handleOpenVerification = () => {
         if (!selectedVehicle) return;
         setVerificationError(null);
+        setOtpStatusMessage(null);
+        setOtpSent(false);
+        setOtpInput('');
         if (isAuthenticated && user) {
             setVerifyName(user.fullName || [user.firstName, user.lastName].filter(Boolean).join(' ') || 'Passenger');
             if (user.phone) setVerifyPhone(user.phone);
-        }
-        if (!otpSentCode) {
-            setOtpSentCode(String(Math.floor(1000 + Math.random() * 9000)));
         }
         setShowVerification(true);
     };
 
     const handleSendOtp = async () => {
         setVerificationError(null);
+        setOtpStatusMessage(null);
         if (!isValidContactPhone(verifyPhone)) {
             setVerificationError('Please enter a valid phone number before requesting a code.');
             return;
         }
+        setOtpSending(true);
         try {
             const res = await fetch('/api/auth/send-otp', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ phone: verifyPhone, purpose: 'ride_verification' }),
+                body: JSON.stringify({ phone: verifyPhone.trim(), purpose: 'verification' }),
             });
-            const data = await res.json();
-            if (data.devOtp) {
-                setOtpSentCode(data.devOtp);
-            } else {
-                setOtpSentCode(String(Math.floor(1000 + Math.random() * 9000)));
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                setVerificationError(data?.message || 'Unable to send verification code. Please try again.');
+                return;
             }
+            setOtpSent(true);
+            setOtpStatusMessage(data?.message || 'A 6-digit verification code has been sent to your phone.');
         } catch {
-            setOtpSentCode(String(Math.floor(1000 + Math.random() * 9000)));
+            setVerificationError('Network error sending verification code. Please try again.');
+        } finally {
+            setOtpSending(false);
         }
     };
 
@@ -552,8 +559,12 @@ export default function BookingSection() {
         }
         const trimmedOtp = otpInput.trim();
         if (!isAuthenticated) {
-            if (!/^\d{4,6}$/.test(trimmedOtp) || (otpSentCode && trimmedOtp !== otpSentCode)) {
-                setVerificationError(`Please enter the verification code${otpSentCode ? ` (${otpSentCode})` : ''}.`);
+            if (!otpSent) {
+                setVerificationError('Please tap "Send Code" to request a verification code first.');
+                return;
+            }
+            if (!/^\d{4,6}$/.test(trimmedOtp)) {
+                setVerificationError('Please enter the 6-digit verification code sent to your phone.');
                 return;
             }
         }
@@ -1444,34 +1455,34 @@ export default function BookingSection() {
                                     <button
                                         type="button"
                                         onClick={handleSendOtp}
-                                        className="px-3.5 py-2 rounded-[3px] bg-slate-100 dark:bg-white/10 hover:bg-amber-500 hover:text-black text-xs font-bold text-slate-800 dark:text-white transition-colors shrink-0 flex items-center gap-1.5 cursor-pointer"
+                                        disabled={otpSending}
+                                        className="px-3.5 py-2 rounded-[3px] bg-slate-100 dark:bg-white/10 hover:bg-amber-500 hover:text-black text-xs font-bold text-slate-800 dark:text-white transition-colors shrink-0 flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                                     >
                                         <FaSms />
-                                        <span>{otpSentCode ? 'Resend' : 'Send Code'}</span>
+                                        <span>{otpSending ? 'Sending...' : otpSent ? 'Resend' : 'Send Code'}</span>
                                     </button>
                                 </div>
                             </div>
 
-                            {otpSentCode && (
-                                <div className="p-2.5 rounded-[3px] bg-amber-500/10 border border-amber-500/30 text-xs text-slate-800 dark:text-amber-300 flex items-center justify-between">
-                                    <span>Verification Code Sent via SMS</span>
-                                    <span className="font-mono font-black tracking-widest">{otpSentCode}</span>
+                            {otpSent && otpStatusMessage && (
+                                <div className="p-2.5 rounded-[3px] bg-amber-500/10 border border-amber-500/30 text-xs text-slate-800 dark:text-amber-300">
+                                    <span>{otpStatusMessage}</span>
                                 </div>
                             )}
 
                             <div>
                                 <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400 mb-1">
-                                    4-Digit Verification Code *
+                                    6-Digit Verification Code *
                                 </label>
                                 <div className="relative">
                                     <FaFingerprint className="absolute left-3 top-1/2 -translate-y-1/2 text-amber-500 text-xs" />
                                     <input
                                         type="text"
                                         inputMode="numeric"
-                                        maxLength={4}
+                                        maxLength={6}
                                         value={otpInput}
                                         onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ''))}
-                                        placeholder="Enter 4-digit SMS code"
+                                        placeholder="Enter 6-digit verification code"
                                         className="w-full pl-8 pr-4 py-2.5 rounded-[3px] bg-slate-50 dark:bg-surface-dark border border-slate-200 dark:border-white/10 text-xs font-mono tracking-widest text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
                                     />
                                 </div>

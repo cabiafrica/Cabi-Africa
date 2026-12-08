@@ -91,15 +91,16 @@ describe('RideController - Comprehensive Market Grade Edge Case & Estimation Tes
   });
 
   describe('Edge Case 2: In-Transit Cancellation Charges Frozen', () => {
-    it('should route cancellation requests to rideService.cancelRide', async () => {
+    it('should route cancellation requests to rideService.cancelRide with caller context', async () => {
       mockRideService.cancelRide.mockResolvedValue({
         id: 'ride-99',
         status: 'CANCELLED',
       });
 
-      const res = await controller.cancelRide('ride-99', { reason: 'Passenger emergency midway' } as any, { user: { role: 'SUPER_ADMIN' } });
+      const caller = { id: 'admin-1', role: 'SUPER_ADMIN' };
+      const res = await controller.cancelRide('ride-99', 'Passenger emergency midway', { user: caller });
       expect(res).toBeDefined();
-      expect(mockRideService.cancelRide).toHaveBeenCalledWith('ride-99', 'Passenger emergency midway');
+      expect(mockRideService.cancelRide).toHaveBeenCalledWith('ride-99', 'Passenger emergency midway', caller);
     });
   });
 });

@@ -84,6 +84,17 @@ export class TripTrackingGateway
     this.logger.log(`Client disconnected: ${client.id}`);
   }
 
+  @SubscribeMessage('joinDispatchMonitor')
+  handleJoinDispatchMonitor(client: Socket): void {
+    const role = String(client.data?.user?.role || '').toUpperCase();
+    if (!['ADMIN', 'SUPER_ADMIN', 'DISPATCHER', 'OPERATIONS_MANAGER'].includes(role)) {
+      this.logger.warn(`Blocked unauthorized joinDispatchMonitor from socket ${client.id} (${role || 'ANON'})`);
+      return;
+    }
+    client.join('dispatch-monitors');
+    this.logger.log(`Client ${client.id} joined dispatch-monitors room`);
+  }
+
   @SubscribeMessage('joinTrip')
   async handleJoinTrip(client: Socket, tripId: string): Promise<void> {
     const user = client.data?.user;

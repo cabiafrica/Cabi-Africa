@@ -97,8 +97,28 @@ export class DispatchGateway
     }
 
     @SubscribeMessage('joinTrip')
-    handleJoinTrip(client: Socket, tripId: string): void {
-        if (!client.data?.user || !tripId || typeof tripId !== 'string') return;
+    async handleJoinTrip(client: Socket, tripId: string): Promise<void> {
+        const user = client.data?.user;
+        if (!user || !tripId || typeof tripId !== 'string') return;
+
+        // Prevent room-name injection into privileged/other rooms (e.g. dispatch-monitors, driver:*)
+        if (tripId === 'dispatch-monitors' || tripId.startsWith('driver:') || tripId.includes(':')) {
+            this.logger.warn(`Blocked suspicious joinTrip room injection '${tripId}' by ${user.userId}`);
+            return;
+        }
+
+        const isPrivileged = ['ADMIN', 'SUPER_ADMIN', 'DISPATCHER', 'OPERATIONS_MANAGER'].includes(String(user.role || '').toUpperCase());
+        if (!isPrivileged) {
+            const ride = await this.prisma.ride.findUnique({
+                where: { id: tripId },
+                select: { passengerId: true, driver: { select: { userId: true } } },
+            });
+            if (!ride || (ride.passengerId !== user.userId && ride.driver?.userId !== user.userId)) {
+                this.logger.warn(`Rejected unauthorized joinTrip(${tripId}) by user ${user.userId}`);
+                return;
+            }
+        }
+
         this.logger.log(`Client ${client.id} joining room for trip ${tripId}`);
         client.join(tripId);
     }
@@ -113,25 +133,33 @@ export class DispatchGateway
             this.logger.warn(`Blocked unauthorized updateDriverLocation for driver ${payload.driverId} from socket ${client.id}`);
             return;
         }
-        const { driverId, tripId, lat, lng } = payload;
-        if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) {
+        const { driverId, tripId } = payload;
+        const lat = Number(payload.lat);
+        const lng = Number(payload.lng);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
             return;
         }
 
         try {
             await this.prisma.driverProfile.update({
                 where: { id: driverId },
-                data: { currentLocation: { lat: Number(lat), lng: Number(lng) } as any },
+                data: { currentLocation: { lat, lng } as any },
             });
-        } catch (e) {
+        } catch (e: any) {
             this.logger.error(`Failed to update driver location: ${e.message}`);
         }
 
-        if (tripId) {
-            this.server.to(tripId).emit('locationUpdate', { lat: Number(lat), lng: Number(lng) });
+        if (tripId && !tripId.includes(':') && tripId !== 'dispatch-monitors') {
+            const assignedRide = await this.prisma.ride.findFirst({
+                where: { id: tripId, driverId },
+                select: { id: true },
+            });
+            if (assignedRide) {
+                this.server.to(tripId).emit('locationUpdate', { lat, lng });
+            }
         }
         // Broadcast only to dispatch monitors room instead of all connected sockets
-        this.server.to('dispatch-monitors').emit('globalDriverUpdate', { driverId, lat: Number(lat), lng: Number(lng) });
+        this.server.to('dispatch-monitors').emit('globalDriverUpdate', { driverId, lat, lng });
     }
 
     @SubscribeMessage('driverGoOnline')
