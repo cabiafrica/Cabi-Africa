@@ -184,6 +184,8 @@ jobs:
             for svc in ${BUILD_SERVICES[@]+"${BUILD_SERVICES[@]}"}; do
               echo "=== Building $svc ==="
               docker compose build "$svc"
+              echo "=== Restarting $svc ==="
+              docker compose up -d --no-build --no-deps "$svc"
             done
             # Clean up dead/orphaned temporary containers from any interrupted builds
             docker container prune -f || true
