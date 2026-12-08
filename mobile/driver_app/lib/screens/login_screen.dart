@@ -731,7 +731,45 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             fontSize: 14,
                           ),
                         ),
-                        const SizedBox(height: 48),
+                        const SizedBox(height: 36),
+
+                        if (_errorMessage != null) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: AppTheme.errorRed.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: AppTheme.errorRed.withValues(alpha: 0.35),
+                                width: 0.25,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const Icon(
+                                  Icons.error_outline_rounded,
+                                  color: AppTheme.errorRed,
+                                  size: 15,
+                                ),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Text(
+                                    _errorMessage!,
+                                    style: GoogleFonts.inter(
+                                      color: AppTheme.errorRed,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                    textAlign: TextAlign.center,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                        ],
 
                         // Inputs
                         Column(
@@ -937,26 +975,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             ),
                           ),
                         ),
-
-                        if (_errorMessage != null) ...[
-                          const SizedBox(height: 20),
-                          Container(
-                            padding: const EdgeInsets.all(14),
-                            decoration: BoxDecoration(
-                              color: AppTheme.errorRed.withValues(alpha: 0.08),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: AppTheme.errorRed.withValues(alpha: 0.35),
-                                width: 0.5,
-                              ),
-                            ),
-                            child: Text(
-                              _errorMessage!,
-                              style: const TextStyle(color: AppTheme.errorRed, fontSize: 13),
-                              textAlign: TextAlign.center,
-                            ),
-                          ),
-                        ],
 
                         const SizedBox(height: 48),
                         Text(

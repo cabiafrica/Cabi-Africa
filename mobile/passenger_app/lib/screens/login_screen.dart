@@ -226,7 +226,45 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 color: AppTheme.darkTextSecondary,
                               ),
                             ),
-                            const SizedBox(height: 28),
+                            const SizedBox(height: 24),
+
+                            if (_errorMessage != null) ...[
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 10),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.errorRed.withValues(alpha: 0.08),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: AppTheme.errorRed.withValues(alpha: 0.35),
+                                    width: 0.25,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    const Icon(
+                                      Icons.error_outline_rounded,
+                                      color: AppTheme.errorRed,
+                                      size: 15,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Flexible(
+                                      child: Text(
+                                        _errorMessage!,
+                                        textAlign: TextAlign.center,
+                                        style: AppTheme.inter(
+                                          color: AppTheme.errorRed,
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                            ],
 
                             // Identifier Input (Email or Phone)
                             TextFormField(
@@ -343,15 +381,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             ),
 
                             const SizedBox(height: 24),
-                            if (_errorMessage != null)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 16),
-                                child: Text(_errorMessage!,
-                                    textAlign: TextAlign.center,
-                                    style: AppTheme.inter(
-                                        color: AppTheme.errorRed,
-                                        fontSize: 13)),
-                              ),
 
                             // Stitch #F59E0B Amber CTA
                             PrimaryButton(
