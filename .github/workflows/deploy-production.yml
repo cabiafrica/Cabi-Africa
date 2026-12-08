@@ -3,6 +3,10 @@ name: Deploy to Production
 on:
   push:
     branches: [main]
+  workflow_run:
+    workflows: ['Build Flutter Web (Passenger & Driver)']
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       prepare_launch:
@@ -13,7 +17,7 @@ on:
 
 concurrency:
   group: deploy-production
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   NODE_VERSION: '20'
@@ -140,15 +144,18 @@ jobs:
             exec 9>/tmp/cabi-deploy.lock
             flock -x -w 300 9
             cd /opt/cabi-africa
-            PREV_SHA=$(git rev-parse HEAD 2>/dev/null || echo "")
+            # Only compare against the last SUCCESSFULLY deployed SHA (not git HEAD) so interrupted builds never skip service rebuilds
+            PREV_SHA=$(cat /opt/cabi-africa/.last-deployed-sha 2>/dev/null || echo "")
             git fetch origin main
             git reset --hard origin/main
+            TARGET_SHA=$(git rev-parse HEAD)
             chmod -R 755 /opt/cabi-africa/web/user_portal/public/downloads
             CHANGED_FILES=""
-            if [ -n "$PREV_SHA" ] && [ "$PREV_SHA" != "$(git rev-parse HEAD)" ]; then
-              CHANGED_FILES=$(git diff --name-only "$PREV_SHA" HEAD 2>/dev/null || true)
+            if [ -n "$PREV_SHA" ] && [ "$PREV_SHA" != "$TARGET_SHA" ]; then
+              CHANGED_FILES=$(git diff --name-only "$PREV_SHA" "$TARGET_SHA" 2>/dev/null || true)
             fi
-            echo "Changed files since last deploy:"
+            echo "Deploying $TARGET_SHA (last successful deploy: ${PREV_SHA:-<none>})"
+            echo "Changed files since last successful deploy:"
             echo "${CHANGED_FILES:-<full-build-fallback>}"
 
             BUILD_SERVICES=()
@@ -159,7 +166,7 @@ jobs:
 
             # Build auth-gateway first when needed so backend services share cached npm ci + prisma layers
             for svc in auth-gateway dispatch-service verification-service referral-service sacco-service; do
-              if [ "$SHARED_BACKEND" = "true" ] || echo "$CHANGED_FILES" | grep -Eq "^apps/(backend/)?${svc}/"; then
+              if [ "$SHARED_BACKEND" = "true" ] || echo "$CHANGED_FILES" | grep -Eq "^(${svc}|backend/${svc})/"; then
                 BUILD_SERVICES+=("$svc")
               fi
             done
@@ -183,6 +190,8 @@ jobs:
             docker compose up -d --no-build --remove-orphans
             docker compose up -d --force-recreate caddy
             docker compose exec -T auth-gateway npx prisma migrate deploy --schema=libs/backend/database/prisma/schema.prisma || echo "Prisma migrations already deployed by workflow"
+            # Mark target SHA as deployed ONLY after all container builds & restarts succeeded
+            echo "$TARGET_SHA" > /opt/cabi-africa/.last-deployed-sha
             # Reclaim stale dangling images & build cache so droplet disk stays healthy
             docker image prune -f --filter "until=24h" || true
             docker builder prune -f --filter "until=48h" || true
