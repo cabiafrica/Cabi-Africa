@@ -118984,7 +118984,7 @@ A.PA.prototype={
 axE(a){var s,r=J.lT(a),q=r.k(a).toLowerCase()
 if(B.d.n(q,"connection error")||B.d.n(q,"failed host lookup")||B.d.n(q,"socketexception")||B.d.n(q,"errno 111")||B.d.n(q,"connection refused")||B.d.n(q,"network is unreachable"))return"Unable to connect to Cabi servers. Please check your internet connection and try again."
 if(B.d.n(q,"timeout"))return"The request is taking too long. Please check your signal and try again."
-if(B.d.n(q,"invalid credentials")||B.d.n(q,"invalid login credentials")||B.d.n(q,"credentials mismatch")||B.d.n(q,"incorrect")||B.d.n(q,"wrong password")||B.d.n(q,"401")||B.d.n(q,"unauthorized"))return"Credentials mismatch"
+if(B.d.n(q,"invalid credentials")||B.d.n(q,"invalid login credentials")||B.d.n(q,"credentials mismatch")||B.d.n(q,"incorrect")||B.d.n(q,"wrong password")||B.d.n(q,"401")||B.d.n(q,"unauthorized"))return"Credential mismatch"
 if(B.d.n(q,"email not confirmed")||B.d.n(q,"not verified"))return"Your account is not yet active. Please check your email or phone for verification."
 if(B.d.n(q,"500")||B.d.n(q,"internalservererror"))return"Something went wrong on our end. Please try again shortly."
 s=B.d.m0(r.k(a),A.bi("Exception: ",!1,!1,!1),"")
