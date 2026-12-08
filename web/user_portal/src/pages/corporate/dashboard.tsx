@@ -63,7 +63,11 @@ import {
 export default function CorporateDashboardPage() {
     const router = useRouter();
     const { orgId } = router.query;
-    const targetOrgId = (typeof orgId === 'string' && orgId) ? orgId : 'corp-nexus-tech-01';
+    const storedOrgId = typeof window !== 'undefined' ? localStorage.getItem('cabi_corp_org_id') : null;
+    const targetOrgId =
+        (typeof orgId === 'string' && orgId) ||
+        storedOrgId ||
+        (process.env.NODE_ENV !== 'production' ? 'corp-nexus-tech-01' : '');
 
     const [activeTab, setActiveTab] = useState<'overview' | 'team' | 'policies' | 'billing' | 'trips' | 'settings'>('overview');
     const [isLoading, setIsLoading] = useState(true);

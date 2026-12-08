@@ -7,6 +7,8 @@ export interface AuthenticatedCaller {
     email?: string;
     role?: string;
     phone?: string;
+    orgId?: string;
+    organizationId?: string;
 }
 
 export function getJwtSecret(): string {
@@ -39,6 +41,8 @@ export function verifyUserToken(token: string): AuthenticatedCaller | null {
             email: decoded.email ? String(decoded.email) : undefined,
             role: decoded.role ? String(decoded.role) : undefined,
             phone: decoded.phone ? String(decoded.phone) : undefined,
+            orgId: decoded.orgId ? String(decoded.orgId) : decoded.organizationId ? String(decoded.organizationId) : undefined,
+            organizationId: decoded.organizationId ? String(decoded.organizationId) : decoded.orgId ? String(decoded.orgId) : undefined,
         };
     } catch {
         return null;
@@ -121,4 +125,31 @@ export function requireAdmin(req: NextApiRequest, res: NextApiResponse): Authent
         return null;
     }
     return caller;
+}
+
+export function authorizeCorporateAccess(
+    caller: AuthenticatedCaller,
+    req: NextApiRequest,
+    res: NextApiResponse
+): string | null {
+    const { orgId } = req.query;
+    const callerOrgId = caller.orgId || caller.organizationId;
+    const role = String(caller.role || '').toUpperCase();
+    const isPlatformAdmin = role === 'ADMIN' || role === 'SUPER_ADMIN';
+    const targetOrgId = typeof orgId === 'string' && orgId.trim() ? orgId.trim() : callerOrgId;
+
+    if (!targetOrgId) {
+        res.status(400).json({ success: false, message: 'Organization ID is required.' });
+        return null;
+    }
+
+    if (!isPlatformAdmin && callerOrgId !== targetOrgId) {
+        res.status(403).json({
+            success: false,
+            message: 'Forbidden: Not authorized to access this corporate account.',
+        });
+        return null;
+    }
+
+    return targetOrgId;
 }

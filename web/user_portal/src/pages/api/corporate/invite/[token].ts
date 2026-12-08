@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { corporateService } from '@/lib/corporateService';
+import { acceptPersistedInvite, getPersistedInviteByToken } from '@/lib/corporatePersistence';
 import { applyCorsHeaders, requireAuth } from '@/lib/serverAuth';
 import { enforceRateLimit, maskPhone } from '@/lib/registrationSecurity';
 
@@ -19,7 +19,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             return;
         }
         try {
-            const data = corporateService.getInviteByToken(token);
+            const data = await getPersistedInviteByToken(token);
             if (!data) {
                 return res.status(404).json({
                     success: false,
@@ -57,7 +57,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         }
 
         try {
-            const inviteLookup = corporateService.getInviteByToken(token);
+            const inviteLookup = await getPersistedInviteByToken(token);
             if (!inviteLookup) {
                 return res.status(400).json({
                     success: false,
@@ -76,7 +76,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
                 });
             }
 
-            const acceptedMember = corporateService.acceptInvite(
+            const acceptedMember = await acceptPersistedInvite(
                 token,
                 caller.sub || caller.id || '',
                 isAdmin ? undefined : callerEmail

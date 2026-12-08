@@ -1,33 +1,25 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { corporateService } from '@/lib/corporateService';
-import { requireAuth } from '@/lib/serverAuth';
+import { getPersistedWalletAndTransactions, topUpPersistedWallet } from '@/lib/corporatePersistence';
+import { authorizeCorporateAccess, requireAuth } from '@/lib/serverAuth';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
     const caller = requireAuth(req, res);
     if (!caller) return;
 
-    const { orgId } = req.query;
-    const callerOrgId = (caller as any).organizationId || (caller as any).orgId;
-    const isAdmin = ['ADMIN', 'SUPER_ADMIN'].includes(String(caller.role || '').toUpperCase());
-    const targetOrgId = (typeof orgId === 'string' && orgId) ? orgId : callerOrgId;
+    const targetOrgId = authorizeCorporateAccess(caller, req, res);
+    if (!targetOrgId) return;
 
-    if (!targetOrgId) {
-        return res.status(400).json({ success: false, message: 'Organization ID is required.' });
-    }
-    if (!isAdmin && callerOrgId !== targetOrgId) {
-        return res.status(403).json({ success: false, message: 'Forbidden: Not authorized to access this corporate wallet.' });
-    }
+    const isAdmin = ['ADMIN', 'SUPER_ADMIN'].includes(String(caller.role || '').toUpperCase());
 
     if (req.method === 'GET') {
         try {
-            const wallet = corporateService.getWallet(targetOrgId);
-            const transactions = corporateService.getTransactions(targetOrgId);
+            const { wallet, transactions } = await getPersistedWalletAndTransactions(targetOrgId);
             return res.status(200).json({
                 success: true,
                 data: {
                     wallet,
-                    transactions
-                }
+                    transactions,
+                },
             });
         } catch (error: any) {
             return res.status(500).json({ success: false, message: 'Failed to fetch wallet info' });
@@ -50,11 +42,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             }
 
             const chosenMethod = paymentMethod || 'MPESA';
-            const generatedRef = reference || (chosenMethod === 'MPESA' 
-                ? 'QGK' + Math.floor(1000000 + Math.random() * 9000000)
-                : 'TXN-' + Math.floor(1000000 + Math.random() * 9000000));
+            const generatedRef =
+                reference ||
+                (chosenMethod === 'MPESA'
+                    ? 'QGK' + Math.floor(1000000 + Math.random() * 9000000)
+                    : 'TXN-' + Math.floor(1000000 + Math.random() * 9000000));
 
-            const updatedWallet = corporateService.topUpWallet(
+            const updatedWallet = await topUpPersistedWallet(
                 targetOrgId,
                 numericAmount,
                 chosenMethod,
@@ -66,8 +60,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
                 message: `Successfully topped up KES ${numericAmount.toLocaleString()} via ${chosenMethod}`,
                 data: {
                     wallet: updatedWallet,
-                    reference: generatedRef
-                }
+                    reference: generatedRef,
+                },
             });
         } catch (error: any) {
             return res.status(500).json({ success: false, message: 'Failed to process top-up' });

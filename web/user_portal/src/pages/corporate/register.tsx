@@ -138,6 +138,7 @@ export default function CorporateRegisterPage() {
             }
 
             // Store corporate session
+            localStorage.setItem('authToken', data.token);
             localStorage.setItem('cabi_corp_org_id', data.account.id);
             localStorage.setItem('cabi_corp_company', data.account.companyName);
             localStorage.setItem('cabi_corp_admin', data.admin.fullName);

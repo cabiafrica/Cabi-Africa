@@ -1,17 +1,17 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { corporateService } from '@/lib/corporateService';
-import { requireAuth } from '@/lib/serverAuth';
+import { getPersistedTrips, updatePersistedTripReview } from '@/lib/corporatePersistence';
+import { authorizeCorporateAccess, requireAuth } from '@/lib/serverAuth';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
     const caller = requireAuth(req, res);
     if (!caller) return;
 
-    const { orgId } = req.query;
-    const targetOrgId = (typeof orgId === 'string' && orgId) ? orgId : 'corp-nexus-tech-01';
+    const targetOrgId = authorizeCorporateAccess(caller, req, res);
+    if (!targetOrgId) return;
 
     if (req.method === 'GET') {
         try {
-            const trips = corporateService.getTrips(targetOrgId);
+            const trips = await getPersistedTrips(targetOrgId);
             return res.status(200).json({ success: true, data: trips });
         } catch (error: any) {
             return res.status(500).json({ success: false, message: 'Failed to fetch corporate trips' });
@@ -20,15 +20,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (req.method === 'PATCH') {
         try {
-            const { tripId, status, reviewedBy } = req.body;
-            if (!tripId || !status) {
-                return res.status(400).json({ success: false, message: 'tripId and status (APPROVED | FLAGGED) are required' });
+            const { tripId, status, reviewedBy } = req.body ?? {};
+            if (!tripId || (status !== 'APPROVED' && status !== 'FLAGGED')) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'tripId and status (APPROVED | FLAGGED) are required',
+                });
             }
 
-            const updatedTrip = corporateService.updateTripReview(
+            const updatedTrip = await updatePersistedTripReview(
+                targetOrgId,
                 tripId,
                 status,
-                reviewedBy || 'Company Admin'
+                reviewedBy || caller.email || 'Company Admin'
             );
 
             if (!updatedTrip) {
@@ -38,7 +42,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             return res.status(200).json({
                 success: true,
                 message: `Trip review status updated to ${status}`,
-                data: updatedTrip
+                data: updatedTrip,
             });
         } catch (error: any) {
             return res.status(500).json({ success: false, message: 'Failed to update trip review' });

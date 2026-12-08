@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import * as bcrypt from 'bcryptjs';
 import { corporateService } from '@/lib/corporateService';
+import { findCorporateAccountByIdOrEmail, findCorporateAccountForUser } from '@/lib/corporatePersistence';
 import { prisma } from '@/lib/prisma';
 import { applyCorsHeaders, signUserToken } from '@/lib/serverAuth';
 import { enforceRateLimit, isValidEmail, normalizeEmail } from '@/lib/registrationSecurity';
@@ -33,105 +34,129 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     try {
-        const account = corporateService.getAccount(cleanEmail);
-        const storedCorpHash = account ? corporateService.getAdminPasswordHash(account.id) : undefined;
+        // 1. Primary path: verify against durable PostgreSQL User password (survives restarts & password resets)
+        const dbUser: any = (prisma as any)?.user?.findFirst
+            ? await prisma.user
+                  .findFirst({
+                      where: { email: { equals: cleanEmail, mode: 'insensitive' } },
+                      include: { organization_members: { include: { organizations: true } } },
+                  })
+                  .catch(() => null)
+            : null;
 
-        let authenticated = false;
-        let authUserId = account?.id || '';
-        let authPhone = account?.phone;
-        let adminName = '';
+        if (dbUser && dbUser.password) {
+            const status = String(dbUser.status || '').toUpperCase();
+            const privacy = (dbUser.privacySettings as Record<string, any>) || {};
+            if (
+                status === 'SUSPENDED' ||
+                status === 'REJECTED' ||
+                privacy.isSuspended === true ||
+                privacy.deleted === true
+            ) {
+                return res.status(403).json({
+                    success: false,
+                    message: 'This account is suspended or deactivated.',
+                });
+            }
 
-        // 1. Verify against corporate store password hash if present
-        if (account && storedCorpHash) {
-            if (account.status === 'SUSPENDED') {
+            const isMatch = await bcrypt.compare(password, dbUser.password);
+            if (!isMatch) {
+                return res.status(401).json({
+                    success: false,
+                    message: 'Invalid corporate email or password.',
+                });
+            }
+
+            const corpMatch = await findCorporateAccountForUser(dbUser.id, dbUser.email);
+            const fallbackAccount = corpMatch?.account || (await findCorporateAccountByIdOrEmail(cleanEmail));
+            const org = dbUser.organization_members?.organizations;
+
+            const resolvedAccount =
+                fallbackAccount ||
+                (org
+                    ? {
+                          id: org.id,
+                          companyName: org.name,
+                          businessEmail: org.email || dbUser.email,
+                          phone: dbUser.phone || '',
+                          status: 'ACTIVE' as const,
+                      }
+                    : null);
+
+            if (!resolvedAccount) {
+                return res.status(401).json({
+                    success: false,
+                    message: 'Invalid corporate email or password.',
+                });
+            }
+
+            if (resolvedAccount.status === 'SUSPENDED') {
                 return res.status(403).json({
                     success: false,
                     message: 'This corporate account is suspended. Please contact Cabi Africa support.',
                 });
             }
-            authenticated = await bcrypt.compare(password, storedCorpHash);
-            if (authenticated) {
-                const members = corporateService.getMembers(account.id);
-                const adminMember = members.find((m) => m.email.toLowerCase() === cleanEmail) || members[0];
-                authUserId = adminMember?.userId || adminMember?.id || account.id;
-                adminName = adminMember?.fullName || account.companyName;
-            }
+
+            const token = signUserToken({
+                sub: dbUser.id,
+                id: dbUser.id,
+                email: dbUser.email,
+                role: 'CORPORATE_ADMIN',
+                phone: dbUser.phone || resolvedAccount.phone,
+                orgId: resolvedAccount.id,
+            });
+
+            return res.status(200).json({
+                success: true,
+                token,
+                accessToken: token,
+                account: resolvedAccount,
+                admin: {
+                    id: dbUser.id,
+                    fullName: corpMatch?.member?.fullName || dbUser.fullName || resolvedAccount.companyName,
+                    email: dbUser.email,
+                },
+            });
         }
 
-        // 2. Fallback to Prisma User password verification (e.g. after password reset or container restart)
-        if (!authenticated) {
-            const dbUser: any = await prisma.user
-                .findFirst({
-                    where: { email: { equals: cleanEmail, mode: 'insensitive' } },
-                    include: { organization_members: { include: { organizations: true } } },
-                })
-                .catch(() => null);
+        // 2. Fallback path for mocked/in-memory accounts without a Prisma User row
+        const account = corporateService.getAccount(cleanEmail);
+        const storedCorpHash = account ? corporateService.getAdminPasswordHash(account.id) : undefined;
 
-            if (dbUser && dbUser.password) {
-                const status = String(dbUser.status || '').toUpperCase();
-                const privacy = (dbUser.privacySettings as Record<string, any>) || {};
-                if (
-                    status === 'SUSPENDED' ||
-                    status === 'REJECTED' ||
-                    privacy.isSuspended === true ||
-                    privacy.deleted === true
-                ) {
-                    return res.status(403).json({
-                        success: false,
-                        message: 'This account is suspended or deactivated.',
-                    });
-                }
-
-                const isMatch = await bcrypt.compare(password, dbUser.password);
-                if (isMatch) {
-                    const org = dbUser.organization_members?.organizations;
-                    if (account || org) {
-                        authenticated = true;
-                        authUserId = dbUser.id;
-                        authPhone = dbUser.phone || authPhone;
-                        adminName = dbUser.fullName || adminName;
-                        const resolvedAccount = account || {
-                            id: org.id,
-                            companyName: org.name,
-                            businessEmail: org.email || dbUser.email,
-                            phone: dbUser.phone || '',
-                        };
-                        const token = signUserToken({
-                            sub: authUserId,
-                            id: authUserId,
-                            email: dbUser.email,
-                            role: 'CORPORATE_ADMIN',
-                            phone: authPhone,
-                        });
-                        return res.status(200).json({
-                            success: true,
-                            token,
-                            accessToken: token,
-                            account: resolvedAccount,
-                            admin: {
-                                id: authUserId,
-                                fullName: adminName,
-                                email: dbUser.email,
-                            },
-                        });
-                    }
-                }
-            }
-        }
-
-        if (!authenticated || !account) {
+        if (!account || !storedCorpHash) {
             return res.status(401).json({
                 success: false,
                 message: 'Invalid corporate email or password.',
             });
         }
 
+        if (account.status === 'SUSPENDED') {
+            return res.status(403).json({
+                success: false,
+                message: 'This corporate account is suspended. Please contact Cabi Africa support.',
+            });
+        }
+
+        const authenticated = await bcrypt.compare(password, storedCorpHash);
+        if (!authenticated) {
+            return res.status(401).json({
+                success: false,
+                message: 'Invalid corporate email or password.',
+            });
+        }
+
+        const members = corporateService.getMembers(account.id);
+        const adminMember = members.find((m) => m.email.toLowerCase() === cleanEmail) || members[0];
+        const authUserId = adminMember?.userId || adminMember?.id || account.id;
+        const adminName = adminMember?.fullName || account.companyName;
+
         const token = signUserToken({
             sub: authUserId,
             id: authUserId,
             email: account.businessEmail,
             role: 'CORPORATE_ADMIN',
-            phone: authPhone,
+            phone: account.phone,
+            orgId: account.id,
         });
 
         return res.status(200).json({
@@ -141,7 +166,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             account,
             admin: {
                 id: authUserId,
-                fullName: adminName || account.companyName,
+                fullName: adminName,
                 email: account.businessEmail,
             },
         });

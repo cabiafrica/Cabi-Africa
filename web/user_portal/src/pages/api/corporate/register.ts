@@ -1,7 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import * as bcrypt from 'bcryptjs';
-import { corporateService } from '@/lib/corporateService';
-import { prisma } from '@/lib/prisma';
+import { createPersistedCorporateAccount } from '@/lib/corporatePersistence';
 import { applyCorsHeaders, signUserToken } from '@/lib/serverAuth';
 import {
     enforceRateLimit,
@@ -82,18 +81,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             });
         }
 
-        // Check if an account already exists with this email
-        const existing = corporateService.getAccount(cleanEmail);
-        if (existing) {
-            return res.status(409).json({
-                success: false,
-                message: 'A corporate account with this business email already exists',
-            });
-        }
-
         const hashedPassword = await bcrypt.hash(password, 12);
 
-        const { account, wallet, policy, adminMember } = corporateService.createAccount({
+        const created = await createPersistedCorporateAccount({
             companyName: cleanCompanyName.slice(0, 120),
             businessEmail: cleanEmail,
             phone: cleanPhone,
@@ -103,45 +93,27 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             city: typeof city === 'string' && city.trim() ? city.trim().slice(0, 64) : 'Nairobi',
             country: typeof country === 'string' && country.trim() ? country.trim().slice(0, 64) : 'Kenya',
             adminName: cleanAdminName.slice(0, 120),
+            hashedPassword,
+            rawPassword: password,
         });
 
-        // Persist password hash securely (never returned in response)
-        corporateService.setAdminPasswordHash(account.id, hashedPassword);
-
-        // Best-effort persist corporate admin user into Prisma if DB client is active
-        let authUserId = adminMember.id;
-        try {
-            if (prisma?.user?.findFirst && prisma?.user?.create) {
-                const existingUser = await prisma.user.findFirst({
-                    where: { OR: [{ email: cleanEmail }, { phone: cleanPhone }] },
-                    select: { id: true },
-                });
-                if (!existingUser) {
-                    const createdUser = await prisma.user.create({
-                        data: {
-                            email: cleanEmail,
-                            phone: cleanPhone,
-                            password: hashedPassword,
-                            fullName: cleanAdminName.slice(0, 120),
-                            role: 'PASSENGER',
-                            city: account.city,
-                        },
-                    });
-                    authUserId = createdUser.id;
-                    corporateService.updateMember(adminMember.id, { userId: createdUser.id });
-                }
-            }
-        } catch (dbErr) {
-            console.warn('Corporate admin Prisma sync skipped:', (dbErr as any)?.message);
+        if (created.conflict) {
+            return res.status(409).json({
+                success: false,
+                message: created.conflict,
+            });
         }
 
-        // Issue cryptographically signed corporate session token (never platform ADMIN role)
+        const { account, wallet, policy, adminMember, authUserId } = created;
+
+        // Issue cryptographically signed corporate session token scoped to this orgId
         const token = signUserToken({
             sub: authUserId,
             id: authUserId,
             email: account.businessEmail,
             role: 'CORPORATE_ADMIN',
             phone: account.phone,
+            orgId: account.id,
         });
 
         return res.status(201).json({

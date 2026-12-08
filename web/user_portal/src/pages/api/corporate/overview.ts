@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { corporateService } from '@/lib/corporateService';
-import { requireAuth } from '@/lib/serverAuth';
+import { getPersistedOverview } from '@/lib/corporatePersistence';
+import { authorizeCorporateAccess, requireAuth } from '@/lib/serverAuth';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
     if (req.method !== 'GET') {
@@ -10,18 +10,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const caller = requireAuth(req, res);
     if (!caller) return;
 
-    try {
-        const { orgId } = req.query;
-        const targetOrgId = (typeof orgId === 'string' && orgId) ? orgId : 'corp-nexus-tech-01';
+    const targetOrgId = authorizeCorporateAccess(caller, req, res);
+    if (!targetOrgId) return;
 
-        const stats = corporateService.getOverviewStats(targetOrgId);
+    try {
+        const stats = await getPersistedOverview(targetOrgId);
         if (!stats.account) {
             return res.status(404).json({ success: false, message: 'Corporate account not found' });
         }
 
         return res.status(200).json({
             success: true,
-            data: stats
+            data: stats,
         });
     } catch (error: any) {
         console.error('Error fetching corporate overview:', error);
