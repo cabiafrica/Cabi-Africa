@@ -161,7 +161,7 @@ void main() {
         (_) async => AuthResult(
           isSignedIn: true,
           token: 'stored-token',
-          user: {'id': 'driver-123'},
+          user: {'id': 'driver-123', 'role': 'DRIVER'},
         ),
       );
 
@@ -171,6 +171,38 @@ void main() {
       final state = container.read(authProvider);
       expect(state, isA<Authenticated>());
       expect((state as Authenticated).token, 'stored-token');
+      container.dispose();
+    });
+
+    test('tryAutoLogin clears token and rejects non-driver roles', () async {
+      when(() => mockStorage.read(
+            key: 'jwt_token',
+            iOptions: any(named: 'iOptions'),
+            aOptions: any(named: 'aOptions'),
+            lOptions: any(named: 'lOptions'),
+            wOptions: any(named: 'wOptions'),
+            mOptions: any(named: 'mOptions'),
+          )).thenAnswer((_) async => 'passenger-token');
+      when(() => mockAuthService.getMe('passenger-token')).thenAnswer(
+        (_) async => AuthResult(
+          isSignedIn: true,
+          token: 'passenger-token',
+          user: {'id': 'pax-123', 'role': 'PASSENGER'},
+        ),
+      );
+
+      final container = createContainer();
+      await container.read(authProvider.notifier).tryAutoLogin();
+
+      expect(container.read(authProvider), isA<Unauthenticated>());
+      verify(() => mockStorage.delete(
+            key: 'jwt_token',
+            iOptions: any(named: 'iOptions'),
+            aOptions: any(named: 'aOptions'),
+            lOptions: any(named: 'lOptions'),
+            wOptions: any(named: 'wOptions'),
+            mOptions: any(named: 'mOptions'),
+          )).called(1);
       container.dispose();
     });
   });
