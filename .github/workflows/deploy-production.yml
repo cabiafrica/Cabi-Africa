@@ -14,6 +14,11 @@ on:
         required: false
         type: boolean
         default: false
+      sync_env_only:
+        description: 'Sync SMTP/SMS secrets to droplet .env and restart auth-gateway & user-portal without rebuilding images'
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: deploy-production
@@ -124,12 +129,24 @@ jobs:
 
       - name: Deploy to DigitalOcean Droplet
         uses: appleboy/ssh-action@v1.0.3
+        env:
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_SECURE: ${{ secrets.SMTP_SECURE }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          AT_USERNAME: ${{ secrets.AT_USERNAME }}
+          AT_API_KEY: ${{ secrets.AT_API_KEY }}
+          AT_SENDER_ID: ${{ secrets.AT_SENDER_ID }}
+          SYNC_ENV_ONLY: ${{ github.event.inputs.sync_env_only || 'false' }}
         with:
           host: ${{ secrets.DROPLET_HOST }}
           username: ${{ secrets.DROPLET_USER || 'deploy' }}
           key: ${{ secrets.DROPLET_SSH_KEY || secrets.DO_SSH_KEY }}
           timeout: 90m
           command_timeout: 90m
+          envs: SMTP_HOST,SMTP_PORT,SMTP_SECURE,SMTP_USER,SMTP_PASS,SMTP_FROM,AT_USERNAME,AT_API_KEY,AT_SENDER_ID,SYNC_ENV_ONLY
           script: |
             set -euo pipefail
             export DOCKER_BUILDKIT=1
@@ -144,40 +161,100 @@ jobs:
             exec 9>/tmp/cabi-deploy.lock
             flock -x -w 300 9
             cd /opt/cabi-africa
+            # Sync any non-empty SMTP / Africa's Talking GitHub Secrets into /opt/cabi-africa/.env without echoing secret values
+            ENV_UPDATED=$(python3 - <<'PY'
+            import os
+            from pathlib import Path
+
+            keys = [
+                'SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURE', 'SMTP_USER', 'SMTP_PASS', 'SMTP_FROM',
+                'AT_USERNAME', 'AT_API_KEY', 'AT_SENDER_ID',
+            ]
+            incoming = {k: os.environ.get(k, '').strip() for k in keys if os.environ.get(k, '').strip()}
+            if not incoming:
+                print('false')
+                raise SystemExit(0)
+
+            env_path = Path('/opt/cabi-africa/.env')
+            lines = env_path.read_text(encoding='utf-8').splitlines() if env_path.exists() else []
+
+            def format_val(v: str) -> str:
+                if "'" not in v:
+                    return f"'{v}'"
+                escaped = v.replace('\\', '\\\\').replace('"', '\\"').replace('$', '$$')
+                return f'"{escaped}"'
+
+            out = []
+            seen = set()
+            for line in lines:
+                stripped = line.strip()
+                matched = None
+                if stripped and not stripped.startswith('#') and '=' in stripped:
+                    k = stripped.split('=', 1)[0].strip()
+                    if k in incoming:
+                        matched = k
+                if matched:
+                    out.append(f'{matched}={format_val(incoming[matched])}')
+                    seen.add(matched)
+                else:
+                    out.append(line)
+
+            for k, v in incoming.items():
+                if k not in seen:
+                    out.append(f'{k}={format_val(v)}')
+
+            tmp_path = env_path.with_suffix('.env.tmp')
+            tmp_path.write_text('\n'.join(out) + '\n', encoding='utf-8')
+            os.chmod(tmp_path, 0o600)
+            os.replace(tmp_path, env_path)
+            print('true:' + ','.join(sorted(incoming.keys())))
+            PY
+            )
+            echo "Notification secret sync result: ${ENV_UPDATED}"
+
             # Only compare against the last SUCCESSFULLY deployed SHA (not git HEAD) so interrupted builds never skip service rebuilds
             PREV_SHA=$(cat /opt/cabi-africa/.last-deployed-sha 2>/dev/null || echo "")
             git fetch origin main
             git reset --hard origin/main
             TARGET_SHA=$(git rev-parse HEAD)
             chmod -R 755 /opt/cabi-africa/web/user_portal/public/downloads
+            SAME_SHA=false
             CHANGED_FILES=""
-            if [ -n "$PREV_SHA" ] && [ "$PREV_SHA" != "$TARGET_SHA" ]; then
+            if [ -n "$PREV_SHA" ] && [ "$PREV_SHA" = "$TARGET_SHA" ]; then
+              SAME_SHA=true
+            elif [ -n "$PREV_SHA" ]; then
               CHANGED_FILES=$(git diff --name-only "$PREV_SHA" "$TARGET_SHA" 2>/dev/null || true)
             fi
-            echo "Deploying $TARGET_SHA (last successful deploy: ${PREV_SHA:-<none>})"
-            echo "Changed files since last successful deploy:"
-            echo "${CHANGED_FILES:-<full-build-fallback>}"
+            echo "Deploying $TARGET_SHA (last successful deploy: ${PREV_SHA:-<none>}, sync_env_only=${SYNC_ENV_ONLY:-false})"
+            if [ "$SAME_SHA" = "true" ]; then
+              echo "No new commits since last successful deploy."
+            else
+              echo "Changed files since last successful deploy:"
+              echo "${CHANGED_FILES:-<full-build-fallback>}"
+            fi
 
             BUILD_SERVICES=()
-            SHARED_BACKEND=false
-            if [ -z "$CHANGED_FILES" ] || echo "$CHANGED_FILES" | grep -Eq '^(package\.json|package-lock\.json|tsconfig\.base\.json|Dockerfile\.backend|libs/)'; then
-              SHARED_BACKEND=true
-            fi
-
-            # Build auth-gateway first when needed so backend services share cached npm ci + prisma layers
-            for svc in auth-gateway dispatch-service verification-service referral-service sacco-service; do
-              if [ "$SHARED_BACKEND" = "true" ] || echo "$CHANGED_FILES" | grep -Eq "^(${svc}|backend/${svc})/"; then
-                BUILD_SERVICES+=("$svc")
+            if [ "${SYNC_ENV_ONLY:-false}" != "true" ] && [ "$SAME_SHA" != "true" ]; then
+              SHARED_BACKEND=false
+              if [ -z "$CHANGED_FILES" ] || echo "$CHANGED_FILES" | grep -Eq '^(package\.json|package-lock\.json|tsconfig\.base\.json|Dockerfile\.backend|libs/)'; then
+                SHARED_BACKEND=true
               fi
-            done
-            if [ -z "$CHANGED_FILES" ] || echo "$CHANGED_FILES" | grep -Eq '^(web/user_portal/|libs/|package\.json|package-lock\.json|tsconfig\.base\.json)'; then
-              BUILD_SERVICES+=("user-portal")
-            fi
-            if [ -z "$CHANGED_FILES" ] || echo "$CHANGED_FILES" | grep -Eq '^(web/admin_panel/|libs/|package\.json|package-lock\.json|tsconfig\.base\.json)'; then
-              BUILD_SERVICES+=("admin-panel")
-            fi
-            if [ -z "$CHANGED_FILES" ] || echo "$CHANGED_FILES" | grep -Eq '^(web/dispatch_panel/|libs/|package\.json|package-lock\.json|tsconfig\.base\.json)'; then
-              BUILD_SERVICES+=("dispatch-panel")
+
+              # Build auth-gateway first when needed so backend services share cached npm ci + prisma layers
+              for svc in auth-gateway dispatch-service verification-service referral-service sacco-service; do
+                if [ "$SHARED_BACKEND" = "true" ] || echo "$CHANGED_FILES" | grep -Eq "^(${svc}|backend/${svc})/"; then
+                  BUILD_SERVICES+=("$svc")
+                fi
+              done
+              if [ -z "$CHANGED_FILES" ] || echo "$CHANGED_FILES" | grep -Eq '^(web/user_portal/|libs/|package\.json|package-lock\.json|tsconfig\.base\.json)'; then
+                BUILD_SERVICES+=("user-portal")
+              fi
+              if [ -z "$CHANGED_FILES" ] || echo "$CHANGED_FILES" | grep -Eq '^(web/admin_panel/|libs/|package\.json|package-lock\.json|tsconfig\.base\.json)'; then
+                BUILD_SERVICES+=("admin-panel")
+              fi
+              if [ -z "$CHANGED_FILES" ] || echo "$CHANGED_FILES" | grep -Eq '^(web/dispatch_panel/|libs/|package\.json|package-lock\.json|tsconfig\.base\.json)'; then
+                BUILD_SERVICES+=("dispatch-panel")
+              fi
             fi
 
             echo "Services selected for Docker build: ${BUILD_SERVICES[*]:-none}"
@@ -189,6 +266,10 @@ jobs:
             done
             # Clean up dead/orphaned temporary containers from any interrupted builds
             docker container prune -f || true
+            if [ "${SYNC_ENV_ONLY:-false}" = "true" ] || [[ "$ENV_UPDATED" == true:* ]]; then
+              echo "=== Recreating auth-gateway & user-portal to apply updated SMTP/SMS .env ==="
+              docker compose up -d --no-build --no-deps --force-recreate auth-gateway user-portal
+            fi
             docker compose up -d --no-build --remove-orphans
             docker compose up -d --force-recreate caddy
             docker compose exec -T auth-gateway npx prisma migrate deploy --schema=libs/backend/database/prisma/schema.prisma || echo "Prisma migrations already deployed by workflow"

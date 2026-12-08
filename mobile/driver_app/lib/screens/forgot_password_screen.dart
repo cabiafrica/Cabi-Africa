@@ -353,6 +353,16 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             style: GoogleFonts.inter(fontSize: 13.5, color: textSecondary, height: 1.5),
             textAlign: TextAlign.center,
           ),
+          const SizedBox(height: 10),
+          Text(
+            'Didn\'t receive it? Check your Spam/Junk folder or confirm you entered the exact email or phone registered on your account.',
+            style: GoogleFonts.inter(
+              fontSize: 12,
+              color: textSecondary.withValues(alpha: 0.8),
+              height: 1.45,
+            ),
+            textAlign: TextAlign.center,
+          ),
           const SizedBox(height: 24),
           Container(
             width: double.infinity,
