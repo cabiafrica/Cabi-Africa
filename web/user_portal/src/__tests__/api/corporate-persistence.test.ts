@@ -447,6 +447,8 @@ describe('Corporate Portal PostgreSQL Persistence & Tenant Isolation', () => {
     );
     expect(inviteRes.statusCode).toBe(201);
     expect(inviteRes.body.data.inviteUrl).toMatch(/^https:\/\/cabi\.africa\/corporate\/join\?token=/);
+    expect(inviteRes.body.data.member.department).toBe('Engineering');
+    expect(inviteRes.body.data.invite.department).toBe('Engineering');
     const inviteToken = inviteRes.body.data.invite.token;
 
     // GET invite masks phone

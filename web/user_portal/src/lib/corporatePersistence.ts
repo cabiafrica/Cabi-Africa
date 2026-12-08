@@ -527,16 +527,29 @@ export async function invitePersistedMember(params: {
             });
             if (acct) {
                 const meta = await readSettingJson<CorporateMeta>(`corp:meta:${acct.id}`);
+                const deptName = (params.department || 'General').trim().slice(0, 80) || 'General';
                 let costCenter = acct.costCenters.find(
-                    (c: any) => c.name.toLowerCase() === (params.department || 'General').trim().toLowerCase()
-                ) || acct.costCenters[0];
+                    (c: any) => c.name.trim().toLowerCase() === deptName.toLowerCase()
+                );
 
                 if (!costCenter) {
+                    const existingCodes = new Set(
+                        acct.costCenters.map((c: any) => String(c.code || '').toUpperCase())
+                    );
+                    const baseCode =
+                        deptName
+                            .toUpperCase()
+                            .replace(/[^A-Z0-9]+/g, '')
+                            .slice(0, 6) || 'DEPT';
+                    const uniqueCode = existingCodes.has(baseCode)
+                        ? `${baseCode.slice(0, 4)}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`
+                        : baseCode;
+
                     costCenter = await prisma.corporateCostCenter.create({
                         data: {
                             corporateAccountId: acct.id,
-                            code: 'GEN',
-                            name: params.department || 'General',
+                            code: uniqueCode,
+                            name: deptName,
                             monthlyBudget: 250000,
                         },
                     });
@@ -588,12 +601,15 @@ export async function invitePersistedMember(params: {
 
                 const baseUrl = (params.inviteOrigin || process.env.NEXT_PUBLIC_SITE_URL || 'https://cabi.africa').replace(/\/+$/, '');
                 const inviteUrl = `${baseUrl}/corporate/join?token=${token}`;
-                await sendEmailMessage({
+                // Dispatch invite email asynchronously so slow SMTP never blocks the API response
+                void sendEmailMessage({
                     to: cleanEmail,
                     subject: `You're invited to join ${accountObj.companyName} on CABI for Business`,
                     text: `${params.invitedBy} invited you to join ${accountObj.companyName} on CABI for Business. Accept here: ${inviteUrl}`,
                     html: `<div style="font-family:Inter,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#131313;color:#f4f2ec;border-radius:10px;border:1px solid rgba(212,175,55,0.35);"><h2 style="color:#D4AF37;margin:0 0 12px;">CABI for Business Invitation</h2><p style="color:#d0c5af;font-size:14px;">${params.invitedBy} invited you to join <strong>${accountObj.companyName}</strong> (${costCenter.name}).</p><p style="text-align:center;margin:20px 0;"><a href="${inviteUrl}" style="display:inline-block;background:#D4AF37;color:#141000;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:800;">Accept Invitation</a></p></div>`,
-                }).catch(() => undefined);
+                }).catch((err: any) => {
+                    console.warn('Corporate invite email delivery skipped:', err?.message || err);
+                });
 
                 return { member: mapDbMember(emp, meta?.adminUserId), invite };
             }
