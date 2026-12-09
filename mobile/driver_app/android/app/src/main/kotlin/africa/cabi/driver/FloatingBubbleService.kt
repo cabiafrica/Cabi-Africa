@@ -1,5 +1,6 @@
 package africa.cabi.driver
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,6 +8,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -25,6 +27,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import kotlin.math.abs
 
 class FloatingBubbleService : Service() {
@@ -42,6 +45,13 @@ class FloatingBubbleService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        // Android 14+ requires fine/coarse location permission before starting a location foreground service
+        val hasFine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!hasFine && !hasCoarse) {
+            stopSelf()
+            return
+        }
         instance = this
         startInForeground()
         showFloatingBubble()
@@ -53,10 +63,10 @@ class FloatingBubbleService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "CABI Driver Online Overlay",
+                "CABI Drive Active Trip Location",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Shows floating shortcut while CABI Driver is active and online"
+                description = "Shares live GPS location for nearby dispatch matching and active trip tracking while you are online"
                 setShowBadge(false)
             }
             notificationManager.createNotificationChannel(channel)
@@ -73,20 +83,20 @@ class FloatingBubbleService : Service() {
         )
 
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("CABI Driver is Online")
-            .setContentText("Tap floating icon to return to driver app")
+            .setContentTitle("CABI Drive is Online")
+            .setContentText("Sharing live GPS for trip dispatch & navigation. Tap to return.")
             .setSmallIcon(android.R.drawable.ic_dialog_map)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ServiceCompat.startForeground(
                 this,
                 NOTIFICATION_ID,
                 notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
             )
         } else {
             startForeground(NOTIFICATION_ID, notification)

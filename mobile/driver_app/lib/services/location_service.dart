@@ -83,11 +83,22 @@ class LocationService {
     // Cancel existing stream if any
     await _positionStreamSubscription?.cancel();
 
-    // Start stream
-    const locationSettings = LocationSettings(
-      accuracy: LocationAccuracy.high,
-      distanceFilter: 10, // Update every 10 meters
-    );
+    // Start stream with Android foreground location notification so live GPS continues while navigating
+    final LocationSettings locationSettings = !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+        ? AndroidSettings(
+            accuracy: LocationAccuracy.high,
+            distanceFilter: 10,
+            intervalDuration: const Duration(seconds: 5),
+            foregroundNotificationConfig: const ForegroundNotificationConfig(
+              notificationTitle: 'CABI Drive — Active Trip Tracking',
+              notificationText: 'Sharing live GPS location for dispatch and passenger safety.',
+              enableWakeLock: true,
+            ),
+          )
+        : const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            distanceFilter: 10, // Update every 10 meters
+          );
 
     _positionStreamSubscription =
         Geolocator.getPositionStream(locationSettings: locationSettings)
