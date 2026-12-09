@@ -18,7 +18,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return res.status(405).json({ message: 'Method not allowed' });
     }
 
-    const { pickupLocation, dropoffLocation, vehicleType, fare, passengerId, verification, requestedFor } = req.body ?? {};
+    const { pickupLocation, dropoffLocation, vehicleType, fare, passengerId, verification, requestedFor, paymentMethod } = req.body ?? {};
+    const normalizedPaymentMethod = ['CASH', 'WALLET', 'CORPORATE'].includes(String(paymentMethod || 'CASH').toUpperCase())
+        ? String(paymentMethod || 'CASH').toUpperCase()
+        : 'CASH';
     const caller = extractCallerUser(req);
 
     let hasValidVerification = false;
@@ -112,6 +115,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
                 dropoffLocation,
                 vehicleType: normalizeVehicleType(vehicleType),
                 fare: numericFare,
+                paymentMethod: normalizedPaymentMethod,
                 isVerifiedPassenger: true,
                 verificationMethod: verification?.method || 'PHONE_OTP',
             }),
@@ -159,6 +163,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
                     requestedVehicleType: normalizeVehicleType(vehicleType),
                     matchingStartedAt: new Date(),
                     fare: numericFare,
+                    paymentMethod: normalizedPaymentMethod,
+                    paymentStatus: 'PENDING',
                     distance: 0,
                     duration: 0,
                 },

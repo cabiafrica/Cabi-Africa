@@ -635,8 +635,61 @@ extension _HomeScreenLogic on _HomeScreenState {
     return null;
   }
 
+  Future<void> _fetchServerFareEstimates() async {
+    final pickup = _pickupLocation ?? _passengerLocation;
+    final dropoff = _dropoffLocation;
+    if (dropoff == null) return;
+
+    final estimateData = await ref.read(rideServiceProvider).estimateFares(
+      pickupLat: pickup.latitude,
+      pickupLng: pickup.longitude,
+      dropoffLat: dropoff.latitude,
+      dropoffLng: dropoff.longitude,
+      pickupAddress: _pickupAddress,
+      dropoffAddress: _destination,
+    );
+    if (estimateData == null || !mounted) return;
+
+    final Map<String, int> updatedPrices = {};
+    final estimates = estimateData['estimates'];
+    if (estimates is List) {
+      for (final item in estimates) {
+        if (item is! Map) continue;
+        final rawId = (item['id'] ?? '').toString().toLowerCase();
+        final catKey = (item['categoryKey'] ?? '').toString().toUpperCase();
+        final price = (item['price'] as num?)?.round();
+        if (price == null || price <= 0) continue;
+
+        if (catKey == 'BODA' || rawId.contains('boda')) {
+          updatedPrices['boda'] = price;
+        } else if (catKey == 'STANDARD' || rawId.contains('cabigo') || rawId == 'standard') {
+          updatedPrices['standard'] = price;
+        } else if (catKey == 'PREMIUM' || rawId.contains('exec') || rawId.contains('comfort') || rawId.contains('premium')) {
+          updatedPrices['comfort'] = price;
+          updatedPrices['lux'] = price;
+        } else if (catKey == 'XL' || rawId.contains('xl')) {
+          updatedPrices['xl'] = price;
+          updatedPrices['lux'] = price;
+        } else if (catKey == 'BASIC' || rawId.contains('basic')) {
+          updatedPrices['lite'] = price;
+        }
+      }
+    }
+
+    final traj = estimateData['trajectory'];
+    final distKm = (traj is Map ? (traj['distanceKm'] as num?)?.toDouble() : null);
+    final durMin = (traj is Map ? (traj['durationMin'] as num?)?.round() : null);
+
+    _updateState(() {
+      if (updatedPrices.isNotEmpty) _serverTierPrices = updatedPrices;
+      if (distKm != null && distKm > 0) _distanceKm = distKm;
+      if (durMin != null && durMin > 0) _estimatedDurationMin = durMin;
+    });
+  }
+
   Future<void> _fetchRoadRoute() async {
     if (_pickupLocation == null || _dropoffLocation == null) return;
+    _fetchServerFareEstimates();
 
     try {
       final uri = Uri.parse('https://router.project-osrm.org/route/v1/driving/'
@@ -948,6 +1001,8 @@ extension _HomeScreenLogic on _HomeScreenState {
         vehicleType: _selectedVehicleType,
         isVerifiedPassenger: true,
         verificationMethod: methodCode,
+        paymentMethod: _selectedPaymentMethod,
+        fare: (_serverTierPrices[_selectedVehicleId ?? 'standard'] ?? 0).toDouble(),
       );
 
       if (ride['id'] != 'mock-ride-id') {

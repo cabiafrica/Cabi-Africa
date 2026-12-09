@@ -42,12 +42,14 @@ class LocationService {
     _socket?.onConnect((_) {
       debugPrint('Location Socket connected: ${_socket?.id}');
       if (_driverId != null) {
+        _socket?.emit('driverJoinRoom', _driverId);
         _socket?.emit('driverGoOnline', _driverId);
       }
     });
     _socket?.onReconnect((_) {
       debugPrint('Location Socket reconnected: ${_socket?.id}');
       if (_driverId != null) {
+        _socket?.emit('driverJoinRoom', _driverId);
         _socket?.emit('driverGoOnline', _driverId);
       }
     });

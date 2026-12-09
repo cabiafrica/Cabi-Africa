@@ -1,18 +1,27 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../config/app_config.dart';
+import 'auth_service.dart';
 
 class PassengerReferralService {
   String get baseUrl => AppConfig.referralApiUrl;
+  final AuthService _authService = AuthService();
+
+  Future<Map<String, String>> _authHeaders() async {
+    final token = await _authService.getToken();
+    return {
+      'Content-Type': 'application/json',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
+  }
 
   // Get the passenger's own referral code to share
   Future<String?> getReferralCode(String userId) async {
     try {
-      // Logic to get user profile or specific referral endpoint
-      // Assuming GET /referral/code?userId=... or fetching from user profile
-      // For now, let's assume we fetch it from the API
+      final headers = await _authHeaders();
       final response = await http.get(
         Uri.parse('$baseUrl/admin/referral/code?userId=$userId'),
+        headers: headers,
       );
 
       if (response.statusCode == 200) {
@@ -29,9 +38,10 @@ class PassengerReferralService {
   Future<Map<String, dynamic>> applyReferralCode(
       String userId, String code, {String? deviceId, String? imeiHash}) async {
     try {
+      final headers = await _authHeaders();
       final response = await http.post(
         Uri.parse('$baseUrl/admin/referral/apply'),
-        headers: {'Content-Type': 'application/json'},
+        headers: headers,
         body: jsonEncode({
           'userId': userId,
           'code': code,
@@ -57,8 +67,13 @@ class PassengerReferralService {
 
   Future<Map<String, dynamic>> getReferralHistory(String userId) async {
     try {
+      final headers = await _authHeaders();
+      if (!headers.containsKey('Authorization')) {
+        return {'totalEarned': 0, 'pendingEscrow': 0, 'history': []};
+      }
       final response = await http.get(
         Uri.parse('$baseUrl/admin/referral/passenger/commissions?userId=$userId'),
+        headers: headers,
       );
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);

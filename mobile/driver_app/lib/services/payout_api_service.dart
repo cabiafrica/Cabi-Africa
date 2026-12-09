@@ -48,11 +48,14 @@ class PayoutApiService {
     return 0.0;
   }
 
-  /// Calls the backend to request a new payout.
-  Future<PayoutDto> requestPayout(RequestPayoutDto request) async {
+  /// Calls the backend to request a new payout with JWT authentication.
+  Future<PayoutDto> requestPayout(RequestPayoutDto request, {String? token}) async {
     final response = await _dio.post(
       '/payouts/request',
       data: request.toJson(),
+      options: token != null && token.isNotEmpty
+          ? Options(headers: {'Authorization': 'Bearer $token'})
+          : null,
     );
     return PayoutDto.fromJson(response.data);
   }

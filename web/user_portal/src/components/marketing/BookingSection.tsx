@@ -208,6 +208,7 @@ export default function BookingSection() {
     const [requestForOther, setRequestForOther] = useState(false);
     const [recipientName, setRecipientName] = useState('');
     const [recipientPhone, setRecipientPhone] = useState('');
+    const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'WALLET' | 'CORPORATE'>('CASH');
 
     useEffect(() => {
         setMounted(true);
@@ -617,6 +618,7 @@ export default function BookingSection() {
                     },
                     vehicleType: vehicle.name,
                     fare: vehicle.price,
+                    paymentMethod,
                     passengerId: user?.id,
                     requestedFor: requestForOther
                         ? { name: recipientName.trim(), phone: recipientPhone.trim() }
@@ -777,7 +779,7 @@ export default function BookingSection() {
     if (!mounted) return null;
 
     return (
-        <section id="booking-section" className="relative z-20 mt-4 lg:mt-6 px-4 lg:px-6 mb-16 sm:mb-24">
+        <section id="booking-section" className="relative z-20 mt-4 lg:mt-6 px-4 lg:px-6 mb-24 sm:mb-28 pb-12">
             <div className="container mx-auto max-w-7xl">
                 {/* Main Card with 3px radius and golden accent border */}
                 <div className="relative bg-white/95 dark:bg-[#0c0e14]/95 backdrop-blur-xl rounded-[3px] p-5 sm:p-7 lg:p-9 border border-slate-200 dark:border-white/10 shadow-2xl transition-all duration-300">
@@ -1141,6 +1143,35 @@ export default function BookingSection() {
                                             />
                                         </div>
                                     )}
+                                </div>
+
+                                {/* Payment Method Selector */}
+                                <div className="space-y-1.5">
+                                    <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                                        Payment Method
+                                    </label>
+                                    <div className="grid grid-cols-3 gap-2">
+                                        {(
+                                            [
+                                                { id: 'CASH', label: 'Cash' },
+                                                { id: 'WALLET', label: 'Wallet' },
+                                                { id: 'CORPORATE', label: 'Corporate' },
+                                            ] as const
+                                        ).map((pm) => (
+                                            <button
+                                                key={pm.id}
+                                                type="button"
+                                                onClick={() => setPaymentMethod(pm.id)}
+                                                className={`py-2 px-3 rounded-[3px] text-xs font-bold uppercase tracking-wider border transition-all cursor-pointer ${
+                                                    paymentMethod === pm.id
+                                                        ? 'bg-amber-500/15 border-amber-500 text-amber-600 dark:text-amber-400'
+                                                        : 'bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-600 dark:text-white/60 hover:border-amber-500/40'
+                                                }`}
+                                            >
+                                                {pm.label}
+                                            </button>
+                                        ))}
+                                    </div>
                                 </div>
 
                                 {bookingError && (

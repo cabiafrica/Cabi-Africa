@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { dispatchApiClient } from '../../services/dispatchApiClient';
 import {
   Box,
 
@@ -132,14 +133,11 @@ export function JobActivitiesDashboard() {
   const fetchRides = async () => {
     try {
       setLoading(true);
-      const response = await fetch('/api/rides', {
-        headers: {
-          Authorization: `Bearer ${localStorage.getItem('authToken')}`,
-        },
-      });
-      const data = await response.json();
+      setError(null);
+      const response = await dispatchApiClient.get('/rides/admin/all');
+      const data = response.data;
 
-      const rawRides = Array.isArray(data) ? data : (data.rides || []);
+      const rawRides = Array.isArray(data) ? data : (data?.data || data?.rides || []);
 
       // Map raw data to UI friendly format
       const mappedRides = rawRides.map((r: any) => ({

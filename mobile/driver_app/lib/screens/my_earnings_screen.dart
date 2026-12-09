@@ -1,9 +1,11 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+import '../config/app_config.dart';
 
 // Import the new screen
 import 'weekly_statements_screen.dart';
-
-// --- MOCK MODELS AND SERVICES FOR DEMONSTRATION ---
 
 class EarningsSummary {
   final double tripEarnings;
@@ -70,65 +72,104 @@ class EarningsData {
 }
 
 class EarningsService {
-  Future<EarningsData> fetchMyEarnings() async {
-    debugPrint("Fetching earnings from mock service...");
-    await Future.delayed(const Duration(seconds: 1));
-    // In a real app, this would make an HTTP GET request to `/api/earnings/my-summary`
-    final mockApiResponse = {
-      "summary": {
-        "today": {
-          "tripEarnings": 75.50,
-          "commissionEarnings": 10.00,
-          "total": 85.50,
-        },
-        "thisWeek": {
-          "tripEarnings": 450.25,
-          "commissionEarnings": 55.75,
-          "total": 506.00,
-        },
-        "thisMonth": {
-          "tripEarnings": 1890.80,
-          "commissionEarnings": 210.50,
-          "total": 2101.30,
-        },
-      },
-      "recentTransactions": [
-        {
-          "id": "txn-1",
-          "date": "2024-08-22T14:30:00Z",
-          "type": "Trip Fare",
-          "amount": 22.50,
-          "description": "Trip to Downtown",
-        },
-        {
-          "id": "txn-2",
-          "date": "2024-08-22T11:00:00Z",
-          "type": "Trip Fare",
-          "amount": 15.75,
-          "description": "Trip to Airport",
-        },
-        {
-          "id": "txn-3",
-          "date": "2024-08-21T18:00:00Z",
-          "type": "Commission",
-          "amount": 5.00,
-          "description": "Referral bonus from Jane D.",
-        },
-        {
-          "id": "txn-4",
-          "date": "2024-08-21T10:00:00Z",
-          "type": "Trip Fare",
-          "amount": 37.25,
-          "description": "Trip to North Suburbs",
-        },
-      ],
+  final FlutterSecureStorage _storage = const FlutterSecureStorage();
+
+  Future<Map<String, String>> _authHeaders() async {
+    final token = await _storage.read(key: 'jwt_token');
+    return {
+      'Content-Type': 'application/json',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
     };
-    return EarningsData.fromJson(mockApiResponse);
+  }
+
+  Future<Map<String, dynamic>> _fetchPeriod(String period, Map<String, String> headers) async {
+    try {
+      final res = await http
+          .get(
+            Uri.parse('${AppConfig.authApiUrl}/earnings/history?period=$period'),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 12));
+      if (res.statusCode == 200 && res.body.isNotEmpty) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map<String, dynamic>) return decoded;
+      }
+    } catch (e) {
+      debugPrint('Error fetching $period earnings: $e');
+    }
+    return {'totalEarnings': 0.0, 'transactions': []};
+  }
+
+  Future<EarningsData> fetchMyEarnings() async {
+    final headers = await _authHeaders();
+    final results = await Future.wait([
+      _fetchPeriod('TODAY', headers),
+      _fetchPeriod('WEEK', headers),
+      _fetchPeriod('MONTH', headers),
+    ]);
+
+    EarningsSummary toSummary(Map<String, dynamic> data) {
+      final total = (data['totalEarnings'] as num?)?.toDouble() ?? 0.0;
+      double commissionTotal = 0.0;
+      final txs = data['transactions'];
+      if (txs is List) {
+        for (final tx in txs) {
+          if (tx is Map && (tx['type']?.toString().toUpperCase() == 'COMMISSION')) {
+            commissionTotal += ((tx['amount'] as num?)?.toDouble() ?? 0.0).abs();
+          }
+        }
+      }
+      return EarningsSummary(
+        tripEarnings: total,
+        commissionEarnings: commissionTotal,
+        total: total,
+      );
+    }
+
+    final rawTxs = (results[1]['transactions'] as List?) ?? [];
+    final recentTxs = rawTxs
+        .whereType<Map>()
+        .map((t) => Transaction(
+              id: (t['id'] ?? '').toString(),
+              date: (t['date'] ?? '').toString(),
+              type: (t['type'] ?? 'TRANSACTION').toString(),
+              amount: (t['amount'] as num?)?.toDouble() ?? 0.0,
+              description: (t['description'] ?? t['type'] ?? 'Wallet Entry').toString(),
+            ))
+        .toList();
+
+    return EarningsData(
+      summary: {
+        'today': toSummary(results[0]),
+        'thisWeek': toSummary(results[1]),
+        'thisMonth': toSummary(results[2]),
+      },
+      recentTransactions: recentTxs,
+    );
   }
 
   Future<void> requestPayout(double amount) async {
-    debugPrint("Requesting payout of KES $amount...");
-    await Future.delayed(const Duration(seconds: 1));
+    if (amount < 50) {
+      throw Exception('Minimum payout request is KES 50.00.');
+    }
+    final headers = await _authHeaders();
+    final res = await http
+        .post(
+          Uri.parse('${AppConfig.authApiUrl}/payouts/request'),
+          headers: headers,
+          body: jsonEncode({'amount': amount}),
+        )
+        .timeout(const Duration(seconds: 15));
+    if (res.statusCode != 200 && res.statusCode != 201) {
+      String msg = 'Payout request failed (${res.statusCode}).';
+      try {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['message'] != null) {
+          msg = decoded['message'].toString();
+        }
+      } catch (_) {}
+      throw Exception(msg);
+    }
   }
 }
 
@@ -308,11 +349,21 @@ class _MyEarningsScreenState extends State<MyEarningsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Submitting your payout request...')),
       );
-      await _earningsService.requestPayout(amount);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Payout request submitted successfully!')),
-      );
+      try {
+        await _earningsService.requestPayout(amount);
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Payout request submitted successfully!')),
+        );
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceFirst('Exception: ', '')),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
     }
   }
 

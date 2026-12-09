@@ -221,6 +221,15 @@ function App() {
                     : Array.isArray(ridesRes.data?.data)
                     ? ridesRes.data.data
                     : [];
+                const normalizeDispatchStatus = (raw?: string): 'pending' | 'assigned' | 'in-progress' | 'completed' | 'cancelled' => {
+                    const s = String(raw || 'REQUESTED').toUpperCase();
+                    if (s === 'REQUESTED' || s === 'MATCHING' || s === 'PENDING') return 'pending';
+                    if (s === 'DRIVER_ASSIGNED' || s === 'DRIVER_ARRIVED' || s === 'ASSIGNED' || s === 'ACCEPTED') return 'assigned';
+                    if (s === 'IN_PROGRESS' || s === 'IN-PROGRESS' || s === 'STARTED') return 'in-progress';
+                    if (s === 'COMPLETED') return 'completed';
+                    if (s === 'CANCELLED' || s === 'CANCELED') return 'cancelled';
+                    return 'pending';
+                };
                 const mappedRides = rawRides.map((r: any) => ({
                     id: r.id,
                     passengerId: r.passengerId,
@@ -229,7 +238,7 @@ function App() {
                     pickupLocation: typeof r.pickupLocation === 'string' ? JSON.parse(r.pickupLocation) : (r.pickupLocation || { address: 'Kenyatta Ave', lat: -1.286389, lng: 36.817223 }),
                     dropoffLocation: typeof r.dropoffLocation === 'string' ? JSON.parse(r.dropoffLocation) : (r.dropoffLocation || { address: 'Westlands', lat: -1.267, lng: 36.811 }),
                     requestedAt: r.createdAt,
-                    status: (r.status || 'requested').toLowerCase(),
+                    status: normalizeDispatchStatus(r.status),
                     assignedDriverId: r.driverId,
                     estimatedFare: Number(r.fare) || 0,
                     distance: r.distance || 0,
@@ -324,13 +333,19 @@ function App() {
         }
     };
 
-    const handleCancelRide = (rideId: string) => {
-        // TODO: Implement cancel API
-        setRideRequests(prev =>
-            prev.map(ride =>
-                ride.id === rideId ? { ...ride, status: 'cancelled' } : ride
-            )
-        );
+    const handleCancelRide = async (rideId: string) => {
+        try {
+            await apiClient.post(`/rides/${rideId}/cancel`, {
+                reason: 'Cancelled by dispatch operator',
+            });
+            setRideRequests(prev =>
+                prev.map(ride =>
+                    ride.id === rideId ? { ...ride, status: 'cancelled' } : ride
+                )
+            );
+        } catch (e) {
+            console.error('Failed to cancel ride via dispatch API:', e instanceof Error ? e.message : String(e));
+        }
     };
 
     const tripHistory = useMemo<TripHistory[]>(() => {

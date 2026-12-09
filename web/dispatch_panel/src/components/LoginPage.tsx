@@ -96,7 +96,7 @@ export const LoginPage = () => {
                 setError('Unexpected response from server. Please try again.');
             }
         } catch (err: any) {
-            console.error('Credentials login error:', err.response?.data || err.message);
+            console.error('Credentials login error:', err.response?.data?.message || err.message || 'Authentication failed');
             if (
                 import.meta.env.DEV &&
                 !err?.response &&

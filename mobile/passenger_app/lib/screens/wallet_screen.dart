@@ -60,50 +60,111 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
     }
   }
 
-  Future<void> _showCashOutDialog(double balance) async {
+  Future<void> _showCashOutDialog(double balance, Map payoutMethod) async {
+    final bankName = (payoutMethod['bankName'] ?? 'Not set').toString();
+    if (balance < 50) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Minimum withdrawal is KES 50.00 (available: KES ${balance.toStringAsFixed(2)}).',
+          ),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+    if (bankName.toLowerCase() == 'not set' || bankName.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please add a payout method before requesting a withdrawal.'),
+          backgroundColor: Colors.orangeAccent,
+        ),
+      );
+      final saved = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(builder: (_) => const PayoutSetupScreen()),
+      );
+      if (saved == true && mounted) {
+        setState(() => _fetchData());
+      }
+      return;
+    }
+
     return showDialog<void>(
       context: context,
-      builder: (BuildContext context) {
-        final isDark = Theme.of(context).brightness == Brightness.dark;
-        return AlertDialog(
-          backgroundColor: isDark ? AppTheme.surfaceContainer : Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Text(
-            'Confirm Payout',
-            style: AppTheme.montserrat(
-              fontWeight: FontWeight.bold,
-              color: isDark ? Colors.white : Colors.black87,
-            ),
-          ),
-          content: Text(
-            'Are you sure you want to cash out KES ${balance.toStringAsFixed(2)} to your registered payout account?',
-            style: AppTheme.plusJakartaSans(
-              color: isDark ? Colors.white70 : Colors.black87,
-            ),
-          ),
-          actions: <Widget>[
-            TextButton(
-              child: Text('Cancel', style: TextStyle(color: isDark ? Colors.white54 : Colors.grey)),
-              onPressed: () => Navigator.of(context).pop(),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: isDark ? AppTheme.primaryColor : AppTheme.aurumBronze,
-                foregroundColor: isDark ? Colors.black : Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      builder: (BuildContext dialogContext) {
+        final isDark = Theme.of(dialogContext).brightness == Brightness.dark;
+        bool submitting = false;
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              backgroundColor: isDark ? AppTheme.surfaceContainer : Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              title: Text(
+                'Confirm Payout',
+                style: AppTheme.montserrat(
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? Colors.white : Colors.black87,
+                ),
               ),
-              child: const Text('Confirm', style: TextStyle(fontWeight: FontWeight.bold)),
-              onPressed: () {
-                Navigator.of(context).pop();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Payout initiated to your M-Pesa account!'),
-                    backgroundColor: AppTheme.surfaceContainerHighest,
+              content: Text(
+                'Request a payout of KES ${balance.toStringAsFixed(2)} to $bankName (${payoutMethod['accountNumber'] ?? '—'})?',
+                style: AppTheme.plusJakartaSans(
+                  color: isDark ? Colors.white70 : Colors.black87,
+                ),
+              ),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: submitting ? null : () => Navigator.of(dialogContext).pop(),
+                  child: Text('Cancel', style: TextStyle(color: isDark ? Colors.white54 : Colors.grey)),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: isDark ? AppTheme.primaryColor : AppTheme.aurumBronze,
+                    foregroundColor: isDark ? Colors.black : Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
-                );
-              },
-            ),
-          ],
+                  onPressed: submitting
+                      ? null
+                      : () async {
+                          setDialogState(() => submitting = true);
+                          try {
+                            await ref.read(rideServiceProvider).requestPayout(balance);
+                            if (dialogContext.mounted) Navigator.of(dialogContext).pop();
+                            if (mounted) {
+                              setState(() => _fetchData());
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Payout request for KES ${balance.toStringAsFixed(2)} queued for settlement.',
+                                  ),
+                                  backgroundColor: AppTheme.successGreen,
+                                ),
+                              );
+                            }
+                          } catch (e) {
+                            setDialogState(() => submitting = false);
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(e.toString().replaceFirst('Exception: ', '')),
+                                  backgroundColor: Colors.redAccent,
+                                ),
+                              );
+                            }
+                          }
+                        },
+                  child: submitting
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black),
+                        )
+                      : const Text('Confirm', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+              ],
+            );
+          },
         );
       },
     );
@@ -452,15 +513,27 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                     ),
                     child: ElevatedButton(
                       onPressed: () {
+                        final parsedAmt = int.tryParse(controller.text.trim()) ?? 0;
+                        if (parsedAmt < 100) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Please enter a valid top-up amount of at least KES 100.'),
+                              backgroundColor: Colors.redAccent,
+                            ),
+                          );
+                          return;
+                        }
                         Navigator.of(ctx).pop();
                         ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
+                          const SnackBar(
                             content: Row(
                               children: [
-                                const Icon(Icons.bolt_rounded, color: AppTheme.primaryColor),
-                                const SizedBox(width: 10),
+                                Icon(Icons.info_outline_rounded, color: AppTheme.primaryColor),
+                                SizedBox(width: 10),
                                 Expanded(
-                                  child: Text('M-Pesa STK push for KES $formattedAmt initiated! Check your handset.'),
+                                  child: Text(
+                                    'M-Pesa STK top-ups are currently disabled. Please pay for trips with Cash or Corporate billing.',
+                                  ),
                                 ),
                               ],
                             ),
@@ -846,7 +919,7 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                             child: SizedBox(
                               height: 48,
                               child: OutlinedButton(
-                                onPressed: () => _showCashOutDialog(balance),
+                                onPressed: () => _showCashOutDialog(balance, payoutMethod),
                                 style: OutlinedButton.styleFrom(
                                   foregroundColor: Colors.white,
                                   side: BorderSide(color: isDark ? AppTheme.outlineBorder : Colors.white24),
@@ -947,11 +1020,14 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
                       ),
                     ),
                     TextButton(
-                      onPressed: () {
-                        Navigator.push(
+                      onPressed: () async {
+                        final saved = await Navigator.push<bool>(
                           context,
                           MaterialPageRoute(builder: (_) => const PayoutSetupScreen()),
                         );
+                        if (saved == true && mounted) {
+                          setState(() => _fetchData());
+                        }
                       },
                       child: Text('Manage', style: AppTheme.inter(fontSize: 12, color: AppTheme.primaryColor, fontWeight: FontWeight.bold)),
                     ),

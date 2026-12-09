@@ -15,19 +15,24 @@ final availableEarningsProvider = FutureProvider.autoDispose<double>((ref) {
 
 /// Controller for handling the payout request logic.
 final requestPayoutControllerProvider = StateNotifierProvider.autoDispose<
-        RequestPayoutController, AsyncValue<void>>(
-    (ref) => RequestPayoutController(ref.watch(payoutApiServiceProvider)));
+    RequestPayoutController, AsyncValue<void>>((ref) {
+  final auth = ref.watch(authProvider);
+  final token = auth is Authenticated ? auth.token : null;
+  return RequestPayoutController(ref.watch(payoutApiServiceProvider), token: token);
+});
 
 class RequestPayoutController extends StateNotifier<AsyncValue<void>> {
   final PayoutApiService _payoutApiService;
+  final String? _token;
 
-  RequestPayoutController(this._payoutApiService)
-      : super(const AsyncData(null));
+  RequestPayoutController(this._payoutApiService, {String? token})
+      : _token = token,
+        super(const AsyncData(null));
 
   Future<void> submitRequest(RequestPayoutDto request) async {
     state = const AsyncValue.loading();
     state = await AsyncValue.guard(
-      () => _payoutApiService.requestPayout(request),
+      () => _payoutApiService.requestPayout(request, token: _token),
     );
   }
 }

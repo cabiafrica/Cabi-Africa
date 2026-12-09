@@ -81,7 +81,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Timer? _tripTimer;
   double _tripProgressRatio = 0.0; // Dynamic route progress (turns covered segment grey)
   final double _currentFare = 0.0;
-  final double _distanceKm = 0.0;
+  double _distanceKm = 0.0;
+  int _estimatedDurationMin = 0;
+  Map<String, int> _serverTierPrices = {};
+  String _selectedPaymentMethod = 'CASH';
   final int _tripDurationSeconds = 0;
   String? _currentRideId;
   Map<String, dynamic>? _currentRideData;

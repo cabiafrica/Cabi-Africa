@@ -123,6 +123,39 @@ class RideService {
     return [];
   }
 
+  // Fetch dynamic multi-tier fare estimates & trajectory from backend
+  Future<Map<String, dynamic>?> estimateFares({
+    required double pickupLat,
+    required double pickupLng,
+    required double dropoffLat,
+    required double dropoffLng,
+    String? pickupAddress,
+    String? dropoffAddress,
+  }) async {
+    try {
+      final response = await _client.post(
+        Uri.parse('$_dispatchBaseUrl/rides/estimate'),
+        headers: _headers,
+        body: jsonEncode({
+          'pickup': pickupAddress ?? 'Pickup',
+          'destination': dropoffAddress ?? 'Destination',
+          'pickupCoords': {'lat': pickupLat, 'lng': pickupLng},
+          'dropoffCoords': {'lat': dropoffLat, 'lng': dropoffLng},
+          'includeTrajectory': true,
+        }),
+      );
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) {
+          return decoded;
+        }
+      }
+    } catch (e) {
+      debugPrint('Error estimating fares: $e');
+    }
+    return null;
+  }
+
   // Create a ride request with vehicle type support and verification status
   Future<Map<String, dynamic>> createRide(
     String passengerId,
@@ -131,6 +164,8 @@ class RideService {
     String? vehicleType,
     bool isVerifiedPassenger = true,
     String? verificationMethod,
+    String paymentMethod = 'CASH',
+    double fare = 0,
   }) async {
     try {
       final response = await _client.post(
@@ -143,7 +178,8 @@ class RideService {
           'vehicleType': vehicleType,
           'isVerifiedPassenger': isVerifiedPassenger,
           if (verificationMethod != null) 'verificationMethod': verificationMethod,
-          'fare': 0,
+          'paymentMethod': paymentMethod,
+          'fare': fare,
         }),
       );
       if (response.statusCode == 201 || response.statusCode == 200) {
@@ -258,26 +294,26 @@ class RideService {
     }
   }
 
-  // Request a payout — delegates to auth-service wallet endpoint
-  Future<void> requestPayout(double amount) async {
-    try {
-      final response = await _client.post(
-        Uri.parse('$_authBaseUrl/payouts/request'),
-        headers: _headers,
-        body: jsonEncode({'amount': amount}),
-      );
-      if (response.statusCode != 200 && response.statusCode != 201) {
-        final body = jsonDecode(response.body);
-        if (response.statusCode == 400 &&
-            (body['message'] as String?)?.contains('insufficient') == true) {
-          throw InsufficientFundsException();
-        }
-        debugPrint('requestPayout failed: ${response.statusCode} ${response.body}');
+  // Request a payout — delegates to auth-service Postgres wallet/payout endpoint
+  Future<Map<String, dynamic>> requestPayout(double amount, {String? paymentMethod}) async {
+    final response = await _client.post(
+      Uri.parse('$_authBaseUrl/payouts/request'),
+      headers: _headers,
+      body: jsonEncode({
+        'amount': amount,
+        if (paymentMethod != null) 'paymentMethod': paymentMethod,
+      }),
+    );
+    final body = response.body.isNotEmpty ? jsonDecode(response.body) : {};
+    if (response.statusCode != 200 && response.statusCode != 201) {
+      final msg = (body is Map ? body['message']?.toString() : null) ??
+          'Payout request failed (${response.statusCode}).';
+      if (response.statusCode == 400 && msg.toLowerCase().contains('insufficient')) {
+        throw InsufficientFundsException();
       }
-    } catch (e) {
-      if (e is InsufficientFundsException) rethrow;
-      debugPrint('Error requesting payout: $e');
+      throw Exception(msg);
     }
+    return body is Map<String, dynamic> ? body : {'status': 'PENDING'};
   }
 
   Future<List<PayoutMethod>> getPayoutMethods() async {
@@ -327,15 +363,27 @@ class RideService {
     }
   }
 
-  Future<void> addPayoutMethod(String type, String details) async {
-    try {
-      await _client.post(
-        Uri.parse('$_authBaseUrl/payout-methods'),
-        headers: _headers,
-        body: jsonEncode({'type': type, 'accountNumber': details}),
-      );
-    } catch (e) {
-      debugPrint('Error adding payout method: $e');
+  Future<void> addPayoutMethod(
+    String type,
+    String details, {
+    String? bankName,
+    String? accountName,
+  }) async {
+    final response = await _client.post(
+      Uri.parse('$_authBaseUrl/payout-methods'),
+      headers: _headers,
+      body: jsonEncode({
+        'type': type,
+        'accountNumber': details,
+        if (bankName != null && bankName.isNotEmpty) 'bankName': bankName,
+        if (accountName != null && accountName.isNotEmpty) 'accountName': accountName,
+      }),
+    );
+    if (response.statusCode != 200 && response.statusCode != 201) {
+      final body = response.body.isNotEmpty ? jsonDecode(response.body) : {};
+      final msg = (body is Map ? body['message']?.toString() : null) ??
+          'Failed to save payout method (${response.statusCode}).';
+      throw Exception(msg);
     }
   }
 
@@ -602,21 +650,46 @@ class RideService {
   }
 
   Future<List<PayoutTransaction>> getPayoutHistory() async {
-    await Future.delayed(const Duration(milliseconds: 500));
+    try {
+      final response = await _client.get(
+        Uri.parse('$_authBaseUrl/payouts/history'),
+        headers: _headers,
+      );
+      if (response.statusCode == 200 && response.body.isNotEmpty) {
+        final List data = jsonDecode(response.body);
+        return data.map((j) {
+          return PayoutTransaction(
+            id: (j['id'] ?? '').toString(),
+            amount: (j['amount'] as num?)?.toDouble() ?? 0.0,
+            destination: (j['destination'] ?? j['paymentMethod'] ?? 'Account').toString(),
+            date: (j['date'] ?? '').toString(),
+            status: (j['status'] ?? 'PENDING').toString(),
+          );
+        }).toList();
+      }
+    } catch (e) {
+      debugPrint('Error fetching payout history: $e');
+    }
     return [];
   }
 
-  Future<void> confirmCashPayment(String rideId) async {
-    await Future.delayed(const Duration(seconds: 1));
+  Future<void> confirmCashPayment(String rideId, {double? amount}) async {
+    final response = await _client.post(
+      Uri.parse('$_dispatchBaseUrl/rides/$rideId/confirm-cash'),
+      headers: _headers,
+      body: jsonEncode({if (amount != null) 'amount': amount}),
+    );
+    if (response.statusCode != 200 && response.statusCode != 201) {
+      debugPrint('confirmCashPayment failed: ${response.statusCode} ${response.body}');
+    }
   }
 
   Future<void> initiateMpesaPayment(String rideId) async {
-    await Future.delayed(const Duration(seconds: 1));
+    throw Exception('M-Pesa payments are currently disabled. Please use Cash or Wallet.');
   }
 
   Future<bool> checkMpesaPaymentStatus(String rideId) async {
-    await Future.delayed(const Duration(seconds: 1));
-    return true;
+    return false;
   }
 
   Future<void> rateDriver(String rideId, int rating, [String? comment]) async {

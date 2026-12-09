@@ -2919,6 +2919,10 @@ extension _HomeScreenPanels on _HomeScreenState {
     final textSubColor = isDark ? Colors.white60 : AppTheme.porcelainTextSecondary;
 
     int calcApproxPrice(String vehicleId) {
+      final serverPrice = _serverTierPrices[vehicleId];
+      if (serverPrice != null && serverPrice > 0) {
+        return serverPrice;
+      }
       const Map<String, Map<String, double>> pricing = {
         'boda': {'base': 50, 'perKm': 20},
         'standard': {'base': 150, 'perKm': 40},
@@ -3367,6 +3371,71 @@ extension _HomeScreenPanels on _HomeScreenState {
               const SizedBox(height: 10),
             ],
 
+            // Payment Method Selector (Cash, Wallet, Corporate)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: Row(
+                children: [
+                  for (final pm in const [
+                    {'key': 'CASH', 'label': 'Cash', 'icon': Icons.payments_outlined},
+                    {'key': 'WALLET', 'label': 'Wallet', 'icon': Icons.account_balance_wallet_outlined},
+                    {'key': 'CORPORATE', 'label': 'Corporate', 'icon': Icons.business_center_outlined},
+                  ])
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.only(right: pm['key'] == 'CORPORATE' ? 0 : 8),
+                        child: InkWell(
+                          onTap: () => _updateState(() => _selectedPaymentMethod = pm['key'] as String),
+                          borderRadius: BorderRadius.circular(10),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+                            decoration: BoxDecoration(
+                              color: _selectedPaymentMethod == pm['key']
+                                  ? AppTheme.primaryColor.withValues(alpha: 0.16)
+                                  : (isDark ? AppTheme.surfaceDim : const Color(0xFFF3F4F6)),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: _selectedPaymentMethod == pm['key']
+                                    ? AppTheme.primaryColor
+                                    : (isDark ? Colors.white12 : Colors.black12),
+                                width: _selectedPaymentMethod == pm['key'] ? 1.4 : 1.0,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  pm['icon'] as IconData,
+                                  size: 15,
+                                  color: _selectedPaymentMethod == pm['key']
+                                      ? AppTheme.primaryColor
+                                      : (isDark ? Colors.white60 : Colors.black54),
+                                ),
+                                const SizedBox(width: 5),
+                                Flexible(
+                                  child: Text(
+                                    pm['label'] as String,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTheme.inter(
+                                      fontSize: 11.5,
+                                      fontWeight: _selectedPaymentMethod == pm['key'] ? FontWeight.w700 : FontWeight.w500,
+                                      color: _selectedPaymentMethod == pm['key']
+                                          ? (isDark ? Colors.white : Colors.black)
+                                          : (isDark ? Colors.white60 : Colors.black54),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+
             // Book Button with Metallic Gold Gradient
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
@@ -3458,7 +3527,7 @@ extension _HomeScreenPanels on _HomeScreenState {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Approx. fare ≈ Ksh. $approxPrice/- • Free cancellation within 3 mins',
+                    'Approx. fare ≈ Ksh. $approxPrice/-${_estimatedDurationMin > 0 ? ' • ~$_estimatedDurationMin min' : ''} • Free cancellation within 3 mins',
                     style: AppTheme.plusJakartaSans(
                       color: isDark ? Colors.white54 : AppTheme.porcelainTextSecondary,
                       fontSize: 11,

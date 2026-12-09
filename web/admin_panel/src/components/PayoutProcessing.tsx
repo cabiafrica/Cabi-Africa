@@ -29,71 +29,9 @@ interface SettledPayout extends PendingPayout {
   settledAt: string;
 }
 
-const DEFAULT_PENDING_PAYOUTS: PendingPayout[] = [
-  {
-    driverId: 'DRV-NRB-101',
-    driverName: 'Samuel Mwangi Macharia',
-    phoneNumber: '+254 722 140 982',
-    pendingBalance: 18450,
-    payoutMethod: 'M-Pesa B2C (0722***982)',
-    tripsCount: 34,
-    requestedAt: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
-  },
-  {
-    driverId: 'DRV-NRB-102',
-    driverName: 'Peter Ochieng Onyango',
-    phoneNumber: '+254 733 482 109',
-    pendingBalance: 24900,
-    payoutMethod: 'Equity Bank (****4419)',
-    tripsCount: 41,
-    requestedAt: new Date(Date.now() - 4 * 3600 * 1000).toISOString(),
-  },
-  {
-    driverId: 'DRV-NRB-103',
-    driverName: 'John Mutua Kilonzo',
-    phoneNumber: '+254 712 903 445',
-    pendingBalance: 11200,
-    payoutMethod: 'M-Pesa B2C (0712***445)',
-    tripsCount: 22,
-    requestedAt: new Date(Date.now() - 5 * 3600 * 1000).toISOString(),
-  },
-  {
-    driverId: 'DRV-NRB-104',
-    driverName: 'Faith Chebet Koech',
-    phoneNumber: '+254 729 654 321',
-    pendingBalance: 15650,
-    payoutMethod: 'M-Pesa B2C (0729***321)',
-    tripsCount: 29,
-    requestedAt: new Date(Date.now() - 7 * 3600 * 1000).toISOString(),
-  },
-  {
-    driverId: 'DRV-NRB-105',
-    driverName: 'Kennedy Kiprono Ruto',
-    phoneNumber: '+254 701 884 219',
-    pendingBalance: 31800,
-    payoutMethod: 'KCB Bank Transfer (****9081)',
-    tripsCount: 53,
-    requestedAt: new Date(Date.now() - 9 * 3600 * 1000).toISOString(),
-  },
-];
-
-const INITIAL_SETTLED: SettledPayout[] = [
-  {
-    driverId: 'DRV-NRB-098',
-    driverName: 'David Njuguna Karanja',
-    phoneNumber: '+254 720 339 811',
-    pendingBalance: 14300,
-    payoutMethod: 'M-Pesa B2C (0720***811)',
-    tripsCount: 26,
-    requestedAt: new Date(Date.now() - 26 * 3600 * 1000).toISOString(),
-    receiptRef: 'SJK94M21XP',
-    settledAt: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
-  },
-];
-
 export const PayoutProcessing: React.FC = () => {
   const [pendingPayouts, setPendingPayouts] = useState<PendingPayout[]>([]);
-  const [settledPayouts, setSettledPayouts] = useState<SettledPayout[]>(INITIAL_SETTLED);
+  const [settledPayouts, setSettledPayouts] = useState<SettledPayout[]>([]);
   const [activeTab, setActiveTab] = useState<'PENDING' | 'SETTLED'>('PENDING');
   const [selectedDriverIds, setSelectedDriverIds] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState('');
@@ -102,23 +40,29 @@ export const PayoutProcessing: React.FC = () => {
   const [isProcessing, setIsProcessing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const loadQueues = async () => {
+    setLoading(true);
+    setErrorMessage(null);
+    try {
+      const [pendingRes, settledRes] = await Promise.all([
+        dispatchApiClient.get('/payouts/pending'),
+        dispatchApiClient.get('/payouts/settled'),
+      ]);
+      setPendingPayouts(Array.isArray(pendingRes.data) ? pendingRes.data : []);
+      setSettledPayouts(Array.isArray(settledRes.data) ? settledRes.data : []);
+    } catch (err: any) {
+      setPendingPayouts([]);
+      setSettledPayouts([]);
+      setErrorMessage(err?.response?.data?.message || 'Unable to load payout queues from finance service.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    const loadQueue = async () => {
-      try {
-        const res = await dispatchApiClient.get('/payouts/pending');
-        if (Array.isArray(res.data) && res.data.length > 0) {
-          setPendingPayouts(res.data);
-          setLoading(false);
-          return;
-        }
-      } catch {
-        // Offline fallback with realistic driver settlement queue
-      }
-      setPendingPayouts(DEFAULT_PENDING_PAYOUTS);
-      setLoading(false);
-    };
-    loadQueue();
+    loadQueues();
   }, []);
 
   const filteredPending = pendingPayouts.filter(p => {
@@ -159,29 +103,29 @@ export const PayoutProcessing: React.FC = () => {
   const handleConfirmProcess = async () => {
     if (selectedItems.length === 0) return;
     setIsProcessing(true);
+    setErrorMessage(null);
 
     try {
-      await dispatchApiClient.post('/payouts/batch-disburse', {
+      const payoutIds = selectedItems
+        .map((item: any) => item.payoutId || item.id)
+        .filter(Boolean);
+      const res = await dispatchApiClient.post('/payouts/batch-disburse', {
+        ...(payoutIds.length > 0 ? { payoutIds } : {}),
         driverIds: Array.from(selectedDriverIds),
       });
-    } catch {
-      // Local settlement fallback when backend API is offline
+      const disbursedCount = res.data?.disbursedCount ?? selectedItems.length;
+      const totalAmt = res.data?.totalAmount ?? selectedTotal;
+      setNotice(`Disbursed KES ${Number(totalAmt).toLocaleString()} across ${disbursedCount} payout request(s). Receipts persisted in Postgres.`);
+      setSelectedDriverIds(new Set());
+      setShowConfirmModal(false);
+      await loadQueues();
+      setTimeout(() => setNotice(null), 5000);
+    } catch (err: any) {
+      setErrorMessage(err?.response?.data?.message || 'Batch disbursement failed. No records were marked settled.');
+      setShowConfirmModal(false);
+    } finally {
+      setIsProcessing(false);
     }
-
-    const now = new Date().toISOString();
-    const newlySettled: SettledPayout[] = selectedItems.map((item, idx) => ({
-      ...item,
-      receiptRef: `SJK${Math.floor(10 + Math.random() * 89)}B2C${String(idx + 1).padStart(2, '0')}`,
-      settledAt: now,
-    }));
-
-    setSettledPayouts(prev => [...newlySettled, ...prev]);
-    setPendingPayouts(prev => prev.filter(p => !selectedDriverIds.has(p.driverId)));
-    setNotice(`Disbursed KES ${selectedTotal.toLocaleString()} across ${selectedItems.length} driver(s). M-Pesa / Bank receipts logged.`);
-    setSelectedDriverIds(new Set());
-    setShowConfirmModal(false);
-    setIsProcessing(false);
-    setTimeout(() => setNotice(null), 5000);
   };
 
   const handleExportCsv = () => {
@@ -239,6 +183,15 @@ export const PayoutProcessing: React.FC = () => {
           </div>
         }
       />
+
+      {errorMessage && (
+        <div className="p-3.5 bg-red-950/40 border border-red-800/80 rounded-[4px] text-red-300 text-xs flex items-center justify-between">
+          <span>{errorMessage}</span>
+          <button onClick={() => setErrorMessage(null)} className="text-red-400 hover:text-red-200">
+            <Close fontSize="small" />
+          </button>
+        </div>
+      )}
 
       {notice && (
         <div className="p-3.5 bg-emerald-950/40 border border-emerald-800/80 rounded-[4px] text-emerald-300 text-xs flex items-center justify-between">

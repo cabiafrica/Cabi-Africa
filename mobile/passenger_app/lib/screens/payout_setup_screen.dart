@@ -1,15 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../providers/providers.dart';
 
 enum PayoutMethodType { bank, mpesa }
 
-class PayoutSetupScreen extends StatefulWidget {
+class PayoutSetupScreen extends ConsumerStatefulWidget {
   const PayoutSetupScreen({super.key});
 
   @override
-  State<PayoutSetupScreen> createState() => _PayoutSetupScreenState();
+  ConsumerState<PayoutSetupScreen> createState() => _PayoutSetupScreenState();
 }
 
-class _PayoutSetupScreenState extends State<PayoutSetupScreen> {
+class _PayoutSetupScreenState extends ConsumerState<PayoutSetupScreen> {
   final _formKey = GlobalKey<FormState>();
 
   // Bank Controllers
@@ -39,18 +41,48 @@ class _PayoutSetupScreenState extends State<PayoutSetupScreen> {
     if (_formKey.currentState!.validate()) {
       setState(() => _isSaving = true);
 
-      // Mock API call to secure storage
-      await Future.delayed(const Duration(seconds: 2));
+      try {
+        final rideService = ref.read(rideServiceProvider);
+        if (_selectedMethod == PayoutMethodType.mpesa) {
+          await rideService.addPayoutMethod(
+            'MOBILE_MONEY',
+            _mpesaPhoneController.text.trim(),
+            bankName: 'Mobile Money',
+            accountName: _mpesaNameController.text.trim(),
+          );
+        } else {
+          await rideService.addPayoutMethod(
+            'BANK',
+            _accountNumberController.text.trim(),
+            bankName: _bankNameController.text.trim(),
+            accountName: _routingNumberController.text.trim().isNotEmpty
+                ? 'Routing ${_routingNumberController.text.trim()}'
+                : null,
+          );
+        }
 
-      if (mounted) {
-        setState(() => _isSaving = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
+        if (mounted) {
+          setState(() => _isSaving = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
               content: Text(
-                  '${_selectedMethod == PayoutMethodType.mpesa ? "Mobile Money" : "Bank"} details saved successfully!'),
-              backgroundColor: Colors.green),
-        );
-        Navigator.pop(context);
+                '${_selectedMethod == PayoutMethodType.mpesa ? "Mobile Money" : "Bank"} payout method saved!',
+              ),
+              backgroundColor: Colors.green,
+            ),
+          );
+          Navigator.pop(context, true);
+        }
+      } catch (e) {
+        if (mounted) {
+          setState(() => _isSaving = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(e.toString().replaceFirst('Exception: ', '')),
+              backgroundColor: Colors.redAccent,
+            ),
+          );
+        }
       }
     }
   }
