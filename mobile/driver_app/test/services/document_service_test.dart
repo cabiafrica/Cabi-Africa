@@ -19,7 +19,7 @@ void main() {
           {'type': "Driver's License", 'status': 'Approved'},
         ];
         mockClient = MockClient((request) async {
-          expect(request.url.path, endsWith('/status'));
+          expect(request.url.path, endsWith('/document/me'));
           return http.Response(json.encode(mockResponse), 200);
         });
         documentService = DocumentService(client: mockClient);
@@ -49,7 +49,7 @@ void main() {
       test('completes successfully on a 201 response', () async {
         // Arrange
         mockClient = MockClient((request) async {
-          expect(request.url.path, endsWith('/upload-document'));
+          expect(request.url.path, endsWith('/document/upload'));
           return http.Response('', 201);
         });
         documentService = DocumentService(client: mockClient);
@@ -91,7 +91,7 @@ void main() {
       test('completes successfully on a 200 status refresh response', () async {
         // Arrange
         mockClient = MockClient((request) async {
-          expect(request.url.path, endsWith('/status'));
+          expect(request.url.path, endsWith('/document/me'));
           return http.Response('[]', 200);
         });
         documentService = DocumentService(client: mockClient);

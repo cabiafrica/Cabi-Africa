@@ -97,17 +97,22 @@ export class DocumentVerificationController {
     @UploadedFile() file: Express.Multer.File,
     @Body() uploadDto: UploadDocumentDto,
   ): Promise<DocumentVerificationResponseDto> {
-    this.assertSelfOrAdmin(req, uploadDto.userId);
+    const caller = this.extractUser(req);
+    const resolvedUserId = uploadDto?.userId || caller?.id || caller?.sub || caller?.userId;
+    if (!resolvedUserId) {
+      throw new HttpException('Authentication required to upload verification documents.', HttpStatus.UNAUTHORIZED);
+    }
+    this.assertSelfOrAdmin(req, resolvedUserId);
     try {
       if (!file) {
         throw new HttpException('No file uploaded', HttpStatus.BAD_REQUEST);
       }
 
-      // Validate file type (images only)
-      const allowedMimeTypes = ['image/jpeg', 'image/jpg', 'image/png'];
+      // Validate file type (images & PDF)
+      const allowedMimeTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'application/pdf'];
       if (!allowedMimeTypes.includes(file.mimetype)) {
         throw new HttpException(
-          'Invalid file type. Only JPEG and PNG images are allowed',
+          'Invalid file type. Only JPEG, PNG, WebP, or PDF documents are allowed',
           HttpStatus.BAD_REQUEST,
         );
       }
@@ -122,12 +127,12 @@ export class DocumentVerificationController {
       }
 
       this.logger.log(
-        `Uploading document: ${uploadDto.documentType} for user ${uploadDto.userId}`,
+        `Uploading document: ${uploadDto.documentType} for user ${resolvedUserId}`,
       );
 
       const verification =
         await this.documentVerificationService.uploadDocument(
-          uploadDto.userId,
+          resolvedUserId,
           uploadDto.documentType as any,
           file,
         );
@@ -179,6 +184,31 @@ export class DocumentVerificationController {
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
+  }
+
+  /**
+   * Get all verifications for the currently authenticated caller
+   * GET /api/v1/verification/document/me
+   */
+  @Get('me')
+  async getMyVerifications(
+    @Req() req: any,
+  ): Promise<DocumentVerificationResponseDto[]> {
+    const caller = this.extractUser(req);
+    const callerId = caller?.id || caller?.sub || caller?.userId;
+    if (!callerId) {
+      throw new HttpException('Authentication required to access verification resources.', HttpStatus.UNAUTHORIZED);
+    }
+    const verifications =
+      await this.documentVerificationService.getUserVerifications(String(callerId));
+    return verifications.map((v) => ({
+      id: v.id,
+      userId: v.userId,
+      documentType: v.documentType,
+      extractedFields: v.extractedData,
+      status: v.status,
+      createdAt: v.createdAt,
+    }));
   }
 
   /**

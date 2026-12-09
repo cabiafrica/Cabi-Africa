@@ -35,7 +35,7 @@ class DocumentService {
   Future<List<Map<String, dynamic>>> fetchDocumentStatus() async {
     final headers = await _authHeaders();
     final response = await _client.get(
-      Uri.parse('$_verificationBaseUrl/status'),
+      Uri.parse('$_verificationBaseUrl/document/me'),
       headers: headers,
     );
 
@@ -58,13 +58,13 @@ class DocumentService {
     final headers = await _authHeaders();
     final request = http.MultipartRequest(
       'POST',
-      Uri.parse('$_verificationBaseUrl/upload-document'),
+      Uri.parse('$_verificationBaseUrl/document/upload'),
     );
     request.headers.addAll(headers);
     request.fields['documentType'] = docName;
     final bytes = await image.readAsBytes();
     request.files.add(
-      http.MultipartFile.fromBytes('file', bytes, filename: image.name),
+      http.MultipartFile.fromBytes('document', bytes, filename: image.name),
     );
 
     final response = await _client.send(request);
