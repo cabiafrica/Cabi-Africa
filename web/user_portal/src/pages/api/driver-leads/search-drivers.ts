@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { applyCorsHeaders } from '@/lib/serverAuth';
+import { applyCorsHeaders, requireAuth } from '@/lib/serverAuth';
 import { enforceRateLimit } from '@/lib/registrationSecurity';
 import { searchRegisteredDrivers } from '@/lib/driverGroupInviteService';
 
@@ -10,6 +10,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (req.method !== 'GET') {
         return res.status(405).json({ success: false, error: 'Method not allowed' });
+    }
+
+    const caller = requireAuth(req, res);
+    if (!caller) {
+        return;
     }
 
     if (!enforceRateLimit(req, res, 'driver-group-search', 30, 15 * 60 * 1000)) {

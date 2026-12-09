@@ -1,7 +1,12 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { prisma } from '@/lib/prisma';
+import { applyCorsHeaders, requireAdmin } from '@/lib/serverAuth';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+    if (applyCorsHeaders(req, res, 'GET, POST, OPTIONS')) {
+        return;
+    }
+
     if (req.method === 'GET') {
         try {
             const benefits = await prisma.vehicleBenefit.findMany({
@@ -17,7 +22,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     if (req.method === 'POST') {
-        const { name, description, category, iconEmoji } = req.body;
+        const admin = requireAdmin(req, res);
+        if (!admin) return;
+        const { name, description, category, iconEmoji } = req.body ?? {};
 
         if (!name || !category) {
             return res.status(400).json({ success: false, message: 'Name and category are required' });

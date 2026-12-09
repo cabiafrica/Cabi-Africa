@@ -331,10 +331,42 @@ export class RideService implements OnModuleInit {
       this.logger.warn(`Could not check pending wait fee for passenger ${passengerId}: ${e.message}`);
     }
 
+    // Enforce Corporate ride membership, budget/overdraft, and policy guardrails before creating the ride
+    let corporateContext: {
+      accountId: string;
+      employeeId: string;
+      costCenterId: string;
+      companyName: string;
+      isOutOfPolicy: boolean;
+      policyBreaches: string[];
+    } | null = null;
+
+    if (resolvedPaymentMethod === 'CORPORATE') {
+      corporateContext = await this.validateCorporateRideEligibility(
+        passengerId,
+        finalFare,
+        resolvedVehicleType,
+      );
+    }
+
+    const pickupPayload = corporateContext
+      ? {
+          ...(typeof pickup === 'object' && pickup !== null ? pickup : { address: String(pickup || '') }),
+          corporateAccountId: corporateContext.accountId,
+          corporateEmployeeId: corporateContext.employeeId,
+          corporateCostCenterId: corporateContext.costCenterId,
+          corporateCompanyName: corporateContext.companyName,
+          isOutOfPolicy: corporateContext.isOutOfPolicy,
+          ...(corporateContext.policyBreaches.length > 0
+            ? { policyBreaches: corporateContext.policyBreaches }
+            : {}),
+        }
+      : pickup;
+
     const ride = await (this.prisma.ride.create as any)({
       data: {
         passengerId,
-        pickupLocation: pickup,
+        pickupLocation: pickupPayload,
         dropoffLocation: dropoff,
         status: 'REQUESTED',
         requestedVehicleType: resolvedVehicleType as any,
@@ -347,6 +379,10 @@ export class RideService implements OnModuleInit {
         paymentStatus: 'PENDING',
       }
     });
+
+    if (corporateContext?.isOutOfPolicy) {
+      await this.flagCorporateOutOfPolicyRide(corporateContext.accountId, ride.id);
+    }
 
     // Record locked wait fee linked explicitly to this ride
     if (pendingAmount > 0) {
@@ -1181,6 +1217,229 @@ export class RideService implements OnModuleInit {
     };
   }
 
+  private async readJsonSetting<T>(key: string, tx?: any): Promise<T | null> {
+    const client = tx || this.prisma;
+    if (!client?.setting?.findUnique) return null;
+    try {
+      const rec = await client.setting.findUnique({ where: { key } });
+      if (!rec?.value) return null;
+      return (typeof rec.value === 'string' ? JSON.parse(rec.value) : rec.value) as T;
+    } catch {
+      return null;
+    }
+  }
+
+  private async writeJsonSetting(key: string, value: unknown, tx?: any): Promise<void> {
+    const client = tx || this.prisma;
+    if (!client?.setting?.upsert) return;
+    try {
+      await client.setting.upsert({
+        where: { key },
+        update: { value: JSON.stringify(value) },
+        create: { key, value: JSON.stringify(value) },
+      });
+    } catch (err: any) {
+      this.logger.warn(`Could not persist setting ${key}: ${err?.message}`);
+    }
+  }
+
+  /**
+   * Validates that a passenger requesting a CORPORATE ride is an ACTIVE CorporateEmployee
+   * of an ACTIVE CorporateAccount with sufficient prepaid/overdraft/credit headroom and
+   * enforces company policy rules (supporting Option B safety overdraft buffer & Option C grace flagging).
+   */
+  private async validateCorporateRideEligibility(
+    passengerId: string,
+    fare: number,
+    vehicleType: string,
+  ): Promise<{
+    accountId: string;
+    employeeId: string;
+    costCenterId: string;
+    companyName: string;
+    isOutOfPolicy: boolean;
+    policyBreaches: string[];
+  }> {
+    if (!passengerId || passengerId === 'guest' || passengerId === '00000000-0000-0000-0000-000000000000') {
+      throw new ForbiddenException('Corporate ride billing requires an authenticated corporate employee account.');
+    }
+
+    const employee = await (this.prisma as any).corporateEmployee?.findFirst?.({
+      where: { userId: passengerId, status: 'ACTIVE' },
+      include: { account: true, costCenter: true },
+    });
+
+    if (!employee || !employee.account) {
+      throw new ForbiddenException(
+        'Your account is not linked to an active corporate travel profile. Accept your company invite or choose Cash/Wallet.',
+      );
+    }
+
+    const account = employee.account;
+    if (String(account.status || '').toUpperCase() !== 'ACTIVE') {
+      throw new ForbiddenException(
+        `Corporate billing for ${account.companyName} is currently suspended or on credit hold.`,
+      );
+    }
+
+    const policy = (await this.readJsonSetting<any>(`corp:policy:${account.id}`)) || {
+      maxFarePerTrip: 2500,
+      dailyLimitPerEmployee: 6000,
+      monthlyLimitPerEmployee: employee.monthlyAllowance || 45000,
+      allowedHoursStart: '06:00',
+      allowedHoursEnd: '21:30',
+      allowedDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
+      allowedVehicleTypes: ['STANDARD', 'PREMIUM', 'XL', 'BODA'],
+      graceWithJustification: true,
+      safetyOverdraftBuffer: Math.round((account.creditLimit || 500000) * ((account.graceBufferPercent || 10) / 100)),
+    };
+
+    const wallet = await this.readJsonSetting<any>(`corp:wallet:${account.id}`);
+    const overdraftLimit = Number(
+      policy.safetyOverdraftBuffer ??
+        wallet?.overdraftLimit ??
+        Math.round((account.creditLimit || 0) * ((account.graceBufferPercent || 10) / 100)),
+    );
+
+    // Hard funding/overdraft check (Option B safety buffer included; never bypassed by Option C)
+    let availableFunds: number;
+    if (wallet && typeof wallet.balance === 'number') {
+      const prepaidBalance = Math.max(0, Number(wallet.balance || 0));
+      const overdraftUsed = Math.max(0, Number(wallet.overdraftUsed || 0));
+      availableFunds = prepaidBalance + Math.max(0, overdraftLimit - overdraftUsed);
+    } else {
+      const creditCap = Number(account.creditLimit || 0) * (1 + Number(account.graceBufferPercent || 0) / 100);
+      availableFunds = Math.max(0, creditCap - Number(account.creditUsed || 0));
+    }
+
+    if (availableFunds < fare) {
+      throw new ForbiddenException(
+        `Insufficient corporate wallet & safety overdraft balance for ${account.companyName} (Available: KES ${Math.round(availableFunds)}, Fare: KES ${Math.round(fare)}). Switch to Cash or Wallet, or ask your corporate admin to top up.`,
+      );
+    }
+
+    // Policy checks (Option C: flag when graceWithJustification is enabled, else hard-block)
+    const breaches: string[] = [];
+
+    const allowedVehicles: string[] = Array.isArray(policy.allowedVehicleTypes)
+      ? policy.allowedVehicleTypes.map((v: any) => String(v).toUpperCase())
+      : ['STANDARD', 'PREMIUM', 'XL', 'BODA'];
+    if (allowedVehicles.length > 0 && !allowedVehicles.includes(vehicleType.toUpperCase())) {
+      breaches.push(`Vehicle tier ${vehicleType} is outside corporate policy (${allowedVehicles.join(', ')}).`);
+    }
+
+    const maxFarePerTrip = Number(policy.maxFarePerTrip || 0);
+    if (maxFarePerTrip > 0 && fare > maxFarePerTrip) {
+      breaches.push(`Estimated fare KES ${Math.round(fare)} exceeds single-trip cap KES ${Math.round(maxFarePerTrip)}.`);
+    }
+
+    const monthlyCapCandidates = [
+      Number(policy.monthlyLimitPerEmployee || 0),
+      Number(employee.monthlyAllowance || 0),
+    ].filter((n) => n > 0);
+    const effectiveMonthlyCap = monthlyCapCandidates.length > 0 ? Math.min(...monthlyCapCandidates) : 0;
+    if (effectiveMonthlyCap > 0 && Number(employee.currentMonthSpent || 0) + fare > effectiveMonthlyCap) {
+      breaches.push(
+        `Trip exceeds your monthly corporate allowance (KES ${Math.round(employee.currentMonthSpent || 0)} + KES ${Math.round(fare)} > KES ${Math.round(effectiveMonthlyCap)}).`,
+      );
+    }
+
+    const costCenterBudget = Number(employee.costCenter?.monthlyBudget || 0);
+    if (costCenterBudget > 0 && Number(employee.costCenter?.currentSpend || 0) + fare > costCenterBudget) {
+      breaches.push(
+        `Trip exceeds ${employee.costCenter?.name || 'department'} monthly budget (KES ${Math.round(costCenterBudget)}).`,
+      );
+    }
+
+    const dailyLimit = Number(policy.dailyLimitPerEmployee || 0);
+    if (dailyLimit > 0 && (this.prisma as any).ride?.findMany) {
+      try {
+        // Compute start of day in Africa/Nairobi (UTC+3)
+        const nowEat = new Date(Date.now() + 3 * 60 * 60 * 1000);
+        const startOfDayUtc = new Date(
+          Date.UTC(nowEat.getUTCFullYear(), nowEat.getUTCMonth(), nowEat.getUTCDate()) - 3 * 60 * 60 * 1000,
+        );
+        const todaysCorpRides = await (this.prisma.ride.findMany as any)({
+          where: {
+            passengerId,
+            paymentMethod: 'CORPORATE',
+            status: { notIn: ['CANCELLED'] },
+            createdAt: { gte: startOfDayUtc },
+          },
+          select: { fare: true },
+        });
+        const spentToday = (todaysCorpRides || []).reduce((sum: number, r: any) => sum + Number(r.fare || 0), 0);
+        if (spentToday + fare > dailyLimit) {
+          breaches.push(
+            `Trip exceeds daily employee cap (KES ${Math.round(spentToday)} + KES ${Math.round(fare)} > KES ${Math.round(dailyLimit)}).`,
+          );
+        }
+      } catch (dailyErr: any) {
+        this.logger.warn(`Could not compute daily corporate spend: ${dailyErr?.message}`);
+      }
+    }
+
+    // Allowed days & hours in Africa/Nairobi (UTC+3)
+    if (!employee.allowAfterHours) {
+      const eatNow = new Date(Date.now() + 3 * 60 * 60 * 1000);
+      const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+      const currentDay = dayNames[eatNow.getUTCDay()];
+      const allowedDays: string[] = Array.isArray(policy.allowedDays) ? policy.allowedDays : [];
+      if (allowedDays.length > 0 && !allowedDays.includes(currentDay)) {
+        breaches.push(`Corporate travel on ${currentDay} is outside approved policy days.`);
+      }
+
+      const startMinutes = this.parseHourMinute(policy.allowedHoursStart);
+      const endMinutes = this.parseHourMinute(policy.allowedHoursEnd);
+      if (startMinutes !== null && endMinutes !== null) {
+        const currentMinutes = eatNow.getUTCHours() * 60 + eatNow.getUTCMinutes();
+        const withinWindow =
+          startMinutes <= endMinutes
+            ? currentMinutes >= startMinutes && currentMinutes <= endMinutes
+            : currentMinutes >= startMinutes || currentMinutes <= endMinutes;
+        if (!withinWindow) {
+          breaches.push(
+            `Booking time is outside approved corporate hours (${policy.allowedHoursStart}–${policy.allowedHoursEnd} EAT).`,
+          );
+        }
+      }
+    }
+
+    if (breaches.length > 0 && !policy.graceWithJustification) {
+      throw new ForbiddenException(`Corporate travel policy blocked this ride: ${breaches.join(' ')}`);
+    }
+
+    return {
+      accountId: account.id,
+      employeeId: employee.id,
+      costCenterId: employee.costCenterId,
+      companyName: account.companyName,
+      isOutOfPolicy: breaches.length > 0,
+      policyBreaches: breaches,
+    };
+  }
+
+  private parseHourMinute(value?: string): number | null {
+    if (!value || typeof value !== 'string') return null;
+    const match = value.trim().match(/^(\d{1,2}):(\d{2})$/);
+    if (!match) return null;
+    const hh = Number(match[1]);
+    const mm = Number(match[2]);
+    if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+    return hh * 60 + mm;
+  }
+
+  private async flagCorporateOutOfPolicyRide(accountId: string, rideId: string): Promise<void> {
+    const key = `corp:trip-reviews:${accountId}`;
+    const reviews = (await this.readJsonSetting<Record<string, any>>(key)) || {};
+    reviews[rideId] = {
+      status: 'FLAGGED',
+      reviewedBy: 'Policy Engine (Option C Grace)',
+      flaggedAt: new Date().toISOString(),
+    };
+    await this.writeJsonSetting(key, reviews);
+  }
+
   /**
    * Reconciles a completed ride into PostgreSQL Wallets & WalletTransactions idempotently.
    * Supports CASH (driver keeps cash, platform commission debited from wallet),
@@ -1277,6 +1536,75 @@ export class RideService implements OnModuleInit {
         }
 
         if (paymentMethod === 'CORPORATE') {
+          const pickupMeta =
+            typeof ride.pickupLocation === 'object' && ride.pickupLocation !== null
+              ? (ride.pickupLocation as Record<string, any>)
+              : {};
+
+          const corpEmp = pickupMeta.corporateEmployeeId
+            ? await tx.corporateEmployee?.findUnique?.({
+                where: { id: String(pickupMeta.corporateEmployeeId) },
+                include: { account: true, costCenter: true },
+              })
+            : await tx.corporateEmployee?.findFirst?.({
+                where: { userId: ride.passengerId, status: 'ACTIVE' },
+                include: { account: true, costCenter: true },
+              });
+
+          if (!corpEmp || !corpEmp.account || String(corpEmp.account.status || '').toUpperCase() !== 'ACTIVE') {
+            await tx.ride.update({ where: { id: ride.id }, data: { paymentStatus: 'UNPAID' } });
+            this.logger.error(
+              `Corporate settlement failed closed for ride ${ride.id}: passenger ${ride.passengerId} has no active corporate account.`,
+            );
+            return 'UNPAID';
+          }
+
+          // Atomically bill corporate account, cost center, and employee monthly spend
+          await tx.corporateAccount.update({
+            where: { id: corpEmp.corporateAccountId },
+            data: { creditUsed: { increment: finalFare } },
+          });
+          await tx.corporateCostCenter.update({
+            where: { id: corpEmp.costCenterId },
+            data: { currentSpend: { increment: finalFare } },
+          });
+          await tx.corporateEmployee.update({
+            where: { id: corpEmp.id },
+            data: { currentMonthSpent: { increment: finalFare } },
+          });
+
+          // Sync corporate prepaid/overdraft ledger in Setting for real-time Corporate Portal visibility
+          const walletKey = `corp:wallet:${corpEmp.corporateAccountId}`;
+          const existingWallet = await this.readJsonSetting<any>(walletKey, tx);
+          if (existingWallet) {
+            let remaining = finalFare;
+            const currentBal = Math.max(0, Number(existingWallet.balance || 0));
+            const fromPrepaid = Math.min(currentBal, remaining);
+            existingWallet.balance = Number((currentBal - fromPrepaid).toFixed(2));
+            remaining = Number((remaining - fromPrepaid).toFixed(2));
+            if (remaining > 0) {
+              existingWallet.overdraftUsed = Number((Number(existingWallet.overdraftUsed || 0) + remaining).toFixed(2));
+            }
+            existingWallet.status = existingWallet.overdraftUsed > 0 ? 'OVERDRAWN' : 'ACTIVE';
+            await this.writeJsonSetting(walletKey, existingWallet, tx);
+
+            const txKey = `corp:tx:${corpEmp.corporateAccountId}`;
+            const existingTxList = (await this.readJsonSetting<any[]>(txKey, tx)) || [];
+            const corpTxEntry = {
+              id: `tx-ride-${String(ride.id).slice(0, 8)}`,
+              corporateAccountId: corpEmp.corporateAccountId,
+              type: 'RIDE_DEBIT',
+              amount: -finalFare,
+              paymentMethod: 'CORPORATE_WALLET',
+              reference: ride.tripCode || ride.id,
+              balanceAfter: existingWallet.balance,
+              overdraftUsedAfter: existingWallet.overdraftUsed,
+              description: `Corporate ride by ${corpEmp.fullName} (${ride.tripCode || ride.id})`,
+              createdAt: new Date().toISOString(),
+            };
+            await this.writeJsonSetting(txKey, [corpTxEntry, ...existingTxList].slice(0, 200), tx);
+          }
+
           const updatedDriver = await tx.wallet.update({
             where: { id: driverWallet.id },
             data: { balance: { increment: netDriverShare } },
@@ -1292,7 +1620,7 @@ export class RideService implements OnModuleInit {
               paymentMethod: 'CORPORATE',
               rideId: ride.id,
               referenceId: settleRef,
-              description: `Net earnings credited for corporate trip (${ride.tripCode || ride.id})`,
+              description: `Net earnings credited for corporate trip (${corpEmp.account.companyName}, ${ride.tripCode || ride.id})`,
             },
           });
           await tx.ride.update({ where: { id: ride.id }, data: { paymentStatus: 'CORPORATE_BILLED' } });

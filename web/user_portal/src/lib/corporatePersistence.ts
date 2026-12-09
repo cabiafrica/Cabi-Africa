@@ -853,8 +853,11 @@ export async function getPersistedTrips(orgId: string): Promise<CorporateTrip[]>
                 if (realUserIds.length === 0) return [];
 
                 const [rides, reviews] = await Promise.all([
-                    prisma.ride.findMany({
-                        where: { passengerId: { in: realUserIds } },
+                    (prisma.ride.findMany as any)({
+                        where: {
+                            passengerId: { in: realUserIds },
+                            paymentMethod: 'CORPORATE',
+                        },
                         orderBy: { createdAt: 'desc' },
                         take: 100,
                     }),
@@ -866,26 +869,49 @@ export async function getPersistedTrips(orgId: string): Promise<CorporateTrip[]>
                 const empByUserId = new Map<string, any>();
                 row.employees.forEach((e: any) => empByUserId.set(e.userId, e));
 
-                return rides.map((r: any) => {
-                    const emp = empByUserId.get(r.passengerId);
-                    const review = reviews?.[r.id];
-                    return {
-                        id: r.id,
-                        corporateAccountId: orgId,
-                        memberId: emp?.id || r.passengerId,
-                        memberName: emp?.fullName || 'Team Member',
-                        department: emp?.costCenter?.name || 'General',
-                        pickupLocation: typeof r.pickupLocation === 'string' ? r.pickupLocation : r.pickupAddress || 'Nairobi',
-                        dropoffLocation: typeof r.dropoffLocation === 'string' ? r.dropoffLocation : r.dropoffAddress || 'Nairobi',
-                        vehicleType: r.vehicleType || 'STANDARD',
-                        fare: Number(r.fare || r.estimatedFare || 0),
-                        date: r.createdAt ? new Date(r.createdAt).toISOString() : new Date().toISOString(),
-                        isOutOfPolicy: false,
-                        reviewStatus: review?.status || 'APPROVED',
-                        reviewedBy: review?.reviewedBy,
-                        receiptNumber: `CABI-${String(r.id).slice(0, 8).toUpperCase()}`,
-                    };
-                });
+                return rides
+                    .filter((r: any) => {
+                        const pickupMeta =
+                            typeof r.pickupLocation === 'object' && r.pickupLocation !== null
+                                ? (r.pickupLocation as Record<string, any>)
+                                : {};
+                        return !pickupMeta.corporateAccountId || pickupMeta.corporateAccountId === orgId;
+                    })
+                    .map((r: any) => {
+                        const emp = empByUserId.get(r.passengerId);
+                        const review = reviews?.[r.id];
+                        const pickupMeta =
+                            typeof r.pickupLocation === 'object' && r.pickupLocation !== null
+                                ? (r.pickupLocation as Record<string, any>)
+                                : {};
+                        const dropoffMeta =
+                            typeof r.dropoffLocation === 'object' && r.dropoffLocation !== null
+                                ? (r.dropoffLocation as Record<string, any>)
+                                : {};
+                        const isOutOfPolicy = Boolean(pickupMeta.isOutOfPolicy);
+                        return {
+                            id: r.id,
+                            corporateAccountId: orgId,
+                            memberId: emp?.id || r.passengerId,
+                            memberName: emp?.fullName || 'Team Member',
+                            department: emp?.costCenter?.name || 'General',
+                            pickupLocation:
+                                typeof r.pickupLocation === 'string'
+                                    ? r.pickupLocation
+                                    : pickupMeta.address || 'Nairobi',
+                            dropoffLocation:
+                                typeof r.dropoffLocation === 'string'
+                                    ? r.dropoffLocation
+                                    : dropoffMeta.address || 'Nairobi',
+                            vehicleType: r.requestedVehicleType || 'STANDARD',
+                            fare: Number(r.fare || 0),
+                            date: r.createdAt ? new Date(r.createdAt).toISOString() : new Date().toISOString(),
+                            isOutOfPolicy,
+                            reviewStatus: review?.status || (isOutOfPolicy ? 'FLAGGED' : 'APPROVED'),
+                            reviewedBy: review?.reviewedBy,
+                            receiptNumber: r.tripCode || `CABI-${String(r.id).slice(0, 8).toUpperCase()}`,
+                        };
+                    });
             }
         } catch (err: any) {
             console.warn('Corporate trips DB fallback:', err?.message || err);

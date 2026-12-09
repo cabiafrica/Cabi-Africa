@@ -14,17 +14,33 @@ export default function MyVehiclesPage() {
     const [conflictModal, setConflictModal] = useState<{ show: boolean; title: string; message: string; data?: any }>({ show: false, title: '', message: '' });
     const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-    // Mock driverProfileId for testing if user profile ID is not mapped
-    const driverProfileId = user?.driverProfileId || user?.id || 'mock-driver-123';
+    const getAuthHeaders = (json = false): Record<string, string> => {
+        const token =
+            typeof window !== 'undefined'
+                ? localStorage.getItem('authToken') || localStorage.getItem('token') || localStorage.getItem('cabi_token')
+                : null;
+        return {
+            ...(json ? { 'Content-Type': 'application/json' } : {}),
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        };
+    };
+
+    const driverProfileId = user?.driverProfileId || undefined;
 
     const fetchVehicles = async () => {
+        const headers = getAuthHeaders(false);
+        if (!headers.Authorization) {
+            setVehicles([]);
+            setLoading(false);
+            return;
+        }
         setLoading(true);
         setError(null);
         try {
-            const res = await fetch(`/api/vehicles?driverProfileId=${driverProfileId}`);
+            const res = await fetch('/api/vehicles', { headers });
             const data = await res.json();
-            if (data.success) {
-                setVehicles(data.vehicles);
+            if (res.ok && data.success) {
+                setVehicles(data.vehicles || []);
             } else {
                 setError(data.message || 'Failed to fetch vehicles');
             }
@@ -39,7 +55,7 @@ export default function MyVehiclesPage() {
         if (!authLoading) {
             fetchVehicles();
         }
-    }, [authLoading]);
+    }, [authLoading, user?.id]);
 
     const handleStartShift = async (vehicleId: string) => {
         setActionLoading(vehicleId);
@@ -48,8 +64,8 @@ export default function MyVehiclesPage() {
         try {
             const res = await fetch('/api/vehicles/shifts/start', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ vehicleId, driverProfileId })
+                headers: getAuthHeaders(true),
+                body: JSON.stringify({ vehicleId, ...(driverProfileId ? { driverProfileId } : {}) })
             });
             const data = await res.json();
 
@@ -80,8 +96,8 @@ export default function MyVehiclesPage() {
         try {
             const res = await fetch('/api/vehicles/shifts/end', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ vehicleId, driverProfileId })
+                headers: getAuthHeaders(true),
+                body: JSON.stringify({ vehicleId, ...(driverProfileId ? { driverProfileId } : {}) })
             });
             const data = await res.json();
 
@@ -108,7 +124,7 @@ export default function MyVehiclesPage() {
         try {
             const res = await fetch('/api/vehicles/release', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: getAuthHeaders(true),
                 body: JSON.stringify({ vehicleId, plateNumber }),
             });
             const data = await res.json();
@@ -124,6 +140,28 @@ export default function MyVehiclesPage() {
             setActionLoading(null);
         }
     };
+
+    if (!authLoading && !user) {
+        return (
+            <MainLayout title="My Vehicles & Shifts | Cabi Driver Portal" description="Sign in to manage your vehicles and active shifts.">
+                <div className="min-h-screen bg-brand-black text-white flex items-center justify-center px-4 py-20">
+                    <div className="max-w-md w-full bg-card-dark border border-[#D4AF37]/30 rounded-3xl p-10 text-center shadow-2xl space-y-6">
+                        <Car className="w-12 h-12 text-[#D4AF37] mx-auto" />
+                        <h1 className="text-2xl font-black tracking-tight">Driver Sign-In Required</h1>
+                        <p className="text-slate-400 text-sm">
+                            Sign in with your Driver or Vehicle Owner account to view your vehicles, start shifts, or release a plate.
+                        </p>
+                        <Link
+                            href="/login?redirect=/drivers/vehicles"
+                            className="inline-block w-full py-3.5 px-6 rounded-2xl bg-[#D4AF37] hover:bg-[#ffe088] text-black font-black text-sm uppercase tracking-widest transition-all"
+                        >
+                            Sign In
+                        </Link>
+                    </div>
+                </div>
+            </MainLayout>
+        );
+    }
 
     return (
         <MainLayout title="My Vehicles & Shifts | Cabi Driver Portal" description="Manage your registered vehicles, start shifts, and report benefit claims.">

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import MainLayout from '@/components/layout/MainLayout';
+import { useAuth } from '@/context/AuthContext';
 import type { SearchableDriverResult } from '@/lib/driverGroupInviteService';
 
 interface OrganizationData {
@@ -29,6 +30,7 @@ const ORG_TYPE_LABELS: Record<string, string> = {
 };
 
 export default function GroupRegistrationPage() {
+    const { user, loading: authLoading } = useAuth();
     const [currentStep, setCurrentStep] = useState(1);
     const [organizationData, setOrganizationData] = useState<OrganizationData>({
         organizationName: '',
@@ -85,11 +87,21 @@ export default function GroupRegistrationPage() {
 
         setIsSearching(true);
         try {
-            const res = await fetch(`/api/driver-leads/search-drivers?q=${encodeURIComponent(q)}`);
+            const token =
+                typeof window !== 'undefined'
+                    ? localStorage.getItem('authToken') || localStorage.getItem('token') || localStorage.getItem('cabi_token')
+                    : null;
+            const res = await fetch(`/api/driver-leads/search-drivers?q=${encodeURIComponent(q)}`, {
+                headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+            });
             const json = await res.json();
             if (!res.ok || !json.success) {
                 setSearchResults([]);
-                setSearchMessage(json.error || 'Unable to search drivers right now.');
+                setSearchMessage(
+                    res.status === 401
+                        ? 'Please sign in first to search registered drivers.'
+                        : json.error || json.message || 'Unable to search drivers right now.'
+                );
                 return;
             }
             const list: SearchableDriverResult[] = Array.isArray(json.drivers) ? json.drivers : [];
@@ -171,9 +183,16 @@ export default function GroupRegistrationPage() {
         setSubmitError(null);
 
         try {
+            const token =
+                typeof window !== 'undefined'
+                    ? localStorage.getItem('authToken') || localStorage.getItem('token') || localStorage.getItem('cabi_token')
+                    : null;
             const response = await fetch('/api/driver-leads/group-register', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                },
                 body: JSON.stringify({
                     organizationName: organizationData.organizationName.trim(),
                     contactPerson: organizationData.contactPerson.trim(),

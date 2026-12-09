@@ -1,7 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next';
 import { prisma } from '@/lib/prisma';
 import { isValidContactPhone } from '@/config/contactConfig';
-import { extractCallerUser, applyCorsHeaders } from '@/lib/serverAuth';
+import { extractCallerUser, applyCorsHeaders, signUserToken } from '@/lib/serverAuth';
 import { verifyStoredOtp } from '@/lib/otpService';
 import { normalizePhone } from '@/lib/registrationSecurity';
 
@@ -108,6 +108,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         };
         if (req.headers.authorization) {
             headers['Authorization'] = req.headers.authorization;
+        } else if (resolvedPassengerId && hasValidVerification) {
+            const guestJwt = signUserToken(
+                {
+                    sub: resolvedPassengerId,
+                    id: resolvedPassengerId,
+                    role: 'PASSENGER',
+                    phone: verification.phone.trim(),
+                },
+                '15m'
+            );
+            headers['Authorization'] = `Bearer ${guestJwt}`;
         }
 
         const response = await fetch(targetUrl, {
@@ -131,9 +142,28 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         }
 
         const errorData = await response.json().catch(() => ({}));
-        console.warn('Dispatch service returned non-OK response:', response.status, errorData);
+        // Never bypass 4xx validation / corporate policy / auth / conflict rejections via direct Prisma fallback
+        if (response.status >= 400 && response.status < 500) {
+            return res.status(response.status).json({
+                success: false,
+                message:
+                    errorData?.message ||
+                    errorData?.error ||
+                    'Ride request could not be authorized. Please review your payment method and try again.',
+                ...errorData,
+            });
+        }
+        console.warn('Dispatch service returned server error:', response.status, errorData);
     } catch (error) {
         console.warn('Dispatch service unreachable, attempting direct database persistence:', (error as Error).message);
+    }
+
+    // Never allow CORPORATE or WALLET bookings to bypass dispatch-service policy/balance validation
+    if (normalizedPaymentMethod === 'CORPORATE' || normalizedPaymentMethod === 'WALLET') {
+        return res.status(503).json({
+            success: false,
+            message: `Dispatch billing service is temporarily unavailable to verify ${normalizedPaymentMethod} eligibility. Please try again shortly or switch to Cash.`,
+        });
     }
 
     // 2. Direct Prisma persistence (real database record, status REQUESTED, driver null)

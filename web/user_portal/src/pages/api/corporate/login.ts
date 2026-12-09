@@ -39,7 +39,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             ? await prisma.user
                   .findFirst({
                       where: { email: { equals: cleanEmail, mode: 'insensitive' } },
-                      include: { organization_members: { include: { organizations: true } } },
                   })
                   .catch(() => null)
             : null;
@@ -68,20 +67,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             }
 
             const corpMatch = await findCorporateAccountForUser(dbUser.id, dbUser.email);
-            const fallbackAccount = corpMatch?.account || (await findCorporateAccountByIdOrEmail(cleanEmail));
-            const org = dbUser.organization_members?.organizations;
-
             const resolvedAccount =
-                fallbackAccount ||
-                (org
-                    ? {
-                          id: org.id,
-                          companyName: org.name,
-                          businessEmail: org.email || dbUser.email,
-                          phone: dbUser.phone || '',
-                          status: 'ACTIVE' as const,
-                      }
-                    : null);
+                corpMatch?.account || (await findCorporateAccountByIdOrEmail(cleanEmail));
 
             if (!resolvedAccount) {
                 return res.status(401).json({
@@ -94,6 +81,27 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
                 return res.status(403).json({
                     success: false,
                     message: 'This corporate account is suspended. Please contact Cabi Africa support.',
+                });
+            }
+
+            // Strictly verify corporate admin authorization (prevent EMPLOYEE / INVITED / SUSPENDED privilege escalation)
+            const member = corpMatch?.member;
+            const isBillingOwnerEmail =
+                resolvedAccount.businessEmail &&
+                resolvedAccount.businessEmail.toLowerCase() === cleanEmail;
+            const isAuthorizedAdmin = member
+                ? member.status === 'ACTIVE' && (member.role === 'ADMIN' || member.role === 'BILLING_LEAD')
+                : isBillingOwnerEmail;
+
+            if (!isAuthorizedAdmin) {
+                return res.status(403).json({
+                    success: false,
+                    message:
+                        member?.status === 'INVITED'
+                            ? 'Please accept your corporate invitation link first. Only active corporate administrators can sign in to the Corporate Portal.'
+                            : member?.status === 'SUSPENDED'
+                              ? 'Your corporate membership is suspended. Please contact your company administrator.'
+                              : 'Corporate Portal access is restricted to active corporate administrators. Employees can book corporate rides directly on Cabi Go or /book.',
                 });
             }
 

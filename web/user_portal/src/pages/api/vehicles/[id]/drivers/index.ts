@@ -1,14 +1,33 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { prisma } from '@/lib/prisma';
+import { applyCorsHeaders, requireAuth } from '@/lib/serverAuth';
+import { canManageVehicle, canOperateVehicle, loadVehicleAccessRecord } from '@/lib/vehicleAuth';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+    if (applyCorsHeaders(req, res, 'GET, POST, OPTIONS')) {
+        return;
+    }
+
+    const caller = requireAuth(req, res);
+    if (!caller) {
+        return;
+    }
+
     const { id } = req.query;
 
-    if (typeof id !== 'string') {
+    if (typeof id !== 'string' || !id.trim()) {
         return res.status(400).json({ success: false, message: 'Invalid vehicle ID' });
     }
 
+    const vehicleAccess = await loadVehicleAccessRecord(id);
+    if (!vehicleAccess) {
+        return res.status(404).json({ success: false, message: 'Vehicle not found' });
+    }
+
     if (req.method === 'GET') {
+        if (!canOperateVehicle(vehicleAccess, caller)) {
+            return res.status(403).json({ success: false, message: 'Forbidden: not authorized to view this vehicle roster.' });
+        }
         try {
             const drivers = await prisma.vehicleDriver.findMany({
                 where: { vehicleId: id, isActive: true },
@@ -36,7 +55,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     if (req.method === 'POST') {
-        const { driverProfileId } = req.body;
+        if (!canManageVehicle(vehicleAccess, caller)) {
+            return res.status(403).json({ success: false, message: 'Forbidden: only the vehicle owner, fleet manager, or administrator can assign drivers.' });
+        }
+        const { driverProfileId } = req.body ?? {};
 
         if (!driverProfileId) {
             return res.status(400).json({ success: false, message: 'Driver Profile ID is required' });

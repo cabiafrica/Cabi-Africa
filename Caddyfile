@@ -163,7 +163,7 @@ cabi.africa, www.cabi.africa, app.cabi.africa {
     }
 
     # User Portal Next.js Internal API endpoints (Registration, OTP, Auth, Vehicles, Driver Leads/Groups, Corporate Portal, Orgs, Fare Estimation, Places, Translate, etc.)
-    @user_portal_api path /api/rides/estimate* /api/places* /api/translate* /api/contact* /api/appointments* /api/documents* /api/admin/vehicles/claims* /api/driver-leads* /api/driver-groups* /api/driver-org* /api/organizations/register* /api/vehicles* /api/concierge* /api/register /api/auth/send-otp* /api/auth/verify-otp* /api/corporate/register* /api/corporate/login* /api/corporate/invite* /api/corporate/overview* /api/corporate/members* /api/corporate/wallet* /api/corporate/policy* /api/corporate/rides* /api/corporate/account*
+    @user_portal_api path /api/rides/estimate* /api/rides/book* /api/places* /api/translate* /api/contact* /api/appointments* /api/documents* /api/admin/vehicles/claims* /api/driver-leads* /api/driver-groups* /api/driver-org* /api/organizations/register* /api/vehicles* /api/concierge* /api/register /api/auth/send-otp* /api/auth/verify-otp* /api/corporate/register* /api/corporate/login* /api/corporate/invite* /api/corporate/overview* /api/corporate/members* /api/corporate/wallet* /api/corporate/policy* /api/corporate/rides* /api/corporate/account* /api/corporate/my-account*
     handle @user_portal_api {
         reverse_proxy user-portal:8080
     }

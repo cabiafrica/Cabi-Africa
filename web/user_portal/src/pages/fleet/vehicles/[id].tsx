@@ -46,8 +46,10 @@ export default function FleetVehicleDetailPage() {
 
         setUnassigning(driverProfileId);
         try {
+            const token = typeof window !== 'undefined' ? localStorage.getItem('authToken') || localStorage.getItem('token') : null;
             const res = await fetch(`/api/vehicles/${id}/drivers/${driverProfileId}`, {
-                method: 'DELETE'
+                method: 'DELETE',
+                headers: token ? { Authorization: `Bearer ${token}` } : undefined,
             });
             const data = await res.json();
             if (data.success) {

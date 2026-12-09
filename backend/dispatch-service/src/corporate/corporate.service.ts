@@ -295,11 +295,11 @@ export class CorporateService {
     ride?: any;
     message: string;
   }> {
-    let employee = this.getEmployeeByUserId(payload.userId);
-
-    // Fallback: If caller not explicitly enrolled, bind to default demo account
+    const employee = this.getEmployeeByUserId(payload.userId);
     if (!employee) {
-      employee = Array.from(this.corporateEmployees.values())[0];
+      throw new ForbiddenException(
+        'You are not enrolled in an active corporate travel account. Please accept your company invite first.',
+      );
     }
 
     const evaluation = this.evaluateTripPolicy(employee, payload.estimatedFare);
@@ -332,7 +332,7 @@ export class CorporateService {
     };
 
     if (evaluation.canProceedAutomatically) {
-      // 1. Dispatch ride directly
+      // 1. Dispatch ride directly under CORPORATE payment method
       const ride = await this.rideService.createRide(
         payload.userId,
         payload.pickup,
@@ -341,6 +341,8 @@ export class CorporateService {
         payload.vehicleType || 'STANDARD',
         true,
         'CORPORATE_POLICY_AUTO_APPROVED',
+        undefined,
+        'CORPORATE',
       );
 
       authorization.rideId = ride.id;
@@ -384,6 +386,12 @@ export class CorporateService {
     };
   }
 
+  getAuthorization(authId: string): CorporateTripAuthorization {
+    const auth = this.authorizations.get(authId);
+    if (!auth) throw new NotFoundException(`Authorization ${authId} not found`);
+    return auth;
+  }
+
   // --- Manager Sign-off & Timeout Actions ---
 
   async approveTrip(
@@ -397,7 +405,7 @@ export class CorporateService {
       throw new BadRequestException(`Cannot approve authorization with status: ${auth.status}`);
     }
 
-    // Dispatch ride
+    // Dispatch ride under CORPORATE payment method
     const ride = await this.rideService.createRide(
       auth.employeeUserId,
       auth.pickup,
@@ -406,6 +414,8 @@ export class CorporateService {
       auth.vehicleType,
       true,
       'CORPORATE_MANAGER_APPROVED',
+      undefined,
+      'CORPORATE',
     );
 
     auth.status = 'APPROVED';
@@ -465,6 +475,9 @@ export class CorporateService {
   ): Promise<{ authorization: CorporateTripAuthorization; voucherCode: string; ride: any }> {
     const auth = this.authorizations.get(authId);
     if (!auth) throw new NotFoundException(`Authorization ${authId} not found`);
+    if (auth.employeeUserId !== userId) {
+      throw new ForbiddenException('Access denied: you can only switch your own trip authorization to personal payment.');
+    }
 
     const voucherCode = `EXP-CABI-${Date.now().toString().slice(-6)}`;
     auth.status = 'SWITCHED_TO_PERSONAL';
@@ -479,6 +492,8 @@ export class CorporateService {
       auth.vehicleType,
       true,
       'PERSONAL_EXPENSE_CLAIM_SWITCH',
+      undefined,
+      'CASH',
     );
 
     auth.rideId = ride.id;
@@ -513,7 +528,7 @@ export class CorporateService {
     }
 
     const employee = Array.from(this.corporateEmployees.values()).find(
-      (e) => e.employeeId === employeeId,
+      (e) => e.id === employeeId || e.employeeId === employeeId,
     );
     if (employee) {
       employee.currentMonthSpent += amount;

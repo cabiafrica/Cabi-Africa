@@ -6,22 +6,32 @@ import { useAuth } from '@/context/AuthContext';
 import { Car, Shield, Users, Clock, AlertCircle, ArrowRight, Plus, CheckCircle2, Sparkles, Activity, FileText, Share2, Layers } from 'lucide-react';
 
 export default function FleetDashboardPage() {
-    const { user } = useAuth();
+    const { user, loading: authLoading } = useAuth();
     const [vehicles, setVehicles] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [activeTab, setActiveTab] = useState<'all' | 'active' | 'shared'>('all');
 
-    // Default or mock fleet manager ID
-    const fleetManagerId = user?.fleetManagerId || 'mock-fleet-manager-1';
+    const getAuthToken = () =>
+        typeof window !== 'undefined'
+            ? localStorage.getItem('authToken') || localStorage.getItem('token') || localStorage.getItem('cabi_token')
+            : null;
 
     const fetchFleetVehicles = async () => {
+        const token = getAuthToken();
+        if (!token) {
+            setVehicles([]);
+            setLoading(false);
+            return;
+        }
         setLoading(true);
         setError(null);
         try {
-            const res = await fetch(`/api/vehicles?fleetManagerId=${fleetManagerId}`);
+            const res = await fetch('/api/vehicles', {
+                headers: { Authorization: `Bearer ${token}` },
+            });
             const data = await res.json();
-            if (data.success) {
+            if (res.ok && data.success) {
                 setVehicles(data.vehicles || []);
             } else {
                 setError(data.message || 'Failed to fetch fleet vehicles');
@@ -34,8 +44,42 @@ export default function FleetDashboardPage() {
     };
 
     useEffect(() => {
-        fetchFleetVehicles();
-    }, [fleetManagerId]);
+        if (!authLoading) {
+            fetchFleetVehicles();
+        }
+    }, [authLoading, user?.id]);
+
+    if (!authLoading && !user) {
+        return (
+            <MainLayout title="Fleet Manager Command Center | Cabi" description="Sign in to access your Fleet Command Portal.">
+                <div className="min-h-screen bg-surface-dark text-white flex items-center justify-center px-4 py-20">
+                    <div className="max-w-md w-full bg-card-dark border border-[#D4AF37]/30 rounded-3xl p-10 text-center shadow-2xl space-y-6">
+                        <div className="w-16 h-16 mx-auto rounded-2xl bg-[#D4AF37]/15 border border-[#D4AF37]/30 flex items-center justify-center">
+                            <Shield className="w-8 h-8 text-[#D4AF37]" />
+                        </div>
+                        <h1 className="text-2xl font-black tracking-tight">Fleet Portal Sign-In Required</h1>
+                        <p className="text-neutral-400 text-sm">
+                            Sign in with your Vehicle Owner, Fleet Manager, or Driver account to view your vehicles, rosters, and live shifts.
+                        </p>
+                        <div className="flex flex-col gap-3">
+                            <Link
+                                href="/login?redirect=/fleet/dashboard"
+                                className="w-full py-3.5 px-6 rounded-2xl bg-[#D4AF37] hover:bg-[#ffe088] text-black font-black text-sm uppercase tracking-widest transition-all"
+                            >
+                                Sign In to Fleet Portal
+                            </Link>
+                            <Link
+                                href="/register"
+                                className="w-full py-3 px-6 rounded-2xl bg-white/5 hover:bg-white/10 text-white font-bold text-xs uppercase tracking-widest border border-white/10 transition-all"
+                            >
+                                Register as Vehicle Owner
+                            </Link>
+                        </div>
+                    </div>
+                </div>
+            </MainLayout>
+        );
+    }
 
     // KPI Calculations
     const totalVehicles = vehicles.length;
@@ -74,12 +118,12 @@ export default function FleetDashboardPage() {
                                 </p>
                             </div>
 
-                            <button
-                                onClick={() => alert('Vehicle registration module coming soon.')}
+                            <Link
+                                href="/vehicles/register"
                                 className="inline-flex items-center gap-3 px-8 py-4 rounded-2xl bg-[#D4AF37] hover:bg-[#ffe088] text-black font-black text-sm uppercase tracking-widest shadow-xl transition-all transform hover:scale-105"
                             >
                                 <Plus className="w-5 h-5" /> Register New Vehicle
-                            </button>
+                            </Link>
                         </div>
                     </div>
 

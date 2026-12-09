@@ -1,9 +1,20 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { prisma } from '@/lib/prisma';
+import { applyCorsHeaders, requireAuth } from '@/lib/serverAuth';
+import { canManageVehicle, loadVehicleAccessRecord } from '@/lib/vehicleAuth';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+    if (applyCorsHeaders(req, res, 'DELETE, OPTIONS')) {
+        return;
+    }
+
     if (req.method !== 'DELETE') {
-        return res.status(405).json({ message: 'Method not allowed' });
+        return res.status(405).json({ success: false, message: 'Method not allowed' });
+    }
+
+    const caller = requireAuth(req, res);
+    if (!caller) {
+        return;
     }
 
     const { id, driverId } = req.query;
@@ -13,6 +24,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     try {
+        const vehicleAccess = await loadVehicleAccessRecord(id);
+        if (!vehicleAccess) {
+            return res.status(404).json({ success: false, message: 'Vehicle not found' });
+        }
+
+        if (!canManageVehicle(vehicleAccess, caller)) {
+            return res.status(403).json({
+                success: false,
+                message: 'Forbidden: only the vehicle owner, fleet manager, or administrator can unassign drivers.',
+            });
+        }
+
         const assignment = await prisma.vehicleDriver.findFirst({
             where: {
                 vehicleId: id,

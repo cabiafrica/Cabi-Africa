@@ -54,19 +54,35 @@ export class CorporateController {
     return user;
   }
 
-  private assertAdmin(req: any): any {
-    const user = this.assertAuthenticated(req);
-    const role = String(user.role || '').toUpperCase();
-    const perms: string[] = Array.isArray(user.permissions) ? user.permissions : [];
-    const isAdmin =
+  private isPlatformAdminUser(user: any): boolean {
+    const role = String(user?.role || '').toUpperCase();
+    const perms: string[] = Array.isArray(user?.permissions) ? user.permissions : [];
+    return (
       role === 'ADMIN' ||
       role === 'SUPER_ADMIN' ||
-      role === 'CORPORATE_ADMIN' ||
-      perms.some((p) => p.startsWith('FINANCE_') || p.startsWith('ORGANIZATION_') || p === 'SUPER_ADMIN');
-    if (!isAdmin) {
-      throw new ForbiddenException('Admin or Corporate Manager privileges required.');
+      perms.some((p) => p.startsWith('FINANCE_') || p.startsWith('ORGANIZATION_') || p === 'SUPER_ADMIN')
+    );
+  }
+
+  private assertPlatformAdmin(req: any): any {
+    const user = this.assertAuthenticated(req);
+    if (!this.isPlatformAdminUser(user)) {
+      throw new ForbiddenException('Platform Administrator privileges required.');
     }
     return user;
+  }
+
+  private assertCorporateAccountAdmin(req: any, accountId?: string): any {
+    const user = this.assertAuthenticated(req);
+    if (this.isPlatformAdminUser(user)) return user;
+
+    const role = String(user.role || '').toUpperCase();
+    const callerOrgId = user.orgId || user.organizationId || user.corporateAccountId;
+    if (role === 'CORPORATE_ADMIN' && accountId && callerOrgId && callerOrgId === accountId) {
+      return user;
+    }
+
+    throw new ForbiddenException('Access denied: Corporate Administrator privileges for this organization required.');
   }
 
   private assertAuthenticated(req: any): any {
@@ -100,7 +116,7 @@ export class CorporateController {
 
   @Get('accounts')
   listAccounts(@Req() req: any) {
-    this.assertAdmin(req);
+    this.assertPlatformAdmin(req);
     return {
       success: true,
       accounts: this.corporateService.listAccounts(),
@@ -109,7 +125,7 @@ export class CorporateController {
 
   @Post('accounts')
   createAccount(@Req() req: any, @Body() body: Partial<CorporateAccount>) {
-    this.assertAdmin(req);
+    this.assertPlatformAdmin(req);
     if (!body?.companyName) {
       throw new BadRequestException('companyName is required');
     }
@@ -138,7 +154,10 @@ export class CorporateController {
 
   @Post('cost-centers')
   createCostCenter(@Req() req: any, @Body() body: Partial<CostCenter>) {
-    this.assertAdmin(req);
+    if (!body?.corporateAccountId) {
+      throw new BadRequestException('corporateAccountId is required');
+    }
+    this.assertCorporateAccountAdmin(req, body.corporateAccountId);
     const cc = this.corporateService.createCostCenter(body);
     return {
       success: true,
@@ -159,7 +178,10 @@ export class CorporateController {
 
   @Post('employees')
   enrolEmployee(@Req() req: any, @Body() body: Partial<CorporateEmployee>) {
-    this.assertAdmin(req);
+    if (!body?.corporateAccountId) {
+      throw new BadRequestException('corporateAccountId is required');
+    }
+    this.assertCorporateAccountAdmin(req, body.corporateAccountId);
     const emp = this.corporateService.enrolEmployee(body);
     return {
       success: true,
@@ -200,7 +222,8 @@ export class CorporateController {
 
   @Post('approvals/:id/approve')
   async approveTrip(@Param('id') id: string, @Req() req: any) {
-    const user = this.assertAdmin(req);
+    const authRecord = this.corporateService.getAuthorization(id);
+    const user = this.assertCorporateAccountAdmin(req, authRecord.corporateAccountId);
     const result = await this.corporateService.approveTrip(id, user.id || user.sub);
     return {
       success: true,
@@ -215,7 +238,8 @@ export class CorporateController {
     @Body() body: { reason: string },
     @Req() req: any,
   ) {
-    const user = this.assertAdmin(req);
+    const authRecord = this.corporateService.getAuthorization(id);
+    const user = this.assertCorporateAccountAdmin(req, authRecord.corporateAccountId);
     const auth = this.corporateService.rejectTrip(id, user.id || user.sub, body?.reason);
     return {
       success: true,
@@ -246,7 +270,7 @@ export class CorporateController {
     @Body() body: { billingMonth?: string },
     @Req() req: any,
   ) {
-    this.assertAdmin(req);
+    this.assertCorporateAccountAdmin(req, accountId);
     const month = body?.billingMonth || new Date().toISOString().substring(0, 7);
     const invoice = this.corporateService.generateMonthlyInvoice(accountId, month);
     return {
@@ -258,7 +282,7 @@ export class CorporateController {
 
   @Get('invoices/:accountId')
   listInvoices(@Param('accountId') accountId: string, @Req() req: any) {
-    this.assertAdmin(req);
+    this.assertCorporateAccountAdmin(req, accountId);
     return {
       success: true,
       invoices: this.corporateService.listInvoices(accountId),
@@ -271,7 +295,7 @@ export class CorporateController {
     @Body() body: { paymentReference: string },
     @Req() req: any,
   ) {
-    this.assertAdmin(req);
+    this.assertPlatformAdmin(req);
     const invoice = this.corporateService.recordInvoicePayment(
       invoiceId,
       body?.paymentReference || `EFT_${Date.now()}`,

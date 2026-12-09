@@ -1,7 +1,15 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { prisma } from '@/lib/prisma';
+import { applyCorsHeaders, requireAdmin } from '@/lib/serverAuth';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+    if (applyCorsHeaders(req, res, 'PUT, DELETE, OPTIONS')) {
+        return;
+    }
+
+    const admin = requireAdmin(req, res);
+    if (!admin) return;
+
     const { id } = req.query;
 
     if (typeof id !== 'string') {
