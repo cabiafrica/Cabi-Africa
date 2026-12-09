@@ -87,6 +87,10 @@ model User {
   relatedFraudAlerts     ReferralFraudAlert[]       @relation("RelatedFraudAlerts")
   fleetManagerProfile    FleetManager?
   supportTickets         SupportTicket[]            @relation("UserSupportTickets")
+  wallet                 Wallet?
+  walletTransactions     WalletTransaction[]
+  payoutMethods          PayoutMethod[]
+  payoutRequests         PayoutRequest[]
 
   @@index([role])
   @@index([createdAt])
@@ -373,6 +377,8 @@ model Ride {
   dispatchAttempts        Int            @default(0)
   flightNumber            String?
   scheduledNotes          String?
+  paymentMethod           String         @default("CASH")
+  paymentStatus           String         @default("PENDING")
   occurrences             Occurrence[]   @relation("RideOccurrences")
   stops                   RideStop[]
   driver                  DriverProfile? @relation("DriverRides", fields: [driverId], references: [id])
@@ -1891,4 +1897,104 @@ model SupportMessage {
   @@index([ticketId, createdAt])
   @@map("support_messages")
 }
+
+enum WalletTransactionType {
+  CREDIT
+  DEBIT
+  RIDE_FARE
+  RIDE_EARNING
+  COMMISSION
+  WAIT_FEE
+  TIP
+  PAYOUT
+  PAYOUT_REVERSAL
+  TOPUP
+  REFUND
+  ADJUSTMENT
+}
+
+enum PayoutStatus {
+  PENDING
+  PROCESSING
+  SETTLED
+  REJECTED
+  CANCELLED
+}
+
+model Wallet {
+  id           String              @id @default(uuid())
+  userId       String              @unique
+  balance      Decimal             @default(0) @db.Decimal(12, 2)
+  currency     String              @default("KES")
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions WalletTransaction[]
+
+  @@index([userId])
+  @@map("wallets")
+}
+
+model WalletTransaction {
+  id            String                @id @default(uuid())
+  walletId      String
+  userId        String
+  type          WalletTransactionType
+  amount        Decimal               @db.Decimal(12, 2)
+  balanceAfter  Decimal               @db.Decimal(12, 2)
+  currency      String                @default("KES")
+  paymentMethod String?
+  rideId        String?
+  referenceId   String?               @unique
+  description   String?
+  createdAt     DateTime              @default(now())
+  wallet        Wallet                @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  user          User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([walletId, createdAt])
+  @@index([userId, createdAt])
+  @@index([rideId])
+  @@map("wallet_transactions")
+}
+
+model PayoutMethod {
+  id            String   @id @default(uuid())
+  userId        String
+  type          String   @default("BANK") // BANK, MOBILE_MONEY, PESALINK
+  bankName      String?
+  accountName   String?
+  accountNumber String
+  isDefault     Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("payout_methods")
+}
+
+model PayoutRequest {
+  id              String       @id @default(uuid())
+  userId          String
+  driverProfileId String?
+  payoutMethodId  String?
+  amount          Decimal      @db.Decimal(12, 2)
+  currency        String       @default("KES")
+  paymentMethod   String       @default("BANK")
+  destination     String?
+  status          PayoutStatus @default(PENDING)
+  receiptRef      String?
+  processedById   String?
+  processedAt     DateTime?
+  failureReason   String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([driverProfileId])
+  @@index([status, createdAt])
+  @@map("payout_requests")
+}
+
 

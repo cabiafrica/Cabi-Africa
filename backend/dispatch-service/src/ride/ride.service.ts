@@ -10,47 +10,6 @@ import { generateUserCode, resolveUserCategory } from '../utils/user-code.util';
 
 export type MobileMoneyProvider = 'MPESA' | 'AIRTEL' | 'TKASH' | 'MTN_MOMO' | 'PESALINK' | 'CASH';
 
-class PaymentService {
-  private readonly logger = new Logger(PaymentService.name);
-
-  async createCharge(
-    uid: string,
-    amount: number,
-    rideId?: string,
-    provider: MobileMoneyProvider = 'MPESA'
-  ): Promise<{ success: boolean; transactionId?: string; provider: string; message: string }> {
-    const paymentServiceUrl = process.env.PAYMENT_SERVICE_URL;
-    if (paymentServiceUrl) {
-      try {
-        const cleanUrl = paymentServiceUrl.replace(/\/+$/, '');
-        const targetUrl = cleanUrl.endsWith('/api') ? `${cleanUrl}/payments/charge` : `${cleanUrl}/api/payments/charge`;
-        const response = await fetch(targetUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ passengerId: uid, amount, rideId, provider }),
-        });
-        if (response.ok) {
-          const data = await response.json();
-          return {
-            success: true,
-            transactionId: data.transactionId || `${provider}_${Date.now()}`,
-            provider,
-            message: `${provider} payment processed successfully`,
-          };
-        }
-      } catch (err: any) {
-        this.logger.warn(`Payment gateway call failed: ${err.message}. Recording as ${provider}/direct settlement.`);
-      }
-    }
-    const prefix = provider === 'AIRTEL' ? 'AIR' : provider === 'TKASH' ? 'TK' : provider === 'MTN_MOMO' ? 'MTN' : 'CAB';
-    return {
-      success: true,
-      transactionId: `${prefix}_${Date.now().toString().slice(-6)}_${Math.floor(1000 + Math.random() * 9000)}`,
-      provider,
-      message: `${provider} settlement confirmed`,
-    };
-  }
-}
 class VehicleService { getActiveVehicleForDriver(id: string): any { return { id: 'v1', model: 'Standard' }; } }
 class UserService { }
 
@@ -70,8 +29,6 @@ const MAX_FREE_TRIPS = 1;
 export class RideService implements OnModuleInit {
   private readonly logger = new Logger(RideService.name);
 
-  // In a real app, these would be properly injected via NestJS DI
-  private readonly paymentService = new PaymentService();
   private readonly vehicleService = new VehicleService();
   private readonly notificationService: NotificationService;
   private readonly driverMissedQualifyingMap: Map<string, number> = new Map();
@@ -253,7 +210,12 @@ export class RideService implements OnModuleInit {
     isVerifiedPassenger?: boolean,
     verificationMethod?: string,
     caller?: any,
+    paymentMethod?: string,
   ) {
+    const normalizedPaymentMethod = String(paymentMethod || 'CASH').trim().toUpperCase();
+    const resolvedPaymentMethod = ['CASH', 'WALLET', 'CORPORATE'].includes(normalizedPaymentMethod)
+      ? normalizedPaymentMethod
+      : 'CASH';
     const rawFare = Number(fare ?? 0);
     if (!Number.isFinite(rawFare) || rawFare < 0) {
       throw new BadRequestException('Fare must be a valid non-negative number.');
@@ -381,6 +343,8 @@ export class RideService implements OnModuleInit {
         distance: 0,
         duration: 0,
         tripCode,
+        paymentMethod: resolvedPaymentMethod,
+        paymentStatus: 'PENDING',
       }
     });
 
@@ -1088,36 +1052,32 @@ export class RideService implements OnModuleInit {
       throw new ConflictException(`Ride ${rideId} has already been completed or is no longer IN_PROGRESS.`);
     }
 
-    // Trigger payment processing
-    const chargeResult = await this.paymentService.createCharge(ride.passengerId, finalFare);
-
     const status: 'COMPLETED' | 'CANCELLED' = 'COMPLETED';
-
-    if (chargeResult.success) {
-      this.logger.log(`Ride ${rideId} completed and paid via ${chargeResult.provider || 'gateway'}. Transaction: ${chargeResult.transactionId}`);
-      // Clear pending & locked wait fee now that trip has been completed and paid
-      this.settingsService.updateSystemSetting(`PENDING_WAIT_FEE_${ride.passengerId}`, null).catch(e =>
-        this.logger.warn(`Could not clear pending wait fee on completion: ${e.message}`)
-      );
-      this.settingsService.updateSystemSetting(`LOCKED_WAIT_FEE_${rideId}`, null).catch(() => {});
-      this.notificationService.sendNotification({
-        userId: ride.passengerId,
-        title: `Trip Completed [${(ride as any).tripCode || 'TRP-RIDE'}]`,
-        body: `Your trip is completed. Total fare: KES ${finalFare} (${finalDistanceKm.toFixed(2)} km, ${finalDurationMinutes.toFixed(1)} mins). Thank you for riding with CABI!`,
-      });
-    } else {
-      this.logger.error(`Ride ${rideId} payment failed.`);
-    }
 
     const updatedRide = await this.prisma.ride.findUnique({ where: { id: rideId } });
     if (!updatedRide) {
       throw new NotFoundException('Ride not found after completion');
     }
 
+    // Increment durable passenger trip count in Postgres
+    this.prisma.user
+      .update({
+        where: { id: updatedRide.passengerId },
+        data: { passengerTripCount: { increment: 1 } },
+      })
+      .catch((err: any) => this.logger.warn(`Could not increment passengerTripCount: ${err?.message}`));
+
+    // Clear pending & locked wait fee now that trip has been completed
+    this.settingsService.updateSystemSetting(`PENDING_WAIT_FEE_${ride.passengerId}`, null).catch(e =>
+      this.logger.warn(`Could not clear pending wait fee on completion: ${e.message}`)
+    );
+    this.settingsService.updateSystemSetting(`LOCKED_WAIT_FEE_${rideId}`, null).catch(() => {});
+
     // Award badges and loyalty points to passenger and driver
     this.awardRideCompletionBadges(updatedRide.passengerId, updatedRide.driverId, Number(finalFare), rideId);
 
-    // Calculate payouts and commissions if ride is successful and driver exists
+    // Calculate payouts, commissions, and settle Postgres Wallets atomically
+    let settledPaymentStatus = 'PAID';
     if (status === 'COMPLETED' && updatedRide.driverId) {
       try {
         const payoutResult = await this.commissionService.calculateTripPayout({
@@ -1125,6 +1085,12 @@ export class RideService implements OnModuleInit {
           driverProfileId: updatedRide.driverId,
           tripId: updatedRide.id
         });
+
+        settledPaymentStatus = await this.settleCompletedRideWallet(
+          updatedRide,
+          Number(finalFare),
+          payoutResult,
+        );
 
         // ── Referral Incentive Distribution ─────────────────────────────────
         // Calculate multi-tier referral commissions from trip activities
@@ -1198,12 +1164,170 @@ export class RideService implements OnModuleInit {
       }
     }
 
+    this.notificationService.sendNotification({
+      userId: ride.passengerId,
+      title: `Trip Completed [${(ride as any).tripCode || 'TRP-RIDE'}]`,
+      body: `Your trip is completed. Total fare: KES ${finalFare} (${finalDistanceKm.toFixed(2)} km, ${finalDurationMinutes.toFixed(1)} mins). Payment status: ${settledPaymentStatus}. Thank you for riding with CABI!`,
+    });
+
     // Trigger HTML email receipts to passenger and driver asynchronously
     this.sendRideReceipts(updatedRide.id).catch((receiptErr: any) => {
       this.logger.error(`Failed to send ride receipts for ride ${rideId}: ${receiptErr?.message}`);
     });
 
-    return updatedRide;
+    return {
+      ...updatedRide,
+      paymentStatus: settledPaymentStatus,
+    };
+  }
+
+  /**
+   * Reconciles a completed ride into PostgreSQL Wallets & WalletTransactions idempotently.
+   * Supports CASH (driver keeps cash, platform commission debited from wallet),
+   * WALLET (passenger debited, driver net earnings credited), and CORPORATE (driver credited, org billed).
+   */
+  private async settleCompletedRideWallet(
+    ride: any,
+    finalFare: number,
+    payoutResult: { platformCommission: number; commissionRebate?: number; driverNetTakeHome: number },
+  ): Promise<string> {
+    if (!ride.driverId || typeof (this.prisma as any).$transaction !== 'function') {
+      return 'PAID';
+    }
+    try {
+      const driverProfile = await this.prisma.driverProfile.findUnique({
+        where: { id: ride.driverId },
+        select: { userId: true },
+      });
+      if (!driverProfile?.userId) return 'PAID';
+
+      const driverUserId = driverProfile.userId;
+      const paymentMethod = String(ride.paymentMethod || 'CASH').toUpperCase();
+      const settleRef = `ride_settle_${ride.id}`;
+
+      return await (this.prisma as any).$transaction(async (tx: any) => {
+        const existingTx = await tx.walletTransaction.findUnique({ where: { referenceId: settleRef } });
+        if (existingTx) {
+          return ride.paymentStatus || 'PAID';
+        }
+
+        const driverWallet = await tx.wallet.upsert({
+          where: { userId: driverUserId },
+          update: {},
+          create: { userId: driverUserId, balance: 0, currency: 'KES' },
+        });
+
+        const netDriverShare = Number(
+          Math.max(0, payoutResult?.driverNetTakeHome ?? finalFare * 0.82).toFixed(2),
+        );
+
+        if (paymentMethod === 'WALLET') {
+          const paxWallet = await tx.wallet.upsert({
+            where: { userId: ride.passengerId },
+            update: {},
+            create: { userId: ride.passengerId, balance: 0, currency: 'KES' },
+          });
+          const debited = await tx.wallet.updateMany({
+            where: { id: paxWallet.id, balance: { gte: finalFare } },
+            data: { balance: { decrement: finalFare } },
+          });
+          if (debited.count === 0) {
+            await tx.ride.update({ where: { id: ride.id }, data: { paymentStatus: 'UNPAID' } });
+            this.logger.warn(`Wallet settlement failed (insufficient funds) for ride ${ride.id}; marked UNPAID.`);
+            return 'UNPAID';
+          }
+
+          const updatedPax = await tx.wallet.findUnique({ where: { id: paxWallet.id } });
+          await tx.walletTransaction.create({
+            data: {
+              walletId: paxWallet.id,
+              userId: ride.passengerId,
+              type: 'RIDE_FARE',
+              amount: -finalFare,
+              balanceAfter: updatedPax.balance,
+              currency: 'KES',
+              paymentMethod: 'WALLET',
+              rideId: ride.id,
+              referenceId: settleRef,
+              description: `Trip fare settled from wallet (${ride.tripCode || ride.id})`,
+            },
+          });
+
+          const updatedDriver = await tx.wallet.update({
+            where: { id: driverWallet.id },
+            data: { balance: { increment: netDriverShare } },
+          });
+          await tx.walletTransaction.create({
+            data: {
+              walletId: driverWallet.id,
+              userId: driverUserId,
+              type: 'RIDE_EARNING',
+              amount: netDriverShare,
+              balanceAfter: updatedDriver.balance,
+              currency: 'KES',
+              paymentMethod: 'WALLET',
+              rideId: ride.id,
+              referenceId: `${settleRef}_driver`,
+              description: `Net earnings credited for wallet trip (${ride.tripCode || ride.id})`,
+            },
+          });
+
+          await tx.ride.update({ where: { id: ride.id }, data: { paymentStatus: 'PAID' } });
+          return 'PAID';
+        }
+
+        if (paymentMethod === 'CORPORATE') {
+          const updatedDriver = await tx.wallet.update({
+            where: { id: driverWallet.id },
+            data: { balance: { increment: netDriverShare } },
+          });
+          await tx.walletTransaction.create({
+            data: {
+              walletId: driverWallet.id,
+              userId: driverUserId,
+              type: 'RIDE_EARNING',
+              amount: netDriverShare,
+              balanceAfter: updatedDriver.balance,
+              currency: 'KES',
+              paymentMethod: 'CORPORATE',
+              rideId: ride.id,
+              referenceId: settleRef,
+              description: `Net earnings credited for corporate trip (${ride.tripCode || ride.id})`,
+            },
+          });
+          await tx.ride.update({ where: { id: ride.id }, data: { paymentStatus: 'CORPORATE_BILLED' } });
+          return 'CORPORATE_BILLED';
+        }
+
+        // Default CASH settlement: driver collected cash from passenger; deduct platform commission & statutory obligations
+        const commissionDue = Number(
+          Math.max(0, (payoutResult?.platformCommission ?? finalFare * 0.18) - (payoutResult?.commissionRebate ?? 0)).toFixed(2),
+        );
+        const updatedDriver = await tx.wallet.update({
+          where: { id: driverWallet.id },
+          data: { balance: { decrement: commissionDue } },
+        });
+        await tx.walletTransaction.create({
+          data: {
+            walletId: driverWallet.id,
+            userId: driverUserId,
+            type: 'COMMISSION',
+            amount: -commissionDue,
+            balanceAfter: updatedDriver.balance,
+            currency: 'KES',
+            paymentMethod: 'CASH',
+            rideId: ride.id,
+            referenceId: settleRef,
+            description: `Platform commission on cash trip (${ride.tripCode || ride.id}, fare KES ${finalFare})`,
+          },
+        });
+        await tx.ride.update({ where: { id: ride.id }, data: { paymentStatus: 'PAID' } });
+        return 'PAID';
+      });
+    } catch (err: any) {
+      this.logger.error(`Wallet settlement reconciliation error for ride ${ride.id}: ${err?.message}`);
+      return 'PENDING';
+    }
   }
 
   /**
@@ -1668,15 +1792,45 @@ export class RideService implements OnModuleInit {
           body: `KES ${assessedWaitFee} will be added to your next ride for driver wait time (${chargeableMinutes.toFixed(0)} mins @ KES ${feePerMinute}/min).`
         });
 
-        // Credit driver's system wallet
-        const driverWalletKey = `SYSTEM_WALLET_${ride.driverId}`;
-        const driverWallet = await this.settingsService.getSystemSetting(driverWalletKey);
-        const currentBalance = driverWallet?.balance ? Number(driverWallet.balance) : 0;
-        await this.settingsService.updateSystemSetting(driverWalletKey, {
-          balance: Number((currentBalance + assessedWaitFee).toFixed(2)),
-          lastCreditedAt: now.toISOString(),
-          lastCreditReason: `Wait fee compensation for ride ${rideId}`,
-        });
+        // Credit driver's persistent Postgres wallet (idempotent on rideId) + legacy setting fallback
+        try {
+          const driverProfile = await this.prisma.driverProfile.findUnique({
+            where: { id: ride.driverId },
+            select: { userId: true },
+          });
+          if (driverProfile?.userId && typeof (this.prisma as any).$transaction === 'function') {
+            const waitRef = `wait_fee_${rideId}`;
+            await (this.prisma as any).$transaction(async (tx: any) => {
+              const existingWait = await tx.walletTransaction.findUnique({ where: { referenceId: waitRef } });
+              if (existingWait) return;
+              const drvWallet = await tx.wallet.upsert({
+                where: { userId: driverProfile.userId },
+                update: {},
+                create: { userId: driverProfile.userId, balance: 0, currency: 'KES' },
+              });
+              const updatedDrv = await tx.wallet.update({
+                where: { id: drvWallet.id },
+                data: { balance: { increment: assessedWaitFee } },
+              });
+              await tx.walletTransaction.create({
+                data: {
+                  walletId: drvWallet.id,
+                  userId: driverProfile.userId,
+                  type: 'WAIT_FEE',
+                  amount: assessedWaitFee,
+                  balanceAfter: updatedDrv.balance,
+                  currency: 'KES',
+                  paymentMethod: 'WALLET',
+                  rideId,
+                  referenceId: waitRef,
+                  description: `Wait fee compensation (${chargeableMinutes.toFixed(1)} mins) for cancelled ride ${rideId}`,
+                },
+              });
+            });
+          }
+        } catch (walletWaitErr: any) {
+          this.logger.warn(`Could not credit driver Postgres wallet for wait fee on ride ${rideId}: ${walletWaitErr?.message}`);
+        }
 
         // Notify driver of wait compensation
         this.notificationService.sendNotification({

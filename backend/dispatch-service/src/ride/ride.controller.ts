@@ -38,6 +38,10 @@ class CreateRideDto {
   @IsString()
   @IsOptional()
   preferredPublicName?: string;
+
+  @IsString()
+  @IsOptional()
+  paymentMethod?: string;
 }
 
 class AcceptRideDto {
@@ -324,6 +328,7 @@ export class RideController {
       body.isVerifiedPassenger,
       body.verificationMethod,
       caller,
+      body.paymentMethod,
     );
   }
 

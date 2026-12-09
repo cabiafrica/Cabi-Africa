@@ -1,493 +1,916 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  BadRequestException,
+  NotFoundException,
+  ConflictException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { PrismaService } from '@cabi/backend/database';
+import { PayoutStatus, WalletTransactionType } from '@prisma/client';
 
-export interface Wallet {
-    userId: string;
-    balance: number;
+export interface WalletView {
+  id?: string;
+  userId: string;
+  balance: number;
+  currency: string;
+  transactions: Array<{
+    id: string;
+    type: string;
+    amount: number;
+    balanceAfter: number;
     currency: string;
+    paymentMethod: string | null;
+    rideId: string | null;
+    referenceId: string | null;
+    description: string | null;
+    date: string;
+    createdAt: string;
+  }>;
+  payoutMethod: {
+    id?: string;
+    type?: string;
+    bankName: string;
+    accountName?: string;
+    accountNumber: string;
+    display?: string;
+    isDefault?: boolean;
+  };
 }
 
 export interface PaymentResult {
-    status: 'SUCCESS' | 'FAILED' | 'PENDING';
-    transactionId?: string;
-    message?: string;
-    checkoutRequestId?: string;
-    provider?: string;
+  status: 'SUCCESS' | 'FAILED' | 'PENDING';
+  transactionId?: string;
+  message?: string;
+  checkoutRequestId?: string;
+  provider?: string;
+  duplicate?: boolean;
 }
 
 export type MobileMoneyProvider = 'MPESA' | 'AIRTEL' | 'TKASH' | 'MTN_MOMO' | 'PESALINK' | 'CASH';
 
-/**
- * Detect African Mobile Money carrier based on E.164 or national phone prefix
- */
 export function detectMobileMoneyProvider(phone: string): MobileMoneyProvider {
-    const clean = (phone || '').replace(/[^0-9]/g, '');
-    const local = clean.startsWith('254') ? clean.slice(3) : clean.startsWith('0') ? clean.slice(1) : clean;
-    const prefix2 = local.slice(0, 2);
+  const clean = (phone || '').replace(/[^0-9]/g, '');
+  const local = clean.startsWith('254') ? clean.slice(3) : clean.startsWith('0') ? clean.slice(1) : clean;
+  const prefix2 = local.slice(0, 2);
 
-    // Airtel Kenya: 073x, 075x, 078x, 010x
-    if (['73', '75', '78', '10'].includes(prefix2)) return 'AIRTEL';
-    // Telkom Kenya (T-Kash): 077x
-    if (prefix2 === '77') return 'TKASH';
-    // MTN Regional (Uganda: +256, Rwanda: +250, Ghana: +233)
-    if (clean.startsWith('256') || clean.startsWith('250') || clean.startsWith('233')) return 'MTN_MOMO';
-    // Default Safaricom M-Pesa: 070x, 071x, 072x, 074x, 079x, 011x
-    return 'MPESA';
+  if (['73', '75', '78', '10'].includes(prefix2)) return 'AIRTEL';
+  if (prefix2 === '77') return 'TKASH';
+  if (clean.startsWith('256') || clean.startsWith('250') || clean.startsWith('233')) return 'MTN_MOMO';
+  return 'MPESA';
 }
 
-export interface MpesaConfig {
-    enabled: boolean;
-    environment: 'sandbox' | 'production';
-    shortCode: string;
-    passkey: string;
-    consumerKey: string;
-    consumerSecret: string;
-    callbackUrl: string;
-}
+const MIN_PAYOUT_AMOUNT_KES = 50;
+const DRIVER_COMMISSION_RATE = 0.18; // NTSA Regulation 9 statutory cap
+const DRIVER_SHARE_RATE = 0.82;
+const DRIVER_DEBT_WARNING_THRESHOLD_KES = -5000;
 
 @Injectable()
 export class PaymentService {
-    private readonly logger = new Logger(PaymentService.name);
-    private wallets = new Map<string, Wallet>();
-    private mpesaConfig: MpesaConfig;
+  private readonly logger = new Logger(PaymentService.name);
 
-    constructor() {
-        this.wallets.set('passenger_1', { userId: 'passenger_1', balance: 50.00, currency: 'USD' });
-        this.wallets.set('driver_bob', { userId: 'driver_bob', balance: 100.00, currency: 'USD' });
-        
-        this.loadMpesaConfig();
+  constructor(private readonly prisma: PrismaService) {
+    if (process.env.MPESA_ENABLED !== 'true') {
+      this.logger.log('PaymentService initialized in Cash + Postgres Wallet mode (M-Pesa disabled).');
+    } else {
+      this.logger.log('PaymentService initialized with Postgres Wallets + M-Pesa flag enabled.');
+    }
+  }
+
+  isMpesaEnabled(): boolean {
+    return process.env.MPESA_ENABLED === 'true';
+  }
+
+  private maskAccountNumber(raw: string): string {
+    const trimmed = String(raw || '').trim();
+    if (trimmed.length <= 4) return trimmed || '—';
+    return `****${trimmed.slice(-4)}`;
+  }
+
+  private formatPayoutDisplay(method: { type: string; bankName?: string | null; accountNumber: string }): string {
+    const label = method.bankName?.trim() || (method.type.toUpperCase() === 'BANK' ? 'Bank' : method.type);
+    return `${label}: ${this.maskAccountNumber(method.accountNumber)}`;
+  }
+
+  /**
+   * Resolves either a User.id or DriverProfile.id to the canonical User.id and optional DriverProfile.id
+   * so drivers never end up with split wallets across userId vs driverProfileId.
+   */
+  async resolveAccountIdentity(userOrDriverId: string): Promise<{ userId: string; driverProfileId: string | null }> {
+    const cleanId = String(userOrDriverId || '').trim();
+    if (!cleanId) {
+      throw new BadRequestException('A valid user or driver identifier is required.');
     }
 
-    private loadMpesaConfig() {
-        const mpesaEnabled = process.env.MPESA_ENABLED === 'true';
-        if (!mpesaEnabled) {
-            this.logger.warn('M-Pesa integration is disabled');
-            this.mpesaConfig = { enabled: false } as any;
-            return;
+    const byDriverProfile = await this.prisma.driverProfile
+      .findUnique({ where: { id: cleanId }, select: { id: true, userId: true } })
+      .catch(() => null);
+    if (byDriverProfile) {
+      return { userId: byDriverProfile.userId, driverProfileId: byDriverProfile.id };
+    }
+
+    const byUserDriver = await this.prisma.driverProfile
+      .findUnique({ where: { userId: cleanId }, select: { id: true, userId: true } })
+      .catch(() => null);
+    if (byUserDriver) {
+      return { userId: byUserDriver.userId, driverProfileId: byUserDriver.id };
+    }
+
+    return { userId: cleanId, driverProfileId: null };
+  }
+
+  private async ensureWalletTx(tx: any, userId: string) {
+    return tx.wallet.upsert({
+      where: { userId },
+      update: {},
+      create: { userId, balance: 0, currency: 'KES' },
+    });
+  }
+
+  async getWallet(userOrDriverId: string): Promise<WalletView> {
+    const { userId } = await this.resolveAccountIdentity(userOrDriverId);
+
+    const wallet = await this.prisma.wallet.upsert({
+      where: { userId },
+      update: {},
+      create: { userId, balance: 0, currency: 'KES' },
+    });
+
+    const [transactions, payoutMethods] = await Promise.all([
+      this.prisma.walletTransaction.findMany({
+        where: { walletId: wallet.id },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+      }),
+      this.prisma.payoutMethod.findMany({
+        where: { userId },
+        orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
+        take: 1,
+      }),
+    ]);
+
+    const defaultMethod = payoutMethods[0] || null;
+
+    return {
+      id: wallet.id,
+      userId,
+      balance: Number(wallet.balance),
+      currency: wallet.currency || 'KES',
+      transactions: transactions.map((t) => ({
+        id: t.id,
+        type: t.type,
+        amount: Number(t.amount),
+        balanceAfter: Number(t.balanceAfter),
+        currency: t.currency,
+        paymentMethod: t.paymentMethod,
+        rideId: t.rideId,
+        referenceId: t.referenceId,
+        description: t.description,
+        date: t.createdAt.toISOString(),
+        createdAt: t.createdAt.toISOString(),
+      })),
+      payoutMethod: defaultMethod
+        ? {
+            id: defaultMethod.id,
+            type: defaultMethod.type,
+            bankName: defaultMethod.bankName || defaultMethod.type,
+            accountName: defaultMethod.accountName || '',
+            accountNumber: this.maskAccountNumber(defaultMethod.accountNumber),
+            display: this.formatPayoutDisplay(defaultMethod),
+            isDefault: defaultMethod.isDefault,
+          }
+        : {
+            bankName: 'Not set',
+            accountNumber: '—',
+          },
+    };
+  }
+
+  async topUpWallet(
+    userOrDriverId: string,
+    amount: number,
+    referenceId?: string,
+    description?: string,
+  ): Promise<WalletView> {
+    const cleanAmount = Number(Number(amount).toFixed(2));
+    if (!Number.isFinite(cleanAmount) || cleanAmount <= 0) {
+      throw new BadRequestException('Top-up amount must be a positive number.');
+    }
+
+    const { userId } = await this.resolveAccountIdentity(userOrDriverId);
+
+    await this.prisma.$transaction(async (tx) => {
+      if (referenceId) {
+        const existing = await tx.walletTransaction.findUnique({ where: { referenceId } });
+        if (existing) return;
+      }
+
+      const wallet = await this.ensureWalletTx(tx, userId);
+      const updated = await tx.wallet.update({
+        where: { id: wallet.id },
+        data: { balance: { increment: cleanAmount } },
+      });
+
+      await tx.walletTransaction.create({
+        data: {
+          walletId: wallet.id,
+          userId,
+          type: WalletTransactionType.TOPUP,
+          amount: cleanAmount,
+          balanceAfter: updated.balance,
+          currency: 'KES',
+          paymentMethod: 'ADMIN_CREDIT',
+          referenceId: referenceId || undefined,
+          description: description || `Wallet top-up of KES ${cleanAmount}`,
+        },
+      });
+    });
+
+    return this.getWallet(userId);
+  }
+
+  async processPayment(
+    rideId: string,
+    amount: number,
+    method: 'CASH' | 'WALLET' | 'CARD' | 'MPESA',
+    payerId: string,
+    payeeId: string,
+    idempotencyKey?: string,
+  ): Promise<PaymentResult> {
+    const cleanAmount = Number(Number(amount).toFixed(2));
+    if (!Number.isFinite(cleanAmount) || cleanAmount <= 0) {
+      throw new BadRequestException('Payment amount must be a positive number.');
+    }
+    if (!rideId || !payerId || !payeeId) {
+      throw new BadRequestException('Valid rideId, payerId, and payeeId are required.');
+    }
+
+    const normalizedMethod = String(method || 'CASH').toUpperCase();
+    if (normalizedMethod === 'MPESA' || normalizedMethod === 'CARD') {
+      throw new ServiceUnavailableException(
+        `${normalizedMethod} payments are currently disabled. Please settle using Cash or Wallet.`,
+      );
+    }
+    if (normalizedMethod !== 'CASH' && normalizedMethod !== 'WALLET') {
+      throw new BadRequestException(`Unsupported payment method: ${method}`);
+    }
+
+    const [{ userId: payerUserId }, { userId: payeeUserId }] = await Promise.all([
+      this.resolveAccountIdentity(payerId),
+      this.resolveAccountIdentity(payeeId),
+    ]);
+
+    if (payerUserId === payeeUserId) {
+      throw new BadRequestException('Payer and payee must be distinct accounts.');
+    }
+
+    const referenceId = idempotencyKey || `ride_pay_${rideId}_${normalizedMethod}`;
+
+    const txResult = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.walletTransaction.findUnique({ where: { referenceId } });
+      if (existing) {
+        return { transactionId: existing.id, duplicate: true };
+      }
+
+      if (normalizedMethod === 'WALLET') {
+        const payerWallet = await this.ensureWalletTx(tx, payerUserId);
+        const debited = await tx.wallet.updateMany({
+          where: { id: payerWallet.id, balance: { gte: cleanAmount } },
+          data: { balance: { decrement: cleanAmount } },
+        });
+        if (debited.count === 0) {
+          throw new BadRequestException('Insufficient wallet balance.');
         }
 
-        this.mpesaConfig = {
-            enabled: true,
-            environment: (process.env.MPESA_ENV || 'sandbox') as 'sandbox' | 'production',
-            shortCode: process.env.MPESA_SHORT_CODE || '',
-            passkey: process.env.MPESA_PASSKEY || '',
-            consumerKey: process.env.MPESA_CONSUMER_KEY || '',
-            consumerSecret: process.env.MPESA_CONSUMER_SECRET || '',
-            callbackUrl: process.env.MPESA_CALLBACK_URL || '',
-        };
-        this.logger.log('M-Pesa configuration loaded');
-    }
-
-    isMpesaEnabled(): boolean {
-        return this.mpesaConfig?.enabled === true;
-    }
-
-    async initiateMpesaPayment(
-        phoneNumber: string,
-        amount: number,
-        accountReference: string,
-        transactionDescription: string
-    ): Promise<PaymentResult> {
-        if (!this.isMpesaEnabled()) {
-            return {
-                status: 'FAILED',
-                message: 'M-Pesa is not enabled'
-            };
-        }
-
-        this.logger.log(`Initiating M-Pesa STK Push: ${phoneNumber}, KES ${amount}`);
-
-        try {
-            const response = await this.callMpesaApi('stk-push', {
-                phoneNumber,
-                amount,
-                accountReference,
-                transactionDesc: transactionDescription
-            });
-
-            return {
-                status: 'PENDING',
-                checkoutRequestId: response.CheckoutRequestID,
-                transactionId: response.MerchantRequestID,
-                message: 'STK Push sent to phone'
-            };
-        } catch (error: any) {
-            this.logger.error(`M-Pesa STK Push failed: ${error.message}`);
-            return {
-                status: 'FAILED',
-                message: error.message || 'M-Pesa payment failed'
-            };
-        }
-    }
-
-    /**
-     * Unified Multi-Rail Mobile Money Dispatcher
-     * Supports Safaricom M-Pesa, Airtel Money, Telkom T-Kash, and MTN MoMo.
-     */
-    async initiateMobilePayment(params: {
-        phoneNumber: string;
-        amount: number;
-        provider?: MobileMoneyProvider;
-        accountReference?: string;
-        description?: string;
-    }): Promise<PaymentResult> {
-        const provider = params.provider || detectMobileMoneyProvider(params.phoneNumber);
-        const ref = params.accountReference || `CAB-${Date.now().toString().slice(-6)}`;
-        const desc = params.description || 'Cabi Africa Trip Fare';
-
-        this.logger.log(`Multi-Rail Payment Dispatch: ${provider} -> ${params.phoneNumber}, KES ${params.amount}`);
-
-        switch (provider) {
-            case 'AIRTEL':
-                return this.initiateAirtelMoneyPayment(params.phoneNumber, params.amount, ref, desc);
-            case 'TKASH':
-                return this.initiateTkashPayment(params.phoneNumber, params.amount, ref, desc);
-            case 'MTN_MOMO':
-                return this.initiateMtnMomoPayment(params.phoneNumber, params.amount, ref, desc);
-            case 'MPESA':
-            default:
-                return this.initiateMpesaPayment(params.phoneNumber, params.amount, ref, desc);
-        }
-    }
-
-    async initiateAirtelMoneyPayment(
-        phoneNumber: string,
-        amount: number,
-        accountReference: string,
-        description: string
-    ): Promise<PaymentResult> {
-        this.logger.log(`Initiating Airtel Money USSD Push: ${phoneNumber}, KES ${amount}`);
-        const airtelTxId = `AIR-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`;
-        return {
-            status: 'PENDING',
-            transactionId: airtelTxId,
-            checkoutRequestId: `AIR_REQ_${Date.now()}`,
-            provider: 'AIRTEL',
-            message: 'Airtel Money payment prompt dispatched to phone'
-        };
-    }
-
-    async initiateTkashPayment(
-        phoneNumber: string,
-        amount: number,
-        accountReference: string,
-        description: string
-    ): Promise<PaymentResult> {
-        this.logger.log(`Initiating Telkom T-Kash Push: ${phoneNumber}, KES ${amount}`);
-        const tkashTxId = `TK-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`;
-        return {
-            status: 'PENDING',
-            transactionId: tkashTxId,
-            checkoutRequestId: `TK_REQ_${Date.now()}`,
-            provider: 'TKASH',
-            message: 'T-Kash prompt dispatched to phone'
-        };
-    }
-
-    async initiateMtnMomoPayment(
-        phoneNumber: string,
-        amount: number,
-        accountReference: string,
-        description: string
-    ): Promise<PaymentResult> {
-        this.logger.log(`Initiating MTN Mobile Money Collection: ${phoneNumber}, KES ${amount}`);
-        const mtnTxId = `MTN-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`;
-        return {
-            status: 'PENDING',
-            transactionId: mtnTxId,
-            checkoutRequestId: `MTN_REQ_${Date.now()}`,
-            provider: 'MTN_MOMO',
-            message: 'MTN Mobile Money request dispatched'
-        };
-    }
-
-    async initiateDriverPayout(
-        driverPhoneNumber: string,
-        amount: number,
-        occasion: string
-    ): Promise<PaymentResult> {
-        if (!this.isMpesaEnabled()) {
-            return {
-                status: 'FAILED',
-                message: 'M-Pesa is not enabled'
-            };
-        }
-
-        this.logger.log(`Initiating B2C payout: ${driverPhoneNumber}, KES ${amount}`);
-
-        try {
-            const response = await this.callMpesaApi('b2c', {
-                phoneNumber: driverPhoneNumber,
-                amount,
-                occasion
-            });
-
-            return {
-                status: 'PENDING',
-                transactionId: response.ConversationID,
-                message: 'B2C payout initiated'
-            };
-        } catch (error: any) {
-            this.logger.error(`M-Pesa B2C failed: ${error.message}`);
-            return {
-                status: 'FAILED',
-                message: error.message || 'Driver payout failed'
-            };
-        }
-    }
-
-    async processMpesaCallback(callbackData: any): Promise<{ success: boolean; transactionId?: string }> {
-        this.logger.log('Processing M-Pesa callback');
-
-        if (callbackData.Body?.stkCallback) {
-            const stkCallback = callbackData.Body.stkCallback;
-            // const checkoutRequestId = stkCallback.CheckoutRequestID;
-            const resultCode = stkCallback.ResultCode;
-
-            if (resultCode === 0) {
-                const metadata = stkCallback.CallbackMetadata?.Item || [];
-                const mpesaReceiptNumber = metadata.find((i: any) => i.Name === 'MpesaReceiptNumber')?.Value;
-                
-                this.logger.log(`STK Payment successful: ${mpesaReceiptNumber}`);
-                return { success: true, transactionId: mpesaReceiptNumber };
-            } else {
-                this.logger.warn(`STK Payment failed: ${stkCallback.ResultDesc}`);
-                return { success: false };
-            }
-        }
-
-        return { success: false };
-    }
-
-    private async callMpesaApi(endpoint: string, payload: any): Promise<any> {
-        const baseUrl = this.mpesaConfig.environment === 'production'
-            ? 'https://api.safaricom.co.ke'
-            : 'https://sandbox.safaricom.co.ke';
-
-        const token = await this.getMpesaAccessToken(baseUrl);
-        
-        const response = await fetch(`${baseUrl}/mpesa/${endpoint}`, {
-            method: 'POST',
-            headers: {
-                'Authorization': `Bearer ${token}`,
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(payload)
+        const updatedPayer = await tx.wallet.findUnique({ where: { id: payerWallet.id } });
+        const payerTx = await tx.walletTransaction.create({
+          data: {
+            walletId: payerWallet.id,
+            userId: payerUserId,
+            type: WalletTransactionType.RIDE_FARE,
+            amount: -cleanAmount,
+            balanceAfter: updatedPayer!.balance,
+            currency: 'KES',
+            paymentMethod: 'WALLET',
+            rideId,
+            referenceId,
+            description: `Ride fare payment for trip ${rideId}`,
+          },
         });
 
-        if (!response.ok) {
-            const error = await response.text();
-            throw new Error(`M-Pesa API error: ${error}`);
-        }
-
-        return response.json();
-    }
-
-    private async getMpesaAccessToken(baseUrl: string): Promise<string> {
-        const auth = Buffer.from(
-            `${this.mpesaConfig.consumerKey}:${this.mpesaConfig.consumerSecret}`
-        ).toString('base64');
-
-        const response = await fetch(`${baseUrl}/oauth/v1/generate?grant_type=client_credentials`, {
-            method: 'GET',
-            headers: {
-                'Authorization': `Basic ${auth}`
-            }
+        const driverShare = Number((cleanAmount * DRIVER_SHARE_RATE).toFixed(2));
+        const payeeWallet = await this.ensureWalletTx(tx, payeeUserId);
+        const updatedPayee = await tx.wallet.update({
+          where: { id: payeeWallet.id },
+          data: { balance: { increment: driverShare } },
         });
 
-        if (!response.ok) {
-            throw new Error('Failed to get M-Pesa access token');
+        await tx.walletTransaction.create({
+          data: {
+            walletId: payeeWallet.id,
+            userId: payeeUserId,
+            type: WalletTransactionType.RIDE_EARNING,
+            amount: driverShare,
+            balanceAfter: updatedPayee.balance,
+            currency: 'KES',
+            paymentMethod: 'WALLET',
+            rideId,
+            referenceId: `${referenceId}_driver`,
+            description: `Driver net share (82%) for wallet trip ${rideId}`,
+          },
+        });
+
+        await tx.ride
+          .updateMany({
+            where: { id: rideId },
+            data: { paymentMethod: 'WALLET', paymentStatus: 'PAID' },
+          })
+          .catch(() => null);
+
+        return { transactionId: payerTx.id, duplicate: false };
+      }
+
+      // CASH settlement: driver collected 100% cash; deduct 18% statutory platform commission from driver wallet
+      const commission = Number((cleanAmount * DRIVER_COMMISSION_RATE).toFixed(2));
+      const driverWallet = await this.ensureWalletTx(tx, payeeUserId);
+      const updatedDriver = await tx.wallet.update({
+        where: { id: driverWallet.id },
+        data: { balance: { decrement: commission } },
+      });
+
+      const commTx = await tx.walletTransaction.create({
+        data: {
+          walletId: driverWallet.id,
+          userId: payeeUserId,
+          type: WalletTransactionType.COMMISSION,
+          amount: -commission,
+          balanceAfter: updatedDriver.balance,
+          currency: 'KES',
+          paymentMethod: 'CASH',
+          rideId,
+          referenceId,
+          description: `18% platform commission on cash trip ${rideId} (fare KES ${cleanAmount})`,
+        },
+      });
+
+      if (Number(updatedDriver.balance) < DRIVER_DEBT_WARNING_THRESHOLD_KES) {
+        this.logger.warn(
+          `Driver ${payeeUserId} wallet balance (KES ${updatedDriver.balance}) fell below debt threshold (KES ${DRIVER_DEBT_WARNING_THRESHOLD_KES}).`,
+        );
+      }
+
+      await tx.ride
+        .updateMany({
+          where: { id: rideId },
+          data: { paymentMethod: 'CASH', paymentStatus: 'PAID' },
+        })
+        .catch(() => null);
+
+      return { transactionId: commTx.id, duplicate: false };
+    });
+
+    return {
+      status: 'SUCCESS',
+      transactionId: txResult.transactionId,
+      provider: normalizedMethod,
+      duplicate: txResult.duplicate,
+      message: txResult.duplicate
+        ? 'Payment already settled (idempotent).'
+        : `${normalizedMethod} settlement completed.`,
+    };
+  }
+
+  async processTip(
+    rideId: string,
+    tipAmount: number,
+    passengerId: string,
+    driverId: string,
+    method: 'CARD' | 'WALLET' = 'WALLET',
+  ): Promise<{ status: 'SUCCESS'; tipAmount: number; transactionId: string }> {
+    const cleanTip = Number(Number(tipAmount).toFixed(2));
+    if (!Number.isFinite(cleanTip) || cleanTip <= 0 || cleanTip > 50000) {
+      throw new BadRequestException('Tip amount must be a positive number up to KES 50,000.');
+    }
+    if (!rideId || !passengerId || !driverId) {
+      throw new BadRequestException('Valid rideId, passengerId, and driverId are required.');
+    }
+    if (String(method || 'WALLET').toUpperCase() !== 'WALLET') {
+      throw new ServiceUnavailableException('Card tips are currently disabled. Please tip via Wallet.');
+    }
+
+    const [{ userId: payerUserId }, { userId: driverUserId }] = await Promise.all([
+      this.resolveAccountIdentity(passengerId),
+      this.resolveAccountIdentity(driverId),
+    ]);
+    if (payerUserId === driverUserId) {
+      throw new BadRequestException('Passenger and driver must be distinct accounts.');
+    }
+
+    const tipRef = `tip_${rideId}_${payerUserId}_${Date.now()}`;
+
+    const txId = await this.prisma.$transaction(async (tx) => {
+      const payerWallet = await this.ensureWalletTx(tx, payerUserId);
+      const debited = await tx.wallet.updateMany({
+        where: { id: payerWallet.id, balance: { gte: cleanTip } },
+        data: { balance: { decrement: cleanTip } },
+      });
+      if (debited.count === 0) {
+        throw new BadRequestException('Insufficient wallet balance for tip.');
+      }
+
+      const updatedPayer = await tx.wallet.findUnique({ where: { id: payerWallet.id } });
+      const payerTx = await tx.walletTransaction.create({
+        data: {
+          walletId: payerWallet.id,
+          userId: payerUserId,
+          type: WalletTransactionType.TIP,
+          amount: -cleanTip,
+          balanceAfter: updatedPayer!.balance,
+          currency: 'KES',
+          paymentMethod: 'WALLET',
+          rideId,
+          referenceId: tipRef,
+          description: `Tip for ride ${rideId}`,
+        },
+      });
+
+      const driverWallet = await this.ensureWalletTx(tx, driverUserId);
+      const updatedDriver = await tx.wallet.update({
+        where: { id: driverWallet.id },
+        data: { balance: { increment: cleanTip } },
+      });
+      await tx.walletTransaction.create({
+        data: {
+          walletId: driverWallet.id,
+          userId: driverUserId,
+          type: WalletTransactionType.TIP,
+          amount: cleanTip,
+          balanceAfter: updatedDriver.balance,
+          currency: 'KES',
+          paymentMethod: 'WALLET',
+          rideId,
+          referenceId: `${tipRef}_driver`,
+          description: `Passenger tip received for ride ${rideId}`,
+        },
+      });
+
+      return payerTx.id;
+    });
+
+    return { status: 'SUCCESS', tipAmount: cleanTip, transactionId: txId };
+  }
+
+  // Mobile money rails are explicitly disabled while MPESA_ENABLED !== 'true'
+  async initiateMpesaPayment(
+    _phoneNumber: string,
+    _amount: number,
+    _accountReference: string,
+    _transactionDescription: string,
+  ): Promise<PaymentResult> {
+    return {
+      status: 'FAILED',
+      provider: 'MPESA',
+      message: 'M-Pesa payments are currently disabled. Please use Cash or Wallet.',
+    };
+  }
+
+  async initiateMobilePayment(params: {
+    phoneNumber: string;
+    amount: number;
+    provider?: MobileMoneyProvider;
+    accountReference?: string;
+    description?: string;
+  }): Promise<PaymentResult> {
+    const provider = params.provider || detectMobileMoneyProvider(params.phoneNumber);
+    return {
+      status: 'FAILED',
+      provider,
+      message: `${provider} mobile money is currently disabled. Please use Cash or Wallet.`,
+    };
+  }
+
+  async initiateDriverPayout(): Promise<PaymentResult> {
+    return {
+      status: 'FAILED',
+      provider: 'MPESA',
+      message: 'Automated M-Pesa B2C disbursement is currently disabled. Payout requests are queued for Finance settlement.',
+    };
+  }
+
+  // ─── Earnings & Ledger Queries ──────────────────────────────────────────────
+
+  async getEarningsDashboard(driverUserOrProfileId: string) {
+    const { userId, driverProfileId } = await this.resolveAccountIdentity(driverUserOrProfileId);
+    const wallet = await this.getWallet(userId);
+
+    const pendingPayoutAgg = await this.prisma.payoutRequest.aggregate({
+      where: { userId, status: { in: [PayoutStatus.PENDING, PayoutStatus.PROCESSING] } },
+      _sum: { amount: true },
+    });
+
+    const ledgerAgg = driverProfileId
+      ? await this.prisma.transactionLedger.aggregate({
+          where: { driverProfileId },
+          _sum: { driverNetTakeHome: true, baseFare: true, platformCommission: true },
+          _count: { id: true },
+        })
+      : null;
+
+    return {
+      availableBalance: wallet.balance,
+      pendingPayouts: Number(pendingPayoutAgg._sum.amount ?? 0),
+      lifetimeGrossFares: Number(ledgerAgg?._sum.baseFare ?? 0),
+      lifetimeNetEarnings: Number(ledgerAgg?._sum.driverNetTakeHome ?? 0),
+      totalSettledTrips: ledgerAgg?._count.id ?? 0,
+      currency: 'KES',
+      payoutEligible: wallet.balance >= MIN_PAYOUT_AMOUNT_KES,
+      minimumPayoutKes: MIN_PAYOUT_AMOUNT_KES,
+    };
+  }
+
+  async getEarningsHistory(driverUserOrProfileId: string, period: 'TODAY' | 'WEEK' | 'MONTH' = 'WEEK') {
+    const { userId, driverProfileId } = await this.resolveAccountIdentity(driverUserOrProfileId);
+    const now = new Date();
+    const start = new Date(now);
+    if (period === 'TODAY') {
+      start.setHours(0, 0, 0, 0);
+    } else if (period === 'MONTH') {
+      start.setDate(start.getDate() - 30);
+    } else {
+      start.setDate(start.getDate() - 7);
+    }
+
+    const [walletTxs, ledgerRows] = await Promise.all([
+      this.prisma.walletTransaction.findMany({
+        where: { userId, createdAt: { gte: start } },
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+      }),
+      driverProfileId
+        ? this.prisma.transactionLedger.findMany({
+            where: { driverProfileId, createdAt: { gte: start } },
+            orderBy: { createdAt: 'desc' },
+            take: 100,
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const totalLedgerEarnings = ledgerRows.reduce((acc, row) => acc + Number(row.driverNetTakeHome), 0);
+
+    return {
+      period,
+      currency: 'KES',
+      totalEarnings: Number(totalLedgerEarnings.toFixed(2)),
+      tripCount: ledgerRows.length,
+      transactions: walletTxs.map((t) => ({
+        id: t.id,
+        date: t.createdAt.toISOString(),
+        type: t.type,
+        amount: Number(t.amount),
+        balanceAfter: Number(t.balanceAfter),
+        description: t.description || t.type,
+        rideId: t.rideId,
+      })),
+    };
+  }
+
+  // ─── Payout Methods CRUD ────────────────────────────────────────────────────
+
+  async listPayoutMethods(userId: string) {
+    const methods = await this.prisma.payoutMethod.findMany({
+      where: { userId },
+      orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
+    });
+
+    return methods.map((m) => ({
+      id: m.id,
+      type: m.type,
+      bankName: m.bankName,
+      accountName: m.accountName,
+      accountNumber: this.maskAccountNumber(m.accountNumber),
+      display: this.formatPayoutDisplay(m),
+      isDefault: m.isDefault,
+      createdAt: m.createdAt.toISOString(),
+    }));
+  }
+
+  async addPayoutMethod(
+    userId: string,
+    input: { type?: string; bankName?: string; accountName?: string; accountNumber: string },
+  ) {
+    const accountNumber = String(input?.accountNumber || '').trim();
+    if (accountNumber.length < 4 || accountNumber.length > 64) {
+      throw new BadRequestException('A valid account number or payout destination is required.');
+    }
+    const type = String(input?.type || 'BANK').trim().toUpperCase();
+    const bankName = input?.bankName?.trim() || (type === 'BANK' ? 'Bank Account' : type);
+    const accountName = input?.accountName?.trim() || null;
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const existingCount = await tx.payoutMethod.count({ where: { userId } });
+      return tx.payoutMethod.create({
+        data: {
+          userId,
+          type,
+          bankName,
+          accountName,
+          accountNumber,
+          isDefault: existingCount === 0,
+        },
+      });
+    });
+
+    return {
+      id: created.id,
+      type: created.type,
+      bankName: created.bankName,
+      accountName: created.accountName,
+      accountNumber: this.maskAccountNumber(created.accountNumber),
+      display: this.formatPayoutDisplay(created),
+      isDefault: created.isDefault,
+    };
+  }
+
+  async setDefaultPayoutMethod(userId: string, methodId: string) {
+    const method = await this.prisma.payoutMethod.findFirst({
+      where: { id: methodId, userId },
+    });
+    if (!method) {
+      throw new NotFoundException('Payout method not found.');
+    }
+
+    await this.prisma.$transaction([
+      this.prisma.payoutMethod.updateMany({
+        where: { userId, isDefault: true },
+        data: { isDefault: false },
+      }),
+      this.prisma.payoutMethod.update({
+        where: { id: methodId },
+        data: { isDefault: true },
+      }),
+    ]);
+
+    return { success: true, id: methodId, isDefault: true };
+  }
+
+  async deletePayoutMethod(userId: string, methodId: string) {
+    const deleted = await this.prisma.payoutMethod.deleteMany({
+      where: { id: methodId, userId },
+    });
+    if (deleted.count === 0) {
+      throw new NotFoundException('Payout method not found.');
+    }
+    return { success: true, id: methodId };
+  }
+
+  // ─── Payout Requests & Admin Finance Disbursement ───────────────────────────
+
+  async requestPayout(
+    userOrDriverId: string,
+    input: { amount: number; paymentMethod?: string; payoutMethodId?: string },
+  ) {
+    const cleanAmount = Number(Number(input?.amount).toFixed(2));
+    if (!Number.isFinite(cleanAmount) || cleanAmount < MIN_PAYOUT_AMOUNT_KES) {
+      throw new BadRequestException(`Minimum payout request amount is KES ${MIN_PAYOUT_AMOUNT_KES}.`);
+    }
+
+    const { userId, driverProfileId } = await this.resolveAccountIdentity(userOrDriverId);
+
+    const savedMethod = input?.payoutMethodId
+      ? await this.prisma.payoutMethod.findFirst({ where: { id: input.payoutMethodId, userId } })
+      : await this.prisma.payoutMethod.findFirst({
+          where: { userId },
+          orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
+        });
+
+    if (input?.payoutMethodId && !savedMethod) {
+      throw new NotFoundException('Selected payout method was not found.');
+    }
+
+    const explicitMethod = input?.paymentMethod?.trim();
+    if (!savedMethod && (!explicitMethod || explicitMethod.toLowerCase() === 'not set')) {
+      throw new BadRequestException(
+        'Please configure a payout method (bank or settlement account) before requesting a payout.',
+      );
+    }
+
+    const methodLabel = savedMethod
+      ? this.formatPayoutDisplay(savedMethod)
+      : explicitMethod!;
+    const destination = savedMethod
+      ? this.maskAccountNumber(savedMethod.accountNumber)
+      : explicitMethod!;
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const wallet = await this.ensureWalletTx(tx, userId);
+      const debited = await tx.wallet.updateMany({
+        where: { id: wallet.id, balance: { gte: cleanAmount } },
+        data: { balance: { decrement: cleanAmount } },
+      });
+      if (debited.count === 0) {
+        throw new BadRequestException('Insufficient funds in wallet for this payout request.');
+      }
+
+      const updatedWallet = await tx.wallet.findUnique({ where: { id: wallet.id } });
+      const payout = await tx.payoutRequest.create({
+        data: {
+          userId,
+          driverProfileId,
+          payoutMethodId: savedMethod?.id || null,
+          amount: cleanAmount,
+          currency: 'KES',
+          paymentMethod: methodLabel,
+          destination,
+          status: PayoutStatus.PENDING,
+        },
+      });
+
+      await tx.walletTransaction.create({
+        data: {
+          walletId: wallet.id,
+          userId,
+          type: WalletTransactionType.PAYOUT,
+          amount: -cleanAmount,
+          balanceAfter: updatedWallet!.balance,
+          currency: 'KES',
+          paymentMethod: methodLabel,
+          referenceId: `payout_req_${payout.id}`,
+          description: `Payout request queued (${methodLabel})`,
+        },
+      });
+
+      return payout;
+    });
+
+    return {
+      id: created.id,
+      amount: Number(created.amount),
+      status: created.status,
+      date: created.createdAt.toISOString(),
+      paymentMethod: created.paymentMethod,
+      destination: created.destination,
+      currency: created.currency,
+    };
+  }
+
+  async getPayoutHistory(userOrDriverId: string) {
+    const { userId } = await this.resolveAccountIdentity(userOrDriverId);
+    const rows = await this.prisma.payoutRequest.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+
+    return rows.map((r) => ({
+      id: r.id,
+      amount: Number(r.amount),
+      status: r.status,
+      destination: r.destination || r.paymentMethod,
+      paymentMethod: r.paymentMethod,
+      receiptRef: r.receiptRef,
+      date: r.createdAt.toISOString(),
+      processedAt: r.processedAt ? r.processedAt.toISOString() : null,
+      failureReason: r.failureReason,
+      currency: r.currency,
+    }));
+  }
+
+  async getAdminPayoutQueue(status: 'PENDING' | 'SETTLED' = 'PENDING') {
+    const rows = await this.prisma.payoutRequest.findMany({
+      where: { status: status === 'SETTLED' ? PayoutStatus.SETTLED : PayoutStatus.PENDING },
+      orderBy: { createdAt: status === 'SETTLED' ? 'desc' : 'asc' },
+      take: 100,
+      include: {
+        user: {
+          select: {
+            id: true,
+            fullName: true,
+            phone: true,
+            driverProfile: { select: { id: true, totalRidesCompleted: true } },
+          },
+        },
+      },
+    });
+
+    return rows.map((r) => ({
+      id: r.id,
+      payoutId: r.id,
+      driverId: r.driverProfileId || r.user?.driverProfile?.id || r.userId,
+      userId: r.userId,
+      driverName: r.user?.fullName || 'Driver',
+      phoneNumber: r.user?.phone || '',
+      pendingBalance: Number(r.amount),
+      amount: Number(r.amount),
+      payoutMethod: r.paymentMethod,
+      tripsCount: r.user?.driverProfile?.totalRidesCompleted ?? 0,
+      requestedAt: r.createdAt.toISOString(),
+      status: r.status,
+      receiptRef: r.receiptRef || undefined,
+      settledAt: r.processedAt ? r.processedAt.toISOString() : undefined,
+    }));
+  }
+
+  async batchDisbursePayouts(
+    adminUserId: string,
+    input: { payoutIds?: string[]; driverIds?: string[] },
+  ) {
+    const payoutIds = Array.isArray(input?.payoutIds) ? input.payoutIds.filter(Boolean) : [];
+    const driverIds = Array.isArray(input?.driverIds) ? input.driverIds.filter(Boolean) : [];
+    if (payoutIds.length === 0 && driverIds.length === 0) {
+      throw new BadRequestException('Provide payoutIds or driverIds to disburse.');
+    }
+
+    const whereClause: any = { status: PayoutStatus.PENDING };
+    if (payoutIds.length > 0) {
+      whereClause.id = { in: payoutIds };
+    } else {
+      whereClause.OR = [{ driverProfileId: { in: driverIds } }, { userId: { in: driverIds } }];
+    }
+
+    const settled = await this.prisma.$transaction(async (tx) => {
+      const pending = await tx.payoutRequest.findMany({ where: whereClause });
+      if (pending.length === 0) {
+        throw new ConflictException('No pending payout requests matched for disbursement.');
+      }
+
+      const now = new Date();
+      const results = [];
+      for (let i = 0; i < pending.length; i++) {
+        const item = pending[i];
+        const receiptRef = `CAB-PAY-${Date.now().toString().slice(-6)}-${String(i + 1).padStart(2, '0')}`;
+        const claimed = await tx.payoutRequest.updateMany({
+          where: { id: item.id, status: PayoutStatus.PENDING },
+          data: {
+            status: PayoutStatus.SETTLED,
+            receiptRef,
+            processedById: adminUserId,
+            processedAt: now,
+          },
+        });
+        if (claimed.count === 1) {
+          results.push({
+            id: item.id,
+            driverId: item.driverProfileId || item.userId,
+            amount: Number(item.amount),
+            receiptRef,
+            settledAt: now.toISOString(),
+            status: PayoutStatus.SETTLED,
+          });
         }
+      }
+      return results;
+    });
 
-        const data = await response.json();
-        return data.access_token;
+    return {
+      success: true,
+      disbursedCount: settled.length,
+      totalAmount: Number(settled.reduce((sum, s) => sum + s.amount, 0).toFixed(2)),
+      currency: 'KES',
+      settled,
+    };
+  }
+
+  async rejectPayout(adminUserId: string, payoutId: string, reason?: string) {
+    const payout = await this.prisma.payoutRequest.findUnique({ where: { id: payoutId } });
+    if (!payout) {
+      throw new NotFoundException('Payout request not found.');
     }
 
-    async getWallet(userId: string) {
-        if (!this.wallets.has(userId)) {
-            this.wallets.set(userId, { userId, balance: 0, currency: 'USD' });
-        }
-        return this.wallets.get(userId);
-    }
+    await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.payoutRequest.updateMany({
+        where: { id: payoutId, status: PayoutStatus.PENDING },
+        data: {
+          status: PayoutStatus.REJECTED,
+          processedById: adminUserId,
+          processedAt: new Date(),
+          failureReason: reason || 'Rejected by finance team',
+        },
+      });
+      if (updated.count === 0) {
+        throw new ConflictException('Payout request is no longer pending.');
+      }
 
-    async topUpWallet(userId: string, amount: number) {
-        if (!Number.isFinite(amount) || amount <= 0) {
-            throw new Error('Top-up amount must be a positive number');
-        }
-        const wallet = await this.getWallet(userId);
-        wallet.balance += amount;
-        return wallet;
-    }
+      const wallet = await this.ensureWalletTx(tx, payout.userId);
+      const refundedWallet = await tx.wallet.update({
+        where: { id: wallet.id },
+        data: { balance: { increment: payout.amount } },
+      });
 
-    async processPayment(rideId: string, amount: number, method: 'CASH' | 'WALLET' | 'CARD', payerId: string, payeeId: string) {
-        if (!Number.isFinite(amount) || amount <= 0) {
-            throw new Error('Payment amount must be a positive number');
-        }
-        if (!rideId || !payerId || !payeeId || payerId === payeeId) {
-            throw new Error('Valid rideId, distinct payerId, and payeeId are required');
-        }
-        console.log(`[PaymentService] Processing ${method} payment of ${amount} for ride ${rideId}`);
+      await tx.walletTransaction.create({
+        data: {
+          walletId: wallet.id,
+          userId: payout.userId,
+          type: WalletTransactionType.PAYOUT_REVERSAL,
+          amount: payout.amount,
+          balanceAfter: refundedWallet.balance,
+          currency: 'KES',
+          paymentMethod: payout.paymentMethod,
+          referenceId: `payout_rev_${payout.id}`,
+          description: `Payout request rejected & refunded: ${reason || 'Finance review'}`,
+        },
+      });
+    });
 
-        if (method === 'WALLET') {
-            const payerWallet = await this.getWallet(payerId);
-            if (payerWallet.balance < amount) throw new Error('Insufficient funds');
-            payerWallet.balance -= amount;
-
-            const payeeWallet = await this.getWallet(payeeId);
-            payeeWallet.balance += amount * 0.82; // Driver gets 82%
-            // 18% Statutory Platform Fee (NTSA Regulation 9) stays in system
-        } else if (method === 'CASH') {
-            // Driver collects 100% cash. Platform deducts 18% statutory commission from Driver Wallet.
-            const commission = amount * 0.18;
-            const driverWallet = await this.getWallet(payeeId);
-            driverWallet.balance -= commission;
-            console.log(`[PaymentService] Deducted commission ${commission} from driver ${payeeId}`);
-        } else if (method === 'CARD') {
-            throw new Error('Direct CARD settlement requires a verified payment-gateway webhook confirmation.');
-        } else {
-            throw new Error(`Unsupported payment method: ${method}`);
-        }
-
-        return { status: 'SUCCESS', transactionId: `tx_${Date.now()}` };
-    }
-
-    async processTip(rideId: string, tipAmount: number, passengerId: string, driverId: string, method: 'CARD' | 'WALLET' = 'WALLET') {
-        if (!Number.isFinite(tipAmount) || tipAmount <= 0 || tipAmount > 50000) {
-            throw new Error('Tip amount must be a positive number up to 50,000');
-        }
-        if (!rideId || !passengerId || !driverId || passengerId === driverId) {
-            throw new Error('Valid rideId, passengerId, and distinct driverId are required');
-        }
-        console.log(`[PaymentService] Processing tip of ${tipAmount} for ride ${rideId}`);
-
-        if (method !== 'WALLET') {
-            throw new Error('Card tips require a verified payment-gateway charge before crediting driver wallet.');
-        }
-
-        const passengerWallet = await this.getWallet(passengerId);
-        if (passengerWallet.balance < tipAmount) throw new Error('Insufficient funds for tip');
-        passengerWallet.balance -= tipAmount;
-
-        // Driver gets 100% of tip
-        const driverWallet = await this.getWallet(driverId);
-        driverWallet.balance += tipAmount;
-
-        console.log(`[PaymentService] Tip credited to driver ${driverId}`);
-
-        return { status: 'SUCCESS', tipAmount, transactionId: `tip_${Date.now()}` };
-    }
-
-    async processRefund(rideId: string, userId: string, refundType: 'CANCELLATION_FEE' | 'WAIT_TIME_FEE' | 'FARE', amount: number, reason: string) {
-        console.log(`[PaymentService] Processing refund for ride ${rideId}: ${refundType} - $${amount}`);
-
-        // Automated refund rules
-        let autoApproved = false;
-
-        if (refundType === 'WAIT_TIME_FEE') {
-            // Auto-approve if driver was late (mock check)
-            autoApproved = true; // In real app: check GPS data
-        } else if (refundType === 'CANCELLATION_FEE' && reason.includes('driver')) {
-            // Auto-approve if driver cancelled
-            autoApproved = true;
-        }
-
-        if (autoApproved) {
-            const wallet = await this.getWallet(userId);
-            wallet.balance += amount;
-
-            console.log(`[PaymentService] ✅ Auto-approved refund of $${amount} to user ${userId}`);
-            return {
-                status: 'APPROVED',
-                refundAmount: amount,
-                method: 'AUTO',
-                transactionId: `refund_${Date.now()}`
-            };
-        } else {
-            // Create support ticket for manual review
-            console.log(`[PaymentService] ⏳ Refund requires manual review - creating support ticket`);
-            // In real app: SupportService.createTicket(...)
-            return {
-                status: 'PENDING_REVIEW',
-                ticketId: `ticket_${Date.now()}`,
-                message: 'Your refund request is under review. We\'ll respond within 24 hours.'
-            };
-        }
-    }
-    async submitExpenseReport(rideId: string, userId: string, provider: 'EXPENSIFY' | 'CONCUR', amount: number) {
-        console.log(`[PaymentService] 📤 Submitting expense report to ${provider} for user ${userId}, ride ${rideId}, amount $${amount}`);
-
-        // Mock API call to provider
-        // await Http.post(`https://api.${provider.toLowerCase()}.com/expenses`, { ... })
-
-        return {
-            status: 'SUBMITTED',
-            provider,
-            reportId: `exp_${Date.now()}`
-        };
-    }
-
-    // Story 85.0: Earnings Dashboard
-    async getEarningsDashboard(driverId: string) {
-        const wallet = await this.getWallet(driverId);
-        return {
-            availableBalance: wallet.balance,
-            currency: wallet.currency,
-            payoutEligible: wallet.balance > 50
-        };
-    }
-
-    // Story 88.1: Earnings History
-    // Story 88.1: Earnings History
-    async getEarningsHistory(driverId: string, period: 'TODAY' | 'WEEK') {
-        // Mock data
-        const transactions = [
-            { id: 'tx_1', date: new Date(), type: 'FARE', amount: 25.50, description: 'Trip to Airport' },
-            { id: 'tx_2', date: new Date(), type: 'TIP', amount: 5.00, description: 'Tip from John' },
-            { id: 'tx_3', date: new Date(), type: 'COMMISSION', amount: -6.00, description: 'Platform Fee' },
-        ];
-
-        return {
-            totalEarnings: period === 'TODAY' ? 120.50 : 850.00,
-            transactions
-        };
-    }
-
-    // Story 88.2: Earnings Statements
-    async getEarningsStatements(driverId: string) {
-        return [
-            { id: 'stmt_nov_w4', period: 'Nov 20-27, 2025', url: 'https://example.com/stmt.pdf' },
-            { id: 'stmt_nov_w3', period: 'Nov 13-20, 2025', url: 'https://example.com/stmt.pdf' }
-        ];
-    }
-
-    // Story 88.3: Earnings Goals
-    private earningsGoals = new Map<string, number>();
-
-    async setEarningsGoal(driverId: string, weeklyGoal: number) {
-        this.earningsGoals.set(driverId, weeklyGoal);
-        return { success: true, goal: weeklyGoal };
-    }
-
-    async getEarningsGoal(driverId: string) {
-        const goal = this.earningsGoals.get(driverId) || 1000; // Default $1000
-        const current = (await this.getEarningsHistory(driverId, 'WEEK')).totalEarnings;
-        return {
-            goal,
-            current,
-            progress: Math.min(current / goal, 1.0)
-        };
-    }
-
-    // Story 88.4: Track Expenses
-    private expenses = new Map<string, any[]>();
-
-    async addExpense(driverId: string, expense: any) {
-        const list = this.expenses.get(driverId) || [];
-        list.push({ ...expense, id: `exp_${Date.now()}` });
-        this.expenses.set(driverId, list);
-        return { success: true };
-    }
-
-    async getExpenses(driverId: string) {
-        return this.expenses.get(driverId) || [];
-    }
+    return { success: true, id: payoutId, status: PayoutStatus.REJECTED };
+  }
 }
