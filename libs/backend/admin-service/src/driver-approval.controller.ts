@@ -23,8 +23,14 @@ export class DriverApprovalController {
 
   @Post('registrations/:id/approve')
   @Permissions('VERIFICATION_DOCUMENTS_APPROVE')
-  async approveDriver(@Param('id') id: string, @Body() body: { category: VehicleType }) {
-    return { success: true, data: await this.approvalService.approveDriver(id, body.category) };
+  async approveDriver(
+    @Param('id') id: string,
+    @Body() body: { category?: VehicleType; serviceCategory?: string },
+  ) {
+    return {
+      success: true,
+      data: await this.approvalService.approveDriver(id, body?.category || body?.serviceCategory),
+    };
   }
 
   @Post('registrations/:id/reject')

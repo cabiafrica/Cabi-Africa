@@ -195,7 +195,48 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             }
         }
 
-        // 4. Persist document package in settings store for compliance audit
+        // 4. Persist real Prisma Document rows so Admin Driver Approval sees uploaded files
+        const docEntries: Array<{ type: string; url?: string | null }> = [
+            { type: 'ID_FRONT', url: data.nationalIdUrl },
+            { type: 'LICENSE_FRONT', url: data.drivingLicenseUrl },
+            { type: 'PSV_BADGE', url: data.psvBadgeUrl },
+            { type: 'PROFILE_PHOTO', url: data.passportPhotoUrl },
+            { type: 'VEHICLE_LOGBOOK', url: data.logbookUrl },
+            { type: 'VEHICLE_INSURANCE', url: data.insuranceUrl },
+            { type: 'VEHICLE_INSPECTION', url: data.inspectionUrl },
+        ].filter((entry) => typeof entry.url === 'string' && entry.url.trim().length > 0);
+
+        if (docEntries.length > 0 && (prisma as any)?.document?.create) {
+            for (const entry of docEntries) {
+                const existingDoc = await (prisma.document as any)
+                    .findFirst?.({
+                        where: { driverProfileId: driverProfile.id, type: entry.type },
+                        select: { id: true },
+                    })
+                    .catch(() => null);
+                if (existingDoc) {
+                    await (prisma.document as any)
+                        .update({
+                            where: { id: existingDoc.id },
+                            data: { url: String(entry.url).trim(), status: 'PENDING', rejectionReason: null },
+                        })
+                        .catch(() => null);
+                } else {
+                    await (prisma.document as any)
+                        .create({
+                            data: {
+                                driverProfileId: driverProfile.id,
+                                type: entry.type,
+                                url: String(entry.url).trim(),
+                                status: 'PENDING',
+                            },
+                        })
+                        .catch(() => null);
+                }
+            }
+        }
+
+        // 5. Persist document package in settings store for compliance audit
         const referenceNumber = `CABI-DRV-${Date.now().toString().slice(-6)}`;
         const documentPackage = {
             referenceNumber,
@@ -232,11 +273,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             create: { key: `driver_application:${driverProfile.id}`, value: JSON.stringify(documentPackage) },
         });
 
-        // Only set status to PENDING for non-active driver accounts (never downgrade active drivers)
+        // Update passportPhotoUrl & set status to PENDING for non-active driver accounts (never downgrade active drivers)
+        const userUpdates: Record<string, any> = {};
+        if (data.passportPhotoUrl) {
+            userUpdates.passportPhotoUrl = String(data.passportPhotoUrl).trim();
+        }
         if (String((user as any).status || '').toUpperCase() !== 'ACTIVE') {
+            userUpdates.status = 'PENDING';
+        }
+        if (Object.keys(userUpdates).length > 0) {
             await prisma.user.update({
                 where: { id: user.id },
-                data: { status: 'PENDING' as any },
+                data: userUpdates as any,
             });
         }
 

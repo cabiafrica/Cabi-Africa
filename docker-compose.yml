@@ -49,11 +49,16 @@ services:
       NODE_ENV: production
       DATABASE_URL: ${DATABASE_URL}
       REDIS_URL: ${REDIS_URL}
+      JWT_SECRET: ${JWT_SECRET:-cabi-production-jwt-secret-minimum-32-chars-long-secure-key-2026}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-internal-service-api-key-cabi-africa-production-2026}
+      UPLOAD_STORAGE_DIR: /data/uploads
       PORT: 3003
       SMILE_ID_PARTNER_ID: ${SMILE_ID_PARTNER_ID:-}
       SMILE_ID_API_KEY: ${SMILE_ID_API_KEY:-}
       SMILE_ID_BASE_URL: ${SMILE_ID_BASE_URL:-https://api.smileidentity.com/v1}
       ALLOW_KYC_SANDBOX: ${ALLOW_KYC_SANDBOX:-false}
+    volumes:
+      - uploads_data:/data/uploads
     depends_on:
       postgres:
         condition: service_healthy
@@ -121,6 +126,7 @@ services:
       DIRECT_URL: ${DIRECT_URL:-${DATABASE_URL}}
       REDIS_URL: ${REDIS_URL}
       PORT: 3030
+      UPLOAD_STORAGE_DIR: /data/uploads
       JWT_SECRET: ${JWT_SECRET:-cabi-production-jwt-secret-minimum-32-chars-long-secure-key-2026}
       JWT_EXPIRATION: ${JWT_EXPIRATION:-24h}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:-internal-service-api-key-cabi-africa-production-2026}
@@ -134,6 +140,8 @@ services:
       AT_USERNAME: ${AT_USERNAME:-}
       AT_API_KEY: ${AT_API_KEY:-}
       AT_SENDER_ID: ${AT_SENDER_ID:-}
+    volumes:
+      - uploads_data:/data/uploads
     depends_on:
       postgres:
         condition: service_healthy

@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 import '../config/app_config.dart';
 
 class CorporateBillingSelector extends StatefulWidget {
@@ -66,74 +65,56 @@ class _CorporateBillingSelectorState extends State<CorporateBillingSelector> {
     setState(() => _isLoading = true);
     try {
       final token = await _resolveAuthToken();
-      final prefs = await SharedPreferences.getInstance();
-      final userId = prefs.getString('user_id') ?? 'current_user';
+      if (token == null || token.isEmpty) {
+        if (mounted) {
+          setState(() {
+            _accounts = [];
+            _selectedAccount = null;
+            _selectedCostCenter = null;
+            _isLoading = false;
+          });
+        }
+        return;
+      }
 
       final response = await http.get(
-        Uri.parse('${AppConfig.dispatchApiUrl}/corporate/accounts/user/$userId'),
+        Uri.parse('${AppConfig.dispatchApiUrl}/corporate/my-account'),
         headers: {
           'Content-Type': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
+          'Authorization': 'Bearer $token',
         },
-      ).timeout(const Duration(seconds: 4));
+      ).timeout(const Duration(seconds: 6));
 
       if (response.statusCode == 200) {
-        final List<dynamic> data = jsonDecode(response.body);
-        if (data.isNotEmpty) {
+        final decoded = jsonDecode(response.body);
+        final List<dynamic> data = decoded is List
+            ? decoded
+            : (decoded is Map<String, dynamic> && decoded['accounts'] is List)
+                ? decoded['accounts'] as List<dynamic>
+                : [];
+        if (mounted) {
           setState(() {
             _accounts = List<Map<String, dynamic>>.from(data);
-            _selectedAccount = _accounts.first;
+            _selectedAccount = _accounts.isNotEmpty ? _accounts.first : null;
             final costCenters = _selectedAccount?['costCenters'] as List<dynamic>?;
-            if (costCenters != null && costCenters.isNotEmpty) {
-              _selectedCostCenter = Map<String, dynamic>.from(costCenters.first);
-            }
+            _selectedCostCenter = (costCenters != null && costCenters.isNotEmpty)
+                ? Map<String, dynamic>.from(costCenters.first)
+                : null;
+            _isLoading = false;
           });
           _notifyChange();
-          return;
         }
+        return;
       }
     } catch (_) {
-      // Fallback demo profile for local/offline testing
+      // Fail closed — never fall back to fake demo corporate accounts in production
     }
 
-    // Default corporate demo profile if server returns empty or offline
     if (mounted) {
       setState(() {
-        _accounts = [
-          {
-            'id': 'corp_cabi_hq',
-            'companyName': 'Cabi Africa HQ (Demo)',
-            'billingEmail': 'finance@cabi.africa',
-            'costCenters': [
-              {
-                'id': 'cc_ops',
-                'name': 'Operations & Dispatch',
-                'code': 'OPS-101',
-                'monthlyBudget': 50000.0,
-                'currentSpent': 18500.0,
-              },
-              {
-                'id': 'cc_sales',
-                'name': 'Sales & Field Reps',
-                'code': 'SLS-204',
-                'monthlyBudget': 35000.0,
-                'currentSpent': 28200.0,
-              },
-              {
-                'id': 'cc_exec',
-                'name': 'Executive Travel',
-                'code': 'EXE-001',
-                'monthlyBudget': 100000.0,
-                'currentSpent': 12000.0,
-              },
-            ]
-          }
-        ];
-        _selectedAccount = _accounts.first;
-        final costCenters = _selectedAccount?['costCenters'] as List<dynamic>?;
-        if (costCenters != null && costCenters.isNotEmpty) {
-          _selectedCostCenter = Map<String, dynamic>.from(costCenters.first);
-        }
+        _accounts = [];
+        _selectedAccount = null;
+        _selectedCostCenter = null;
         _isLoading = false;
       });
       _notifyChange();

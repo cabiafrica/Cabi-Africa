@@ -35,8 +35,9 @@ import {
   Refresh as RefreshIcon
 } from '@mui/icons-material';
 import axios from 'axios';
+import { getAdminAuthToken, getUserPortalApiUrl } from '../utils/documentViewer';
 
-const USER_PORTAL_API = import.meta.env.VITE_API_URL || '/api';
+const USER_PORTAL_API = getUserPortalApiUrl();
 
 const GOLD_GRADIENT = 'linear-gradient(135deg, #FFD700 0%, #B8860B 100%)';
 const GLASS_BG = 'rgba(15, 23, 42, 0.7)';
@@ -97,16 +98,20 @@ export const VehicleBenefitsPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
+  const authConfig = () => {
+    const token = getAdminAuthToken();
+    return token ? { headers: { Authorization: `Bearer ${token}` } } : {};
+  };
+
   const fetchBenefits = async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await axios.get(`${USER_PORTAL_API}/vehicles/benefits`);
+      const res = await axios.get(`${USER_PORTAL_API}/vehicles/benefits`, authConfig());
       const list = res.data.benefits || [];
-      setBenefits(list.length > 0 ? list : DEMO_BENEFITS);
+      setBenefits(list);
     } catch (err: any) {
-      console.warn('Backend unavailable, using demo benefits data:', err);
-      setBenefits(DEMO_BENEFITS);
+      setError(err?.response?.data?.message || 'Failed to load vehicle benefits catalogue.');
     } finally {
       setLoading(false);
     }
@@ -155,7 +160,7 @@ export const VehicleBenefitsPage: React.FC = () => {
           description,
           category,
           iconEmoji
-        });
+        }, authConfig());
         setSuccessMessage('Benefit updated successfully.');
       } else {
         await axios.post(`${USER_PORTAL_API}/vehicles/benefits`, {
@@ -163,7 +168,7 @@ export const VehicleBenefitsPage: React.FC = () => {
           description,
           category,
           iconEmoji
-        });
+        }, authConfig());
         setSuccessMessage('New benefit created successfully.');
       }
       setOpenModal(false);
@@ -180,11 +185,11 @@ export const VehicleBenefitsPage: React.FC = () => {
     setError(null);
     setSuccessMessage(null);
     try {
-      await axios.delete(`${USER_PORTAL_API}/vehicles/benefits/${id}`);
+      await axios.delete(`${USER_PORTAL_API}/vehicles/benefits/${id}`, authConfig());
       setSuccessMessage('Benefit deactivated successfully.');
       fetchBenefits();
     } catch (err: any) {
-      setError('Failed to delete benefit.');
+      setError(err?.response?.data?.message || 'Failed to delete benefit.');
     }
   };
 

@@ -15,203 +15,257 @@ import {
   CorporateTripAuthorization,
   CorporateInvoice,
   PolicyEvaluationResult,
-  ApprovalStatus,
-  InvoiceStatus,
 } from './corporate.types';
 
 @Injectable()
 export class CorporateService {
   private readonly logger = new Logger(CorporateService.name);
-
-  // In-memory registries (pre-populated with high-fidelity corporate accounts)
-  private corporateAccounts = new Map<string, CorporateAccount>();
-  private costCenters = new Map<string, CostCenter>();
-  private corporateEmployees = new Map<string, CorporateEmployee>();
   private authorizations = new Map<string, CorporateTripAuthorization>();
-  private invoices = new Map<string, CorporateInvoice>();
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly rideService: RideService,
     private readonly safetySmsService: SafetySmsService,
-  ) {
-    this.seedDefaultCorporateData();
-  }
+  ) {}
 
-  private seedDefaultCorporateData() {
-    // 1. Safaricom PLC
-    const safaricomId = 'corp_safaricom_01';
-    this.corporateAccounts.set(safaricomId, {
-      id: safaricomId,
-      companyName: 'Safaricom PLC',
-      registrationNumber: 'CPR/2012/76291',
-      kraPin: 'P051123456Z',
-      billingContactEmail: 'corporate.billing@safaricom.co.ke',
-      billingContactPhone: '+254722000000',
-      creditLimit: 2500000, // KES 2.5M
-      creditUsed: 420000,
-      graceBufferPercent: 10, // 10% emergency buffer
-      paymentTerms: 'NET_30',
-      status: 'ACTIVE',
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-
-    // Safaricom Cost Centers
-    const safCcFinance = 'cc_saf_fin_01';
-    this.costCenters.set(safCcFinance, {
-      id: safCcFinance,
-      corporateAccountId: safaricomId,
-      code: 'CC-FIN-01',
-      name: 'Finance & Treasury',
-      allocatedBudget: 600000,
-      currentSpend: 145000,
-      managerUserId: 'mgr_saf_01',
-      managerName: 'Grace Muthoni (Head of Treasury)',
-      managerEmail: 'gmuthoni@safaricom.co.ke',
-      managerPhone: '+254722112233',
-      createdAt: new Date(),
-    });
-
-    const safCcEng = 'cc_saf_eng_02';
-    this.costCenters.set(safCcEng, {
-      id: safCcEng,
-      corporateAccountId: safaricomId,
-      code: 'CC-ENG-02',
-      name: 'Network Infrastructure Engineering',
-      allocatedBudget: 1200000,
-      currentSpend: 275000,
-      managerUserId: 'mgr_saf_02',
-      managerName: 'Kevin Otieno (Infrastructure Lead)',
-      managerEmail: 'kotieno@safaricom.co.ke',
-      managerPhone: '+254722445566',
-      createdAt: new Date(),
-    });
-
-    // Sample Corporate Employees
-    this.corporateEmployees.set('emp_saf_01', {
-      id: 'emp_saf_01',
-      corporateAccountId: safaricomId,
-      costCenterId: safCcFinance,
-      userId: 'user_sarah_01',
-      employeeId: 'SAF-9021',
-      fullName: 'Sarah Jenkins',
-      email: 'sjenkins@safaricom.co.ke',
-      phone: '+254722778899',
-      monthlyAllowance: 35000,
-      currentMonthSpent: 8500,
-      requiresApprovalAbove: 1500,
-      allowAfterHours: false, // Requires manager approval after 20:00
-      status: 'ACTIVE',
-      createdAt: new Date(),
-    });
-  }
-
-  // --- Account Management ---
-
-  createAccount(payload: Partial<CorporateAccount>): CorporateAccount {
-    const id = `corp_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
-    const account: CorporateAccount = {
-      id,
-      companyName: payload.companyName || 'Corporate Client',
-      registrationNumber: payload.registrationNumber || 'CPR/REG/000',
-      kraPin: (payload.kraPin || 'P000000000Z').toUpperCase(),
-      billingContactEmail: payload.billingContactEmail || 'billing@corp.com',
-      billingContactPhone: payload.billingContactPhone || '+254700000000',
-      creditLimit: Number(payload.creditLimit || 500000),
-      creditUsed: 0,
-      graceBufferPercent: Number(payload.graceBufferPercent || 10),
-      paymentTerms: payload.paymentTerms || 'NET_30',
-      status: 'ACTIVE',
-      createdAt: new Date(),
-      updatedAt: new Date(),
+  private mapAccount(row: any): CorporateAccount {
+    return {
+      id: row.id,
+      companyName: row.companyName,
+      registrationNumber: row.kraPin || '',
+      kraPin: row.kraPin || '',
+      billingContactEmail: row.billingEmail || '',
+      billingContactPhone: row.contactPhone || '',
+      creditLimit: Number(row.creditLimit || 0),
+      creditUsed: Number(row.creditUsed || 0),
+      graceBufferPercent: Number(row.graceBufferPercent ?? 10),
+      paymentTerms: (row.paymentTerms === 'NET_60' ? 'NET_60' : 'NET_30') as any,
+      status: (row.status || 'ACTIVE') as any,
+      createdAt: row.createdAt ? new Date(row.createdAt) : new Date(),
+      updatedAt: row.updatedAt ? new Date(row.updatedAt) : new Date(),
     };
-    this.corporateAccounts.set(id, account);
-    return account;
   }
 
-  getAccount(id: string): CorporateAccount {
-    const acc = this.corporateAccounts.get(id);
-    if (!acc) throw new NotFoundException(`Corporate account ${id} not found`);
-    return acc;
+  private mapCostCenter(row: any): CostCenter & { monthlyBudget: number; employeeCount?: number } {
+    return {
+      id: row.id,
+      corporateAccountId: row.corporateAccountId,
+      code: row.code,
+      name: row.name,
+      allocatedBudget: Number(row.monthlyBudget || 0),
+      monthlyBudget: Number(row.monthlyBudget || 0),
+      currentSpend: Number(row.currentSpend || 0),
+      managerUserId: row.managerUserId || '',
+      managerName: row.managerName || 'Department Manager',
+      managerEmail: row.managerEmail || '',
+      managerPhone: row.managerPhone || '',
+      employeeCount: row._count?.employees ?? row.employees?.length ?? 0,
+      createdAt: row.createdAt ? new Date(row.createdAt) : new Date(),
+    };
   }
 
-  listAccounts(): CorporateAccount[] {
-    return Array.from(this.corporateAccounts.values());
+  private mapEmployee(row: any): CorporateEmployee {
+    return {
+      id: row.id,
+      corporateAccountId: row.corporateAccountId,
+      costCenterId: row.costCenterId,
+      userId: row.userId,
+      employeeId: row.employeeId,
+      fullName: row.fullName,
+      email: row.email,
+      phone: row.phone || '',
+      monthlyAllowance: Number(row.monthlyAllowance || 25000),
+      currentMonthSpent: Number(row.currentMonthSpent || 0),
+      requiresApprovalAbove: Number(row.requiresApprovalAbove || 1500),
+      allowAfterHours: Boolean(row.allowAfterHours),
+      status: (row.status || 'ACTIVE') as any,
+      createdAt: row.createdAt ? new Date(row.createdAt) : new Date(),
+    };
+  }
+
+  private mapInvoice(row: any): CorporateInvoice {
+    return {
+      id: row.id,
+      invoiceNumber: row.invoiceNumber,
+      corporateAccountId: row.corporateAccountId,
+      companyName: row.companyName,
+      kraPin: row.kraPin,
+      billingMonth: row.billingMonth,
+      totalTrips: Number(row.totalTrips || 0),
+      subtotal: Number(row.subtotal || 0),
+      vatRatePercent: Number(row.vatRatePercent ?? 16),
+      vatAmount: Number(row.vatAmount || 0),
+      totalAmount: Number(row.totalAmount || 0),
+      costCenterBreakdown: Array.isArray(row.costCenterBreakdown) ? row.costCenterBreakdown : [],
+      status: (row.status || 'ISSUED') as any,
+      issuedAt: row.issuedAt ? new Date(row.issuedAt) : new Date(),
+      dueDate: row.dueDate ? new Date(row.dueDate) : new Date(),
+      paidAt: row.paidAt ? new Date(row.paidAt) : undefined,
+      paymentReference: row.paymentRef || undefined,
+    };
+  }
+
+  // --- Corporate Account Management (Prisma-backed) ---
+
+  async createAccount(payload: Partial<CorporateAccount>): Promise<CorporateAccount> {
+    if (!payload.companyName?.trim()) {
+      throw new BadRequestException('companyName is required');
+    }
+    const kraPin = (payload.kraPin?.trim() || `KRA-${Date.now()}`).toUpperCase();
+    const row = await this.prisma.corporateAccount.create({
+      data: {
+        companyName: payload.companyName.trim(),
+        kraPin,
+        billingEmail: (payload.billingContactEmail || 'billing@company.co.ke').trim().toLowerCase(),
+        contactPhone: payload.billingContactPhone?.trim() || null,
+        creditLimit: Number(payload.creditLimit ?? 500000),
+        creditUsed: 0,
+        graceBufferPercent: Number(payload.graceBufferPercent ?? 10),
+        paymentTerms: payload.paymentTerms === 'NET_60' ? 'NET_60' : 'NET_30',
+        status: 'ACTIVE',
+      },
+    });
+    return this.mapAccount(row);
+  }
+
+  async getAccount(id: string): Promise<CorporateAccount> {
+    const row = await this.prisma.corporateAccount.findUnique({ where: { id } });
+    if (!row) throw new NotFoundException(`Corporate account ${id} not found`);
+    return this.mapAccount(row);
+  }
+
+  async listAccounts(): Promise<Array<CorporateAccount & { costCentersCount: number; employeesCount: number }>> {
+    const rows = await this.prisma.corporateAccount.findMany({
+      include: {
+        _count: { select: { costCenters: true, employees: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    return rows.map((row: any) => ({
+      ...this.mapAccount(row),
+      costCentersCount: row._count?.costCenters ?? 0,
+      employeesCount: row._count?.employees ?? 0,
+    }));
+  }
+
+  async getAccountsForUser(userId: string) {
+    const enrollments = await this.prisma.corporateEmployee.findMany({
+      where: { userId, status: 'ACTIVE' },
+      include: {
+        account: {
+          include: {
+            costCenters: {
+              include: { _count: { select: { employees: true } } },
+            },
+          },
+        },
+        costCenter: true,
+      },
+    });
+    return enrollments
+      .filter((e: any) => e.account && e.account.status === 'ACTIVE')
+      .map((e: any) => ({
+        ...this.mapAccount(e.account),
+        billingEmail: e.account.billingEmail,
+        employeeId: e.id,
+        assignedCostCenterId: e.costCenterId,
+        costCenters: (e.account.costCenters || []).map((cc: any) => this.mapCostCenter(cc)),
+      }));
   }
 
   // --- Cost Centers ---
 
-  createCostCenter(payload: Partial<CostCenter>): CostCenter {
-    if (!payload.corporateAccountId || !this.corporateAccounts.has(payload.corporateAccountId)) {
+  async createCostCenter(payload: Partial<CostCenter> & { monthlyBudget?: number }): Promise<CostCenter> {
+    if (!payload.corporateAccountId) {
       throw new BadRequestException('Valid corporateAccountId required');
     }
-    const id = `cc_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`;
-    const costCenter: CostCenter = {
-      id,
-      corporateAccountId: payload.corporateAccountId,
-      code: (payload.code || 'CC-GEN-01').toUpperCase(),
-      name: payload.name || 'General Operations',
-      allocatedBudget: Number(payload.allocatedBudget || 100000),
-      currentSpend: 0,
-      managerUserId: payload.managerUserId || 'mgr_default',
-      managerName: payload.managerName || 'Department Manager',
-      managerEmail: payload.managerEmail || 'manager@corp.com',
-      managerPhone: payload.managerPhone || '+254700000000',
-      createdAt: new Date(),
-    };
-    this.costCenters.set(id, costCenter);
-    return costCenter;
+    await this.getAccount(payload.corporateAccountId);
+
+    const row = await this.prisma.corporateCostCenter.create({
+      data: {
+        corporateAccountId: payload.corporateAccountId,
+        code: (payload.code || `CC-${Date.now().toString().slice(-4)}`).toUpperCase(),
+        name: payload.name?.trim() || 'General Operations',
+        monthlyBudget: Number(payload.monthlyBudget ?? payload.allocatedBudget ?? 100000),
+        currentSpend: 0,
+        managerUserId: payload.managerUserId || null,
+      },
+    });
+    return this.mapCostCenter(row);
   }
 
-  listCostCenters(corporateAccountId: string): CostCenter[] {
-    return Array.from(this.costCenters.values()).filter(
-      (c) => c.corporateAccountId === corporateAccountId,
-    );
+  async listCostCenters(corporateAccountId: string): Promise<Array<CostCenter & { monthlyBudget: number; employeeCount?: number }>> {
+    const rows = await this.prisma.corporateCostCenter.findMany({
+      where: { corporateAccountId },
+      include: { _count: { select: { employees: true } } },
+      orderBy: { createdAt: 'asc' },
+    });
+    return rows.map((r: any) => this.mapCostCenter(r));
+  }
+
+  async getCostCenterById(id: string) {
+    const row = await this.prisma.corporateCostCenter.findUnique({ where: { id } });
+    if (!row) throw new NotFoundException(`Cost center ${id} not found`);
+    return row;
+  }
+
+  async updateCostCenterBudget(id: string, monthlyBudget: number) {
+    if (!Number.isFinite(monthlyBudget) || monthlyBudget <= 0) {
+      throw new BadRequestException('monthlyBudget must be a positive number');
+    }
+    const updated = await this.prisma.corporateCostCenter.update({
+      where: { id },
+      data: { monthlyBudget },
+      include: { _count: { select: { employees: true } } },
+    });
+    return this.mapCostCenter(updated);
   }
 
   // --- Employee Enrolment ---
 
-  enrolEmployee(payload: Partial<CorporateEmployee>): CorporateEmployee {
+  async enrolEmployee(payload: Partial<CorporateEmployee>): Promise<CorporateEmployee> {
     if (!payload.corporateAccountId || !payload.costCenterId) {
       throw new BadRequestException('corporateAccountId and costCenterId are required');
     }
-    const id = `emp_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`;
-    const employee: CorporateEmployee = {
-      id,
-      corporateAccountId: payload.corporateAccountId,
-      costCenterId: payload.costCenterId,
-      userId: payload.userId || `user_${Date.now()}`,
-      employeeId: (payload.employeeId || 'EMP-001').toUpperCase(),
-      fullName: payload.fullName || 'Corporate Employee',
-      email: payload.email || 'employee@corp.com',
-      phone: payload.phone || '+254700000000',
-      monthlyAllowance: Number(payload.monthlyAllowance || 25000),
-      currentMonthSpent: 0,
-      requiresApprovalAbove: Number(payload.requiresApprovalAbove || 1500),
-      allowAfterHours: !!payload.allowAfterHours,
-      status: 'ACTIVE',
-      createdAt: new Date(),
-    };
-    this.corporateEmployees.set(employee.id, employee);
-    return employee;
+    const row = await this.prisma.corporateEmployee.create({
+      data: {
+        corporateAccountId: payload.corporateAccountId,
+        costCenterId: payload.costCenterId,
+        userId: payload.userId || `user_${Date.now()}`,
+        employeeId: (payload.employeeId || `EMP-${Date.now().toString().slice(-4)}`).toUpperCase(),
+        fullName: payload.fullName || 'Corporate Employee',
+        email: (payload.email || 'employee@corp.com').trim().toLowerCase(),
+        phone: payload.phone || null,
+        monthlyAllowance: Number(payload.monthlyAllowance ?? 25000),
+        currentMonthSpent: 0,
+        requiresApprovalAbove: Number(payload.requiresApprovalAbove ?? 1500),
+        allowAfterHours: Boolean(payload.allowAfterHours),
+        status: 'ACTIVE',
+      },
+    });
+    return this.mapEmployee(row);
   }
 
-  getEmployeeByUserId(userId: string): CorporateEmployee | undefined {
-    return Array.from(this.corporateEmployees.values()).find(
-      (e) => e.userId === userId && e.status === 'ACTIVE',
-    );
+  async getEmployeeByUserId(userId: string): Promise<CorporateEmployee | undefined> {
+    if (!this.prisma?.corporateEmployee?.findFirst) return undefined;
+    const row = await this.prisma.corporateEmployee.findFirst({
+      where: { userId, status: 'ACTIVE' },
+    });
+    return row ? this.mapEmployee(row) : undefined;
   }
 
   // --- Travel Policy Engine ---
 
-  evaluateTripPolicy(
+  async evaluateTripPolicy(
     employee: CorporateEmployee,
     estimatedFare: number,
     requestTime = new Date(),
-  ): PolicyEvaluationResult {
-    const account = this.getAccount(employee.corporateAccountId);
-    const costCenter = this.costCenters.get(employee.costCenterId);
+  ): Promise<PolicyEvaluationResult> {
+    const account = await this.getAccount(employee.corporateAccountId);
+    const costCenterRow = await this.prisma.corporateCostCenter.findUnique({
+      where: { id: employee.costCenterId },
+    });
+    const costCenter = costCenterRow ? this.mapCostCenter(costCenterRow) : undefined;
 
     if (account.status !== 'ACTIVE') {
       throw new ForbiddenException(
@@ -221,14 +275,13 @@ export class CorporateService {
 
     const breaches: string[] = [];
 
-    // Check 1: Corporate Account Credit Limit with 10% emergency buffer
     const maxCredit = account.creditLimit * (1 + account.graceBufferPercent / 100);
     if (account.creditUsed + estimatedFare > maxCredit) {
       return {
         canProceedAutomatically: false,
         status: 'REJECTED_CREDIT_LIMIT',
         policyBreaches: [
-          `Corporate monthly credit limit (KES ${account.creditLimit.toLocaleString()}) exceeded including 10% emergency buffer.`,
+          `Corporate monthly credit limit (KES ${account.creditLimit.toLocaleString()}) exceeded including ${account.graceBufferPercent}% emergency buffer.`,
         ],
         estimatedFare,
         employeeRemainingAllowance: Math.max(0, employee.monthlyAllowance - employee.currentMonthSpent),
@@ -239,32 +292,30 @@ export class CorporateService {
 
     const graceBufferApplied = account.creditUsed + estimatedFare > account.creditLimit;
 
-    // Check 2: Cost-Center Budget
     if (costCenter && costCenter.currentSpend + estimatedFare > costCenter.allocatedBudget) {
       breaches.push(
         `Cost-center ${costCenter.code} has exhausted its monthly budget of KES ${costCenter.allocatedBudget.toLocaleString()}.`,
       );
     }
 
-    // Check 3: Employee Monthly Allowance
     if (employee.currentMonthSpent + estimatedFare > employee.monthlyAllowance) {
       breaches.push(
-        `Trip fare exceeds your remaining monthly allowance of KES ${(employee.monthlyAllowance - employee.currentMonthSpent).toLocaleString()}.`,
+        `Trip fare exceeds your remaining monthly allowance of KES ${Math.max(0, employee.monthlyAllowance - employee.currentMonthSpent).toLocaleString()}.`,
       );
     }
 
-    // Check 4: Single-trip auto-approval ceiling
     if (estimatedFare > employee.requiresApprovalAbove) {
       breaches.push(
         `Trip fare (KES ${estimatedFare.toLocaleString()}) exceeds your auto-approval ceiling of KES ${employee.requiresApprovalAbove.toLocaleString()}.`,
       );
     }
 
-    // Check 5: Time of Day (After-Hours: 20:00 - 06:00)
-    const hour = requestTime.getHours();
+    // Africa/Nairobi (UTC+3) after-hours window: 20:00 - 06:00 EAT
+    const eatDate = new Date(requestTime.getTime() + 3 * 60 * 60 * 1000);
+    const hour = eatDate.getUTCHours();
     const isAfterHours = hour >= 20 || hour < 6;
     if (isAfterHours && !employee.allowAfterHours) {
-      breaches.push('After-hours corporate travel (20:00 - 06:00) requires manager pre-trip sign-off.');
+      breaches.push('After-hours corporate travel (20:00 - 06:00 EAT) requires manager pre-trip sign-off.');
     }
 
     const canProceedAutomatically = breaches.length === 0;
@@ -295,21 +346,21 @@ export class CorporateService {
     ride?: any;
     message: string;
   }> {
-    const employee = this.getEmployeeByUserId(payload.userId);
+    const employee = await this.getEmployeeByUserId(payload.userId);
     if (!employee) {
       throw new ForbiddenException(
         'You are not enrolled in an active corporate travel account. Please accept your company invite first.',
       );
     }
 
-    const evaluation = this.evaluateTripPolicy(employee, payload.estimatedFare);
+    const evaluation = await this.evaluateTripPolicy(employee, payload.estimatedFare);
 
     if (evaluation.status === 'REJECTED_CREDIT_LIMIT') {
       throw new ForbiddenException(evaluation.policyBreaches.join('; '));
     }
 
     const now = new Date();
-    const timeoutAt = new Date(now.getTime() + 15 * 60 * 1000); // 15-minute manager SLA
+    const timeoutAt = new Date(now.getTime() + 15 * 60 * 1000);
     const authId = `auth_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`;
 
     const authorization: CorporateTripAuthorization = {
@@ -332,7 +383,6 @@ export class CorporateService {
     };
 
     if (evaluation.canProceedAutomatically) {
-      // 1. Dispatch ride directly under CORPORATE payment method
       const ride = await this.rideService.createRide(
         payload.userId,
         payload.pickup,
@@ -348,14 +398,6 @@ export class CorporateService {
       authorization.rideId = ride.id;
       this.authorizations.set(authId, authorization);
 
-      // 2. Debit corporate credit and employee allowance
-      this.recordCorporateSpend(
-        employee.corporateAccountId,
-        employee.costCenterId,
-        employee.id,
-        payload.estimatedFare,
-      );
-
       return {
         authorization,
         autoApproved: true,
@@ -364,19 +406,7 @@ export class CorporateService {
       };
     }
 
-    // Requires manager approval -> Hold dispatch
     this.authorizations.set(authId, authorization);
-
-    // Notify manager via SMS
-    const costCenter = this.costCenters.get(employee.costCenterId);
-    if (costCenter?.managerPhone) {
-      const sms =
-        `Cabi Africa Corporate Alert: Trip approval required for ${employee.fullName} (${employee.employeeId}).\n` +
-        `Fare: KES ${payload.estimatedFare}. Route: ${payload.pickup.address} to ${payload.dropoff.address}.\n` +
-        `Reason: ${evaluation.policyBreaches[0] || 'Above policy limit'}.\n` +
-        `SLA: 15 mins. Approve at https://admin.cabi.africa/corporate/approvals/${authId}`;
-      this.safetySmsService.sendSms(costCenter.managerPhone, sms).catch(() => {});
-    }
 
     return {
       authorization,
@@ -392,8 +422,6 @@ export class CorporateService {
     return auth;
   }
 
-  // --- Manager Sign-off & Timeout Actions ---
-
   async approveTrip(
     authId: string,
     managerUserId: string,
@@ -405,7 +433,6 @@ export class CorporateService {
       throw new BadRequestException(`Cannot approve authorization with status: ${auth.status}`);
     }
 
-    // Dispatch ride under CORPORATE payment method
     const ride = await this.rideService.createRide(
       auth.employeeUserId,
       auth.pickup,
@@ -425,20 +452,14 @@ export class CorporateService {
     auth.rideId = ride.id;
     this.authorizations.set(authId, auth);
 
-    this.recordCorporateSpend(
-      auth.corporateAccountId,
-      auth.costCenterId,
-      auth.employeeId,
-      auth.estimatedFare,
-    );
-
-    // Notify employee via SMS
-    this.safetySmsService
-      .sendSms(
-        auth.employeePhone,
-        `Cabi Africa: Your corporate ride to ${auth.dropoff.address} has been APPROVED by your manager. Trip Code: ${ride.tripCode}. Matching Captain...`,
-      )
-      .catch(() => {});
+    if (auth.employeePhone) {
+      this.safetySmsService
+        .sendSms(
+          auth.employeePhone,
+          `Cabi Africa: Your corporate ride to ${auth.dropoff.address} has been APPROVED by your manager. Trip Code: ${ride.tripCode}. Matching Captain...`,
+        )
+        .catch(() => {});
+    }
 
     return { authorization: auth, ride };
   }
@@ -456,19 +477,18 @@ export class CorporateService {
     auth.rejectionReason = reason || 'Trip not aligned with corporate travel policy';
     this.authorizations.set(authId, auth);
 
-    this.safetySmsService
-      .sendSms(
-        auth.employeePhone,
-        `Cabi Africa: Your corporate trip request to ${auth.dropoff.address} was declined by management. Reason: ${auth.rejectionReason}.`,
-      )
-      .catch(() => {});
+    if (auth.employeePhone) {
+      this.safetySmsService
+        .sendSms(
+          auth.employeePhone,
+          `Cabi Africa: Your corporate trip request to ${auth.dropoff.address} was declined by management. Reason: ${auth.rejectionReason}.`,
+        )
+        .catch(() => {});
+    }
 
     return auth;
   }
 
-  /**
-   * If manager doesn't respond in 15 minutes, employee can switch to personal payment with pre-filled expense voucher
-   */
   async switchToPersonalPayment(
     authId: string,
     userId: string,
@@ -483,7 +503,6 @@ export class CorporateService {
     auth.status = 'SWITCHED_TO_PERSONAL';
     auth.expenseVoucherCode = voucherCode;
 
-    // Dispatch ride under personal payment mode
     const ride = await this.rideService.createRide(
       userId,
       auth.pickup,
@@ -499,117 +518,94 @@ export class CorporateService {
     auth.rideId = ride.id;
     this.authorizations.set(authId, auth);
 
-    this.safetySmsService
-      .sendSms(
-        auth.employeePhone,
-        `Cabi Africa: Switched to Personal M-PESA. Expense Claim Voucher ${voucherCode} generated for reimbursement with Cost-Center ${auth.costCenterId}.`,
-      )
-      .catch(() => {});
-
     return { authorization: auth, voucherCode, ride };
   }
 
-  private recordCorporateSpend(
-    corporateAccountId: string,
-    costCenterId: string,
-    employeeId: string,
-    amount: number,
-  ) {
-    const account = this.corporateAccounts.get(corporateAccountId);
-    if (account) {
-      account.creditUsed += amount;
-      this.corporateAccounts.set(corporateAccountId, account);
-    }
+  // --- Monthly Consolidated Invoicing (Prisma-backed) ---
 
-    const costCenter = this.costCenters.get(costCenterId);
-    if (costCenter) {
-      costCenter.currentSpend += amount;
-      this.costCenters.set(costCenterId, costCenter);
-    }
-
-    const employee = Array.from(this.corporateEmployees.values()).find(
-      (e) => e.id === employeeId || e.employeeId === employeeId,
-    );
-    if (employee) {
-      employee.currentMonthSpent += amount;
-      this.corporateEmployees.set(employee.id, employee);
-    }
-  }
-
-  // --- Monthly Consolidated Invoicing ---
-
-  generateMonthlyInvoice(
+  async generateMonthlyInvoice(
     corporateAccountId: string,
     billingMonth: string,
-  ): CorporateInvoice {
-    const account = this.getAccount(corporateAccountId);
-    const invoiceNumber = `INV-${billingMonth.replace('-', '')}-${account.companyName.substring(0, 3).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`;
+  ): Promise<CorporateInvoice> {
+    const account = await this.getAccount(corporateAccountId);
+    const costCenters = await this.listCostCenters(corporateAccountId);
 
-    const costCenters = this.listCostCenters(corporateAccountId);
     const breakdown = costCenters.map((cc) => ({
       costCenterCode: cc.code,
       costCenterName: cc.name,
-      tripsCount: Math.max(1, Math.round(cc.currentSpend / 650)),
-      subtotal: cc.currentSpend,
+      tripsCount: cc.currentSpend > 0 ? Math.max(1, Math.round(cc.currentSpend / 650)) : 0,
+      subtotal: Number(cc.currentSpend || 0),
     }));
 
     const subtotal = breakdown.reduce((sum, line) => sum + line.subtotal, 0);
-    const vatRatePercent = 16; // KRA 16% VAT standard
-    const vatAmount = Math.round(subtotal * 0.16);
+    const vatRatePercent = 16;
+    const vatAmount = Math.round(subtotal * (vatRatePercent / 100));
     const totalAmount = subtotal + vatAmount;
 
     const now = new Date();
     const daysToAdd = account.paymentTerms === 'NET_60' ? 60 : 30;
     const dueDate = new Date(now.getTime() + daysToAdd * 24 * 60 * 60 * 1000);
+    const prefix = account.companyName.replace(/[^A-Za-z0-9]/g, '').substring(0, 4).toUpperCase() || 'CORP';
+    const invoiceNumber = `INV-${billingMonth.replace('-', '')}-${prefix}-${Math.floor(100 + Math.random() * 900)}`;
 
-    const invoice: CorporateInvoice = {
-      id: `inv_${Date.now()}`,
-      invoiceNumber,
-      corporateAccountId,
-      companyName: account.companyName,
-      kraPin: account.kraPin,
-      billingMonth,
-      totalTrips: breakdown.reduce((sum, line) => sum + line.tripsCount, 0),
-      subtotal,
-      vatRatePercent,
-      vatAmount,
-      totalAmount,
-      costCenterBreakdown: breakdown,
-      status: 'ISSUED',
-      issuedAt: now,
-      dueDate,
-    };
+    const row = await this.prisma.corporateInvoice.create({
+      data: {
+        invoiceNumber,
+        corporateAccountId,
+        companyName: account.companyName,
+        kraPin: account.kraPin,
+        billingMonth,
+        totalTrips: breakdown.reduce((sum, line) => sum + line.tripsCount, 0),
+        subtotal,
+        vatRatePercent,
+        vatAmount,
+        totalAmount,
+        costCenterBreakdown: breakdown as any,
+        status: 'ISSUED',
+        issuedAt: now,
+        dueDate,
+      },
+    });
 
-    this.invoices.set(invoice.id, invoice);
     this.logger.log(`Issued consolidated invoice ${invoiceNumber} for ${account.companyName}: KES ${totalAmount}`);
-    return invoice;
+    return this.mapInvoice(row);
   }
 
-  listInvoices(corporateAccountId: string): CorporateInvoice[] {
-    return Array.from(this.invoices.values()).filter(
-      (inv) => inv.corporateAccountId === corporateAccountId,
-    );
+  async listInvoices(corporateAccountId: string): Promise<CorporateInvoice[]> {
+    const rows = await this.prisma.corporateInvoice.findMany({
+      where: { corporateAccountId },
+      orderBy: { issuedAt: 'desc' },
+    });
+    return rows.map((r: any) => this.mapInvoice(r));
   }
 
-  recordInvoicePayment(invoiceId: string, paymentRef: string): CorporateInvoice {
-    const inv = this.invoices.get(invoiceId);
-    if (!inv) throw new NotFoundException(`Invoice ${invoiceId} not found`);
+  async recordInvoicePayment(invoiceId: string, paymentRef: string): Promise<CorporateInvoice> {
+    const existing = await this.prisma.corporateInvoice.findUnique({ where: { id: invoiceId } });
+    if (!existing) throw new NotFoundException(`Invoice ${invoiceId} not found`);
 
-    inv.status = 'PAID';
-    inv.paidAt = new Date();
-    inv.paymentReference = paymentRef;
-    this.invoices.set(invoiceId, inv);
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const paid = await tx.corporateInvoice.update({
+        where: { id: invoiceId },
+        data: {
+          status: 'PAID',
+          paidAt: new Date(),
+          paymentRef,
+        },
+      });
 
-    // Reset credit on corporate account
-    const account = this.corporateAccounts.get(inv.corporateAccountId);
-    if (account) {
-      account.creditUsed = Math.max(0, account.creditUsed - inv.subtotal);
-      if (account.status === 'CREDIT_HOLD') {
-        account.status = 'ACTIVE';
+      if (existing.status !== 'PAID' && existing.subtotal > 0) {
+        const acct = await tx.corporateAccount.findUnique({ where: { id: existing.corporateAccountId } });
+        if (acct) {
+          await tx.corporateAccount.update({
+            where: { id: existing.corporateAccountId },
+            data: { creditUsed: Math.max(0, Number(acct.creditUsed || 0) - Number(existing.subtotal || 0)) },
+          });
+        }
       }
-      this.corporateAccounts.set(account.id, account);
-    }
 
-    return inv;
+      return paid;
+    });
+
+    return this.mapInvoice(updated);
   }
 }

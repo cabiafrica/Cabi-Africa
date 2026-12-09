@@ -3,7 +3,7 @@ import { PrismaModule } from '@cabi/backend/database';
 import { JwtModule } from '@nestjs/jwt';
 import { 
   MockPaymentProvider, 
-  MockStorageProvider,
+  LocalDiskStorageProvider,
   ProductionSmsProvider,
   ProductionEmailProvider,
   RateLimitMiddleware
@@ -36,7 +36,7 @@ function resolveJwtSecret(): string {
     UserService,
     { provide: 'SmsProvider', useClass: ProductionSmsProvider },
     { provide: 'PaymentProvider', useClass: MockPaymentProvider },
-    { provide: 'StorageProvider', useClass: MockStorageProvider },
+    { provide: 'StorageProvider', useClass: LocalDiskStorageProvider },
     { provide: 'EmailProvider', useClass: ProductionEmailProvider },
   ],
   exports: [UserService],

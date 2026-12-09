@@ -58,7 +58,7 @@ interface Claim {
   reviewedAt?: string;
   benefit: { name: string; iconEmoji: string; category: string };
   vehicle: { plateNumber: string; make: string; model: string };
-  driver: { user: { firstName: string; lastName: string; phone?: string } };
+  driver: { user: { fullName?: string; firstName?: string; lastName?: string; phone?: string } };
 }
 
 export const BenefitClaimsPage: React.FC = () => {
@@ -249,7 +249,7 @@ export const BenefitClaimsPage: React.FC = () => {
                         <Box display="flex" alignItems="center" gap={1}>
                           <DriverIcon sx={{ color: '#FFD700', fontSize: 18 }} />
                           <Typography variant="body2" sx={{ color: 'white', fontWeight: 700 }}>
-                            {c.driver?.user?.firstName || ''} {c.driver?.user?.lastName || 'Authorized Operator'}
+                            {c.driver?.user?.fullName || [c.driver?.user?.firstName, c.driver?.user?.lastName].filter(Boolean).join(' ') || 'Authorized Operator'}
                             {c.driver?.user?.phone && <span style={{ opacity: 0.6, fontWeight: 400 }}> ({c.driver.user.phone})</span>}
                           </Typography>
                         </Box>

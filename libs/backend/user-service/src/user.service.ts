@@ -421,16 +421,23 @@ export class UserService {
       police_clearance: 'POLICE_CLEARANCE',
       national_id: 'ID_FRONT',
       psv_badge: 'PSV_BADGE',
+      profile_photo: 'PROFILE_PHOTO',
+      driverPhoto: 'PROFILE_PHOTO',
     };
     const safeStorageFolder = crypto.createHash('sha256').update(String(normalizedEmail || normalizedPhone)).digest('hex').slice(0, 16);
     const documentsData = [];
+    let uploadedProfilePhotoUrl: string | undefined;
     if (files) {
       for (const [key, rawFile] of Object.entries(files)) {
         const file = Array.isArray(rawFile) ? rawFile[0] : rawFile;
         if (!file) continue;
         const { url } = await this.storageProvider.uploadFile(file, `drivers/${safeStorageFolder}/${key}`);
+        const mappedType = documentTypeMap[key] || key.toUpperCase();
+        if (mappedType === 'PROFILE_PHOTO') {
+          uploadedProfilePhotoUrl = url;
+        }
         documentsData.push({
-          type: documentTypeMap[key] || key.toUpperCase(),
+          type: mappedType,
           url,
           status: 'PENDING'
         });
@@ -452,6 +459,7 @@ export class UserService {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           status: 'PENDING' as any,
           referralCode: `CABI-D-${Math.random().toString(36).substring(7).toUpperCase()}`,
+          ...(uploadedProfilePhotoUrl ? { passportPhotoUrl: uploadedProfilePhotoUrl } : {}),
           phoneOtpCode: otpCode,
           phoneOtpExpires: otpExpires,
           forgotEmailOtp: otpCode,

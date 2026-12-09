@@ -247,9 +247,9 @@ describe('Phase 1 Corporate Ride Guardrails & Tenant Isolation', () => {
     const controller = new CorporateController(corpService);
 
     const corpAdminReq = { user: { id: 'u-admin-1', role: 'CORPORATE_ADMIN', orgId: 'org-own' } };
-    expect(() => controller.listAccounts(corpAdminReq)).toThrow(ForbiddenException);
-    expect(() => controller.listInvoices('org-rival', corpAdminReq)).toThrow(ForbiddenException);
-    expect(() => controller.payInvoice('inv-1', { paymentReference: 'FAKE' }, corpAdminReq)).toThrow(ForbiddenException);
+    await expect(controller.listAccounts(corpAdminReq)).rejects.toThrow(ForbiddenException);
+    await expect(controller.listInvoices('org-rival', corpAdminReq)).rejects.toThrow(ForbiddenException);
+    await expect(controller.payInvoice('inv-1', { paymentReference: 'FAKE' }, corpAdminReq)).rejects.toThrow(ForbiddenException);
 
     await expect(
       corpService.requestTripAuthorization({

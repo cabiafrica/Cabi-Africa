@@ -9,56 +9,57 @@ import {
 
 export class DriverService {
     async getPendingApplications(): Promise<DriverApplication[]> {
-        const res = await apiClient.get('/v1/driver-leads/pending');
-        return res.data.data;
+        const res = await apiClient.get('/admin/approvals/registrations');
+        const rows = Array.isArray(res.data?.data) ? res.data.data : Array.isArray(res.data) ? res.data : [];
+        return rows.map((d: any) => ({
+            ...d,
+            fullName: d.fullName || d.name || 'Applicant Driver',
+        }));
     }
 
     async getApplicationDetails(driverId: string): Promise<DriverApplicationDetails> {
-        let documents: any[] = [];
-        try {
-            const res = await apiClient.get(`/v1/documents/admin/drivers/${driverId}/documents`);
-            if (Array.isArray(res.data)) {
-                documents = res.data.map((d: any) => ({
-                    id: d.id,
-                    type: d.type,
-                    url: d.url,
-                }));
-            }
-        } catch {
-            documents = [];
-        }
-
-        let driverData: any = {};
-        try {
-            const driverRes = await apiClient.get(`/v1/driver-leads/${driverId}`);
-            driverData = driverRes.data || {};
-        } catch {
-            driverData = {};
-        }
+        const res = await apiClient.get(`/admin/approvals/registrations/${driverId}`);
+        const driverData = res.data?.data || res.data || {};
+        const documents = Array.isArray(driverData.documents)
+            ? driverData.documents.map((d: any) => ({
+                  id: d.id,
+                  type: d.type || d.name,
+                  url: d.url,
+              }))
+            : [];
 
         return {
             id: driverId,
             fullName: driverData.fullName || driverData.name || 'Applicant Driver',
             phone: driverData.phone || 'N/A',
             email: driverData.email || '',
-            status: driverData.status || 'PROSPECT',
+            status: driverData.status || 'PENDING',
             ...driverData,
-            vehicleDetails: driverData.vehicleDetails || {
-                make: driverData.vehicleMake || 'Not Specified',
-                model: driverData.vehicleModel || 'Pending Verification',
-                year: driverData.vehicleYear || new Date().getFullYear(),
-                licensePlate: driverData.licensePlate || 'PENDING'
-            },
-            documents
+            vehicleDetails: driverData.vehicle
+                ? {
+                      make: driverData.vehicle.make || 'Not Specified',
+                      model: driverData.vehicle.model || 'Pending Verification',
+                      year: driverData.vehicle.year || new Date().getFullYear(),
+                      licensePlate: driverData.vehicle.plateNumber || driverData.vehicle.plate || 'PENDING',
+                  }
+                : {
+                      make: 'Not Specified',
+                      model: 'Pending Verification',
+                      year: new Date().getFullYear(),
+                      licensePlate: 'PENDING',
+                  },
+            documents,
         };
     }
 
-    async approveApplication(driverId: string): Promise<void> {
-        await apiClient.post(`/v1/driver-leads/${driverId}/approve`);
+    async approveApplication(driverId: string, category = 'STANDARD'): Promise<void> {
+        await apiClient.post(`/admin/approvals/registrations/${driverId}/approve`, { category });
     }
 
     async requestCorrection(driverId: string, reasons: string[]): Promise<void> {
-        await apiClient.post(`/v1/driver-leads/${driverId}/reject`, { reasons });
+        await apiClient.post(`/admin/approvals/registrations/${driverId}/reject`, {
+            reason: Array.isArray(reasons) ? reasons.join('; ') : String(reasons || 'Correction required'),
+        });
     }
 
     async getBadges(): Promise<Badge[]> {
@@ -85,8 +86,9 @@ export class DriverService {
     }
 
     async getDriverApplicationsPaginated(page = 1, limit = 10): Promise<{ data: any[], total: number }> {
-        const res = await apiClient.get(`/v1/driver-leads/pending`, { params: { page, limit } });
-        return res.data;
+        const all = await this.getPendingApplications();
+        const start = (page - 1) * limit;
+        return { data: all.slice(start, start + limit), total: all.length };
     }
 
     async simulateDriverRegistrations(count: number): Promise<void> {

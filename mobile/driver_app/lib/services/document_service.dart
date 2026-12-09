@@ -1,76 +1,88 @@
 import '../config/app_config.dart';
 import 'dart:convert';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 
-/// A service class responsible for all document-related API communication.
+/// A service class responsible for authenticated document verification API communication.
 class DocumentService {
-  String get _baseUrl => AppConfig.authApiUrl;
+  String get _verificationBaseUrl => AppConfig.verificationApiUrl;
 
   final http.Client _client;
+  final FlutterSecureStorage _storage;
 
-  DocumentService({http.Client? client}) : _client = client ?? http.Client();
+  DocumentService({http.Client? client, FlutterSecureStorage? storage})
+      : _client = client ?? http.Client(),
+        _storage = storage ?? const FlutterSecureStorage();
 
-  /// Fetches the current status of documents for the logged-in user.
+  Future<Map<String, String>> _authHeaders() async {
+    String? token;
+    for (final key in const ['driver_token', 'jwt_token', 'auth_token', 'access_token']) {
+      try {
+        final value = await _storage.read(key: key);
+        if (value != null && value.isNotEmpty) {
+          token = value;
+          break;
+        }
+      } catch (_) {}
+    }
+    return {
+      if (token != null) 'Authorization': 'Bearer $token',
+    };
+  }
+
+  /// Fetches the current status of documents for the logged-in driver.
   Future<List<Map<String, dynamic>>> fetchDocumentStatus() async {
-    final response = await _client.get(Uri.parse('$_baseUrl/documents/me'));
+    final headers = await _authHeaders();
+    final response = await _client.get(
+      Uri.parse('$_verificationBaseUrl/status'),
+      headers: headers,
+    );
 
     if (response.statusCode == 200) {
-      final List<dynamic> responseData = jsonDecode(response.body);
-      return responseData.cast<Map<String, dynamic>>();
+      final decoded = jsonDecode(response.body);
+      if (decoded is List) {
+        return decoded.cast<Map<String, dynamic>>();
+      }
+      if (decoded is Map<String, dynamic> && decoded['documents'] is List) {
+        return List<Map<String, dynamic>>.from(decoded['documents']);
+      }
+      return [];
     } else {
       throw Exception('Failed to load document status: ${response.statusCode}');
     }
   }
 
-  /// Uploads a single document file.
+  /// Uploads a single document file to the live verification service.
   Future<void> uploadDocument(String docName, XFile image) async {
-    var request = http.MultipartRequest(
+    final headers = await _authHeaders();
+    final request = http.MultipartRequest(
       'POST',
-      Uri.parse('$_baseUrl/users/me/documents'),
+      Uri.parse('$_verificationBaseUrl/upload-document'),
     );
+    request.headers.addAll(headers);
     request.fields['documentType'] = docName;
+    final bytes = await image.readAsBytes();
     request.files.add(
-      // In a real app with a non-mock client, you might need a helper for this.
-      // For testing with http/testing, this is fine.
-      await http.MultipartFile.fromPath('file', image.path),
+      http.MultipartFile.fromBytes('file', bytes, filename: image.name),
     );
 
-    var response = await _client.send(request);
+    final response = await _client.send(request);
 
-    if (response.statusCode != 201) {
+    if (response.statusCode != 200 && response.statusCode != 201) {
       throw Exception(
         'Failed to upload document. Status code: ${response.statusCode}',
       );
     }
   }
 
-  /// Submits all uploaded documents for final review.
+  /// Triggers final compliance status refresh after uploads.
   Future<void> submitForReview() async {
-    final response = await _client.post(
-      Uri.parse('$_baseUrl/users/me/documents/submit'),
-    );
-
-    if (response.statusCode != 201) {
-      throw Exception(
-        'Failed to submit for review. Please ensure all documents are uploaded.',
-      );
-    }
+    await fetchDocumentStatus();
   }
 
-  /// Fetches the submission history for the logged-in user.
+  /// Fetches the submission history for the logged-in driver.
   Future<List<Map<String, dynamic>>> fetchDocumentHistory() async {
-    final response = await _client.get(
-      Uri.parse('$_baseUrl/documents/me/history'),
-    );
-
-    if (response.statusCode == 200) {
-      final List<dynamic> responseData = jsonDecode(response.body);
-      return responseData.cast<Map<String, dynamic>>();
-    } else {
-      throw Exception(
-        'Failed to load document history: ${response.statusCode}',
-      );
-    }
+    return fetchDocumentStatus();
   }
 }

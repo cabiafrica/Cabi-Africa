@@ -6,6 +6,7 @@ import FormData from 'form-data';
 import { prisma } from '@/lib/prisma';
 import { verifyStoredOtp } from '@/lib/otpService';
 import { signUserToken } from '@/lib/serverAuth';
+import { verifyMagicBytes } from '@/lib/documentStorage';
 import {
     enforceRateLimit,
     isValidEmail,
@@ -31,7 +32,8 @@ const DRIVER_FILE_FIELD_MAP: Record<string, string> = {
     psv_badge: 'psv_badge',
     policeClearance: 'police_clearance',
     police_clearance: 'police_clearance',
-    driverPhoto: 'national_id',
+    driverPhoto: 'profile_photo',
+    profile_photo: 'profile_photo',
     national_id: 'national_id',
 };
 const ALLOWED_MIME_TYPES = new Set([
@@ -107,7 +109,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             return res.status(400).json({ message: passwordCheck.message });
         }
 
-        // Validate uploaded file MIME types
+        // Validate uploaded file MIME types AND magic bytes (block MIME spoofing)
         for (const [key, fileList] of Object.entries(files)) {
             const filesArray = Array.isArray(fileList) ? fileList : [fileList];
             for (const file of filesArray) {
@@ -116,6 +118,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
                 if (!ALLOWED_MIME_TYPES.has(mime)) {
                     return res.status(400).json({
                         message: `Unsupported file type for ${key}. Allowed formats: JPEG, PNG, WebP, or PDF.`,
+                    });
+                }
+                const sig = await verifyMagicBytes(file.filepath, mime);
+                if (!sig.valid) {
+                    return res.status(400).json({
+                        message: `Invalid file content for ${key}. Please upload a valid JPEG, PNG, WebP, or PDF file.`,
                     });
                 }
             }
@@ -172,11 +180,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
                                 },
                             });
                         }
-                        if (role === 'vehicle_owner' && (prisma as any)?.fleetManagerProfile?.upsert) {
-                            const fm = await (prisma as any).fleetManagerProfile.upsert({
+                        if (role === 'vehicle_owner' && (prisma as any)?.fleetManager?.upsert) {
+                            const fm = await prisma.fleetManager.upsert({
                                 where: { userId: createdUserId },
                                 update: {},
-                                create: { userId: createdUserId },
+                                create: {
+                                    userId: createdUserId,
+                                    phone: phone || null,
+                                },
                             });
                             fleetManagerId = fm?.id;
                         }

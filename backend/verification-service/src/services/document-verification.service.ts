@@ -108,82 +108,137 @@ export class DocumentVerificationService {
         }
       }
 
-      // 2. Save file to disk with strict path sanitization
+      // 2. Save file to persistent private storage shared with user-portal (/data/uploads/driver-docs)
       const extMap: Record<string, string> = {
         'image/jpeg': 'jpg',
         'image/jpg': 'jpg',
         'image/png': 'png',
         'image/webp': 'webp',
+        'application/pdf': 'pdf',
       };
       const safeExt = extMap[file.mimetype] || 'jpg';
-      const safeUserId = String(userId).replace(/[^a-zA-Z0-9_-]/g, '');
-      const safeDocType = String(documentType).replace(/[^a-zA-Z0-9_-]/g, '');
-      const fileName = `${safeUserId}-${safeDocType}-${Date.now()}.${safeExt}`;
-      const resolvedUploadDir = path.resolve(this.uploadDir);
-      const filePath = path.resolve(resolvedUploadDir, fileName);
-      if (!filePath.startsWith(resolvedUploadDir + path.sep)) {
+      const safeOwnerPrefix = String(userId).replace(/[^a-zA-Z0-9-]/g, '').slice(0, 16) || 'anon';
+      const safeDocType = String(documentType).replace(/[^a-zA-Z0-9-]/g, '').slice(0, 24) || 'doc';
+      const fileName = `${safeOwnerPrefix}_${safeDocType}_${Date.now()}.${safeExt}`;
+      const baseUploadRoot = process.env.UPLOAD_STORAGE_DIR
+        ? path.resolve(process.env.UPLOAD_STORAGE_DIR.trim(), 'driver-docs')
+        : path.resolve(this.uploadDir, 'driver-docs');
+      await fs.mkdir(baseUploadRoot, { recursive: true });
+      const filePath = path.resolve(baseUploadRoot, fileName);
+      if (!filePath.startsWith(baseUploadRoot + path.sep)) {
         throw new Error('Invalid file path detected');
       }
       await fs.writeFile(filePath, file.buffer);
+      const documentPublicApiUrl = `/api/documents/driver-docs/${fileName}`;
 
-      // 3. Create/Update DocumentVerification in DB
-      const verification = await this.prisma.documentVerification.create({
-        data: {
-          userId,
-          documentType,
-          documentImageUrl: filePath,
-          extractedData: analysis.extractedFields as any,
-          status,
-          isValid: analysis.isValid,
-          confidenceScore: analysis.confidence,
-          verifiedAt:
-            status === VerificationStatus.VERIFIED ? new Date() : null,
-        },
-      });
+      // 3. Persist DocumentVerification only for valid VerificationDocumentType enum values
+      const rawDocType = String(documentType || '').toUpperCase();
+      const validVerificationTypes = new Set([
+        'NATIONAL_ID',
+        'PASSPORT',
+        'DRIVERS_LICENSE',
+        'PASSENGER_ID',
+        'PASSENGER_PASSPORT_PHOTO',
+        'PASSENGER_SELFIE',
+        'FINGERPRINT',
+      ]);
+      const mappedVerificationType = validVerificationTypes.has(rawDocType)
+        ? (rawDocType as VerificationDocumentType)
+        : rawDocType === 'LICENSE_FRONT'
+          ? VerificationDocumentType.DRIVERS_LICENSE
+          : rawDocType === 'ID_FRONT'
+            ? VerificationDocumentType.NATIONAL_ID
+            : null;
 
-      // 5. Special handling for Driver Registration
+      let verification: any = {
+        id: `doc_${Date.now()}`,
+        userId,
+        documentType: rawDocType,
+        documentImageUrl: documentPublicApiUrl,
+        extractedData: analysis.extractedFields as any,
+        status,
+        isValid: analysis.isValid,
+        confidenceScore: analysis.confidence,
+        verifiedAt: status === VerificationStatus.VERIFIED ? new Date() : null,
+      };
+
+      if (mappedVerificationType) {
+        verification = await this.prisma.documentVerification.create({
+          data: {
+            userId,
+            documentType: mappedVerificationType,
+            documentImageUrl: documentPublicApiUrl,
+            extractedData: analysis.extractedFields as any,
+            status,
+            isValid: analysis.isValid,
+            confidenceScore: analysis.confidence,
+            verifiedAt:
+              status === VerificationStatus.VERIFIED ? new Date() : null,
+          },
+        });
+      }
+
+      // 4. Sync driver compliance document row into Prisma `documents` for Admin Driver Approval review
       const driverProfile = await this.prisma.driverProfile.findUnique({
         where: { userId },
       });
 
+      const driverDocTypeMap: Record<string, string> = {
+        DRIVERS_LICENSE: 'LICENSE_FRONT',
+        LICENSE_FRONT: 'LICENSE_FRONT',
+        LICENSE_BACK: 'LICENSE_BACK',
+        NATIONAL_ID: 'ID_FRONT',
+        ID_FRONT: 'ID_FRONT',
+        ID_BACK: 'ID_BACK',
+        PROFILE_PHOTO: 'PROFILE_PHOTO',
+        PASSENGER_PASSPORT_PHOTO: 'PROFILE_PHOTO',
+        VEHICLE_LOGBOOK: 'VEHICLE_LOGBOOK',
+        VEHICLE_INSURANCE: 'VEHICLE_INSURANCE',
+        VEHICLE_INSPECTION: 'VEHICLE_INSPECTION',
+        POLICE_CLEARANCE: 'POLICE_CLEARANCE',
+        PSV_BADGE: 'PSV_BADGE',
+      };
+      const mappedDriverDocType = driverDocTypeMap[rawDocType];
+
+      if (driverProfile && mappedDriverDocType) {
+        await (this.prisma.document as any).create({
+          data: {
+            driverProfileId: driverProfile.id,
+            type: mappedDriverDocType,
+            url: documentPublicApiUrl,
+            status: status === VerificationStatus.FAILED ? 'REJECTED' : 'PENDING',
+            rejectionReason: rejectionReason || null,
+          },
+        });
+      }
+
+      // 5. Never allow single-document self-upload to self-activate a driver to UserStatus.ACTIVE.
+      // Keep pending drivers in PENDING for full compliance & admin approval; never reactivate SUSPENDED/REJECTED accounts.
       if (driverProfile) {
         const currentUser = await this.prisma.user.findUnique({
           where: { id: userId },
-          select: { status: true, isIdentityVerified: true },
+          select: { status: true, isIdentityVerified: true, phone: true, email: true },
         });
-        // Never allow self-upload to reactivate SUSPENDED or REJECTED accounts
         if (
           currentUser &&
           currentUser.status !== UserStatus.SUSPENDED &&
-          currentUser.status !== UserStatus.REJECTED
+          currentUser.status !== UserStatus.REJECTED &&
+          currentUser.status !== UserStatus.ACTIVE
         ) {
-          const userStatus: UserStatus =
-            status === VerificationStatus.FAILED
-              ? UserStatus.REJECTED
-              : status === VerificationStatus.VERIFIED
-              ? UserStatus.ACTIVE
-              : UserStatus.PENDING;
-
           await this.prisma.user.update({
             where: { id: userId },
             data: {
-              status: userStatus,
-              isIdentityVerified: status === VerificationStatus.VERIFIED,
+              status: UserStatus.PENDING,
             },
           });
 
-          if (userStatus === UserStatus.REJECTED) {
-            const user = await this.prisma.user.findUnique({
-              where: { id: userId },
-            });
-            if (user) {
-              await this.notificationService.notifyVerificationRejected(
-                userId,
-                user.phone || '',
-                user.email || '',
-                rejectionReason || 'AI analysis failed',
-              );
-            }
+          if (status === VerificationStatus.FAILED) {
+            await this.notificationService.notifyVerificationRejected(
+              userId,
+              currentUser.phone || '',
+              currentUser.email || '',
+              rejectionReason || 'Document validation failed. Please upload a clearer document.',
+            );
           }
         }
       }

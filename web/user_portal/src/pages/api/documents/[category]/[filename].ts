@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import fs from 'fs';
+import { prisma } from '@/lib/prisma';
 import { applyCorsHeaders, requireAuth } from '@/lib/serverAuth';
 import { enforceRateLimit } from '@/lib/registrationSecurity';
 import { resolveStoredDocumentPath, sanitizeOwnerPrefix } from '@/lib/documentStorage';
@@ -36,10 +37,76 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const callerRole = String(caller.role || '').toUpperCase();
     const isAdmin = callerRole === 'ADMIN' || callerRole === 'SUPER_ADMIN';
-    const callerPrefix = sanitizeOwnerPrefix(caller.sub || caller.id);
+    const callerUserId = String(caller.sub || caller.id || '').trim();
+    const callerPrefix = sanitizeOwnerPrefix(callerUserId);
 
-    // Ownership enforcement: non-admin users may only access documents they uploaded
-    if (!isAdmin && resolved.ownerPrefix !== callerPrefix) {
+    // Ownership & relation-based authorization
+    let isAuthorized = isAdmin || resolved.ownerPrefix === callerPrefix;
+
+    if (!isAuthorized && callerUserId) {
+        const docUrl = `/api/documents/${rawCategory}/${rawFilename}`;
+        try {
+            if (rawCategory === 'vehicles' && (prisma as any)?.vehicle?.findFirst) {
+                const vehicle = await prisma.vehicle.findFirst({
+                    where: {
+                        OR: [
+                            { insuranceCertificateUrl: docUrl },
+                            { logbookImageUrl: docUrl },
+                            { inspectionReportUrl: docUrl },
+                            { frontPhotoUrl: docUrl },
+                            { backPhotoUrl: docUrl },
+                            { sidePhotoUrl: docUrl },
+                        ],
+                    },
+                    include: {
+                        driver_profiles: { select: { userId: true } },
+                        fleetManager: { select: { userId: true } },
+                        vehicleDrivers: {
+                            where: { isActive: true },
+                            include: { driver: { select: { userId: true } } },
+                        },
+                    },
+                });
+                if (vehicle) {
+                    isAuthorized =
+                        vehicle.fleetManager?.userId === callerUserId ||
+                        vehicle.driver_profiles?.userId === callerUserId ||
+                        (vehicle.vehicleDrivers || []).some((vd: any) => vd.driver?.userId === callerUserId);
+                }
+            } else if (rawCategory === 'claims' && (prisma as any)?.vehicleBenefitClaim?.findFirst) {
+                const claim: any = await (prisma.vehicleBenefitClaim as any).findFirst({
+                    where: { evidenceUrl: docUrl },
+                    include: {
+                        driver: { select: { userId: true } },
+                        vehicle: {
+                            include: {
+                                fleetManager: { select: { userId: true } },
+                                driver_profiles: { select: { userId: true } },
+                            },
+                        },
+                    },
+                });
+                if (claim) {
+                    isAuthorized =
+                        claim.driver?.userId === callerUserId ||
+                        claim.vehicle?.fleetManager?.userId === callerUserId ||
+                        claim.vehicle?.driver_profiles?.userId === callerUserId;
+                }
+            } else if (rawCategory === 'driver-docs' && (prisma as any)?.document?.findFirst) {
+                const docRecord = await prisma.document.findFirst({
+                    where: { url: docUrl },
+                    include: { driverProfile: { select: { userId: true } } },
+                });
+                if (docRecord?.driverProfile?.userId === callerUserId) {
+                    isAuthorized = true;
+                }
+            }
+        } catch {
+            // Fall through to deny if relation lookup fails
+        }
+    }
+
+    if (!isAuthorized) {
         return res.status(403).json({
             success: false,
             message: 'Forbidden: you are not authorized to view this document.',

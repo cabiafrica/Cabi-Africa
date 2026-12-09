@@ -14,12 +14,14 @@ interface DriverDocument {
 }
 
 interface VehicleInfo {
-  make: string;
-  model: string;
-  plate: string;
-  aiVerified: boolean;
+  make?: string;
+  model?: string;
+  plate?: string;
+  plateNumber?: string;
+  aiVerified?: boolean;
   serviceCategory?: string;
-  allowCoDriver: boolean;
+  type?: string;
+  allowCoDriver?: boolean;
 }
 
 interface DriverRegistration {
@@ -27,12 +29,19 @@ interface DriverRegistration {
   name: string;
   email: string;
   phone: string;
-  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'MANUAL_REVIEW';
+  status: 'PENDING' | 'PROSPECT' | 'APPROVED' | 'ACTIVE' | 'REJECTED' | 'MANUAL_REVIEW';
   overallAiScore: number;
-  documents: DriverDocument[];
-  vehicle: VehicleInfo;
+  documents?: DriverDocument[];
+  vehicle?: VehicleInfo | null;
   appliedAt: string;
 }
+
+const SERVICE_CATEGORY_OPTIONS: Array<{ value: 'STANDARD' | 'PREMIUM' | 'XL' | 'BODA'; label: string }> = [
+  { value: 'STANDARD', label: 'Standard (CabiGo)' },
+  { value: 'PREMIUM', label: 'Premium (Executive Suite)' },
+  { value: 'XL', label: 'XL (Diplomatic / Group Van)' },
+  { value: 'BODA', label: 'Boda (Boda Boda / Courier)' },
+];
 
 export const DriverApprovalDashboard: React.FC = () => {
   const [registrations, setRegistrations] = useState<DriverRegistration[]>([]);
@@ -43,8 +52,30 @@ export const DriverApprovalDashboard: React.FC = () => {
   const [showApproveModal, setShowApproveModal] = useState(false);
   const [rejectionReason, setRejectionReason] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('');
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const [searchTerm, setSearchTerm] = useState('');
+
+  const handleSelectDriver = async (driver: DriverRegistration) => {
+    setActionError(null);
+    setSelectedDriver(driver);
+    try {
+      const res = await apiClient.get(`/admin/approvals/registrations/${driver.id}`);
+      const detail = res.data?.data || res.data;
+      if (detail && detail.id) {
+        setSelectedDriver({
+          ...driver,
+          ...detail,
+          overallAiScore: detail.aiScore ?? detail.overallAiScore ?? driver.overallAiScore,
+          documents: Array.isArray(detail.documents) ? detail.documents : driver.documents || [],
+          vehicle: detail.vehicle ?? driver.vehicle ?? null,
+        });
+      }
+    } catch (err) {
+      console.error('Failed to load driver details:', err);
+    }
+  };
 
   useEffect(() => {
     const fetchApps = async () => {
@@ -75,43 +106,59 @@ export const DriverApprovalDashboard: React.FC = () => {
 
   const handleApproveSubmit = async () => {
     if (!selectedDriver || !selectedCategory) return;
+    setSubmitting(true);
+    setActionError(null);
     try {
       await apiClient.post(`/admin/approvals/registrations/${selectedDriver.id}/approve`, {
-        serviceCategory: selectedCategory,
+        category: selectedCategory,
       });
-    } catch (err) {
-      console.error('Approval API warning:', err);
+      setRegistrations(prev => prev.map(d =>
+        d.id === selectedDriver.id
+          ? { ...d, status: 'APPROVED', vehicle: d.vehicle ? { ...d.vehicle, serviceCategory: selectedCategory, type: selectedCategory } : null }
+          : d
+      ));
+      setShowApproveModal(false);
+      setSelectedDriver(null);
+      setSelectedCategory('');
+    } catch (err: any) {
+      console.error('Approval API error:', err);
+      setActionError(err?.response?.data?.message || err?.message || 'Failed to approve driver registration.');
+    } finally {
+      setSubmitting(false);
     }
-    setRegistrations(prev => prev.map(d => 
-      d.id === selectedDriver.id ? { ...d, status: 'APPROVED', vehicle: { ...d.vehicle, serviceCategory: selectedCategory } } : d
-    ));
-    setShowApproveModal(false);
-    setSelectedDriver(null);
-    setSelectedCategory('');
   };
 
   const handleRejectSubmit = async () => {
     if (!selectedDriver || !rejectionReason.trim()) return;
+    setSubmitting(true);
+    setActionError(null);
     try {
       await apiClient.post(`/admin/approvals/registrations/${selectedDriver.id}/reject`, {
         reason: rejectionReason.trim(),
       });
-    } catch (err) {
-      console.error('Rejection API warning:', err);
+      setRegistrations(prev => prev.map(d =>
+        d.id === selectedDriver.id ? { ...d, status: 'REJECTED' } : d
+      ));
+      setShowRejectModal(false);
+      setSelectedDriver(null);
+      setRejectionReason('');
+    } catch (err: any) {
+      console.error('Rejection API error:', err);
+      setActionError(err?.response?.data?.message || err?.message || 'Failed to reject driver registration.');
+    } finally {
+      setSubmitting(false);
     }
-    setRegistrations(prev => prev.map(d => 
-      d.id === selectedDriver.id ? { ...d, status: 'REJECTED' } : d
-    ));
-    setShowRejectModal(false);
-    setSelectedDriver(null);
-    setRejectionReason('');
   };
 
-  const filteredRegistrations = registrations.filter(d => 
-    d.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    d.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    d.vehicle.plate.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const filteredRegistrations = registrations.filter(d => {
+    const q = searchTerm.toLowerCase();
+    const plate = (d.vehicle?.plateNumber || d.vehicle?.plate || '').toLowerCase();
+    return (
+      (d.name || '').toLowerCase().includes(q) ||
+      (d.id || '').toLowerCase().includes(q) ||
+      plate.includes(q)
+    );
+  });
 
   return (
     <div className="space-y-4">
@@ -143,7 +190,7 @@ export const DriverApprovalDashboard: React.FC = () => {
             {filteredRegistrations.map((driver) => (
               <div
                 key={driver.id}
-                onClick={() => setSelectedDriver(driver)}
+                onClick={() => handleSelectDriver(driver)}
                 className={`p-4 border-b border-white/[0.04] cursor-pointer transition-colors ${selectedDriver?.id === driver.id ? 'bg-amber-500/10 border-l-4 border-l-amber-500' : 'hover:bg-white/[0.03] border-l-4 border-l-transparent'}`}
               >
                 <div className="flex justify-between items-start mb-2">
@@ -190,11 +237,22 @@ export const DriverApprovalDashboard: React.FC = () => {
                 </div>
               </div>
 
+              {actionError && (
+                <div className="bg-rose-500/10 border border-rose-500/30 text-rose-300 px-4 py-3 rounded-[3px] text-xs font-medium">
+                  {actionError}
+                </div>
+              )}
+
               {/* Documents Grid */}
               <div>
                 <h3 className="text-sm font-bold text-white mb-3">Identity & Verification Documents</h3>
+                {(selectedDriver.documents || []).length === 0 ? (
+                  <div className="bg-[#131722] rounded-[3px] p-5 border border-white/10 text-slate-400 text-xs">
+                    No compliance documents uploaded yet for this applicant.
+                  </div>
+                ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {selectedDriver.documents.map((doc, idx) => (
+                  {(selectedDriver.documents || []).map((doc, idx) => (
                     <div key={idx} className="bg-[#131722] rounded-[3px] overflow-hidden shadow-sm border border-white/10">
                       <button
                         type="button"
@@ -228,16 +286,20 @@ export const DriverApprovalDashboard: React.FC = () => {
                     </div>
                   ))}
                 </div>
+                )}
               </div>
 
               {/* Vehicle Info */}
               <div>
                 <h3 className="text-sm font-bold text-white mb-3">Vehicle Details</h3>
+                {selectedDriver.vehicle ? (
                 <div className="bg-[#131722] rounded-[3px] p-5 shadow-sm border border-white/10 flex items-center justify-between">
                   <div>
-                    <h4 className="text-base font-bold text-white">{selectedDriver.vehicle.make} {selectedDriver.vehicle.model}</h4>
+                    <h4 className="text-base font-bold text-white">{selectedDriver.vehicle.make || 'Unspecified'} {selectedDriver.vehicle.model || ''}</h4>
                     <div className="flex items-center gap-2.5 mt-2">
-                      <span className="font-mono bg-[#0a0a0a] border border-white/10 px-2.5 py-0.5 rounded-[3px] text-amber-400 font-bold tracking-widest text-xs">{selectedDriver.vehicle.plate}</span>
+                      <span className="font-mono bg-[#0a0a0a] border border-white/10 px-2.5 py-0.5 rounded-[3px] text-amber-400 font-bold tracking-widest text-xs">
+                        {selectedDriver.vehicle.plateNumber || selectedDriver.vehicle.plate || 'UNASSIGNED'}
+                      </span>
                       {selectedDriver.vehicle.allowCoDriver && (
                         <span className="bg-amber-500/10 text-amber-400 border border-amber-500/20 px-2 py-0.5 rounded-[3px] text-[10px] font-bold">CO-DRIVER ALLOWED</span>
                       )}
@@ -250,6 +312,11 @@ export const DriverApprovalDashboard: React.FC = () => {
                       : <span className="text-rose-400 font-bold text-xs flex items-center gap-1 justify-end"><FaTimesCircle /> Failed/Pending</span>}
                   </div>
                 </div>
+                ) : (
+                <div className="bg-[#131722] rounded-[3px] p-5 border border-white/10 text-slate-400 text-xs">
+                  No vehicle linked yet. Driver can still be approved and assigned to a fleet vehicle later.
+                </div>
+                )}
               </div>
 
               {/* Action Bar */}
@@ -290,10 +357,10 @@ export const DriverApprovalDashboard: React.FC = () => {
             </p>
             
             <div className="space-y-3 mb-8">
-              {['Standard', 'PSV (Matatu)', 'Premium', 'Boda Boda', 'Delivery'].map(cat => (
-                <label key={cat} className={`flex items-center p-3.5 border rounded-xl cursor-pointer transition-colors ${selectedCategory === cat ? 'bg-amber-500/10 border-amber-500 text-white' : 'border-white/10 hover:bg-white/[0.03] text-slate-300'}`}>
-                  <input type="radio" name="category" value={cat} checked={selectedCategory === cat} onChange={() => setSelectedCategory(cat)} className="h-4 w-4 text-amber-500 accent-amber-500" />
-                  <span className="ml-3 font-semibold text-sm">{cat}</span>
+              {SERVICE_CATEGORY_OPTIONS.map(cat => (
+                <label key={cat.value} className={`flex items-center p-3.5 border rounded-xl cursor-pointer transition-colors ${selectedCategory === cat.value ? 'bg-amber-500/10 border-amber-500 text-white' : 'border-white/10 hover:bg-white/[0.03] text-slate-300'}`}>
+                  <input type="radio" name="category" value={cat.value} checked={selectedCategory === cat.value} onChange={() => setSelectedCategory(cat.value)} className="h-4 w-4 text-amber-500 accent-amber-500" />
+                  <span className="ml-3 font-semibold text-sm">{cat.label}</span>
                 </label>
               ))}
             </div>
@@ -302,10 +369,10 @@ export const DriverApprovalDashboard: React.FC = () => {
               <button onClick={() => setShowApproveModal(false)} className="px-5 py-2.5 bg-white/[0.05] hover:bg-white/[0.1] text-slate-300 font-semibold rounded-xl flex-1 text-sm transition-colors">Cancel</button>
               <button 
                 onClick={handleApproveSubmit} 
-                disabled={!selectedCategory}
+                disabled={!selectedCategory || submitting}
                 className="px-5 py-2.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-bold rounded-xl flex-1 text-sm disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-md shadow-amber-500/20"
               >
-                Confirm Approval
+                {submitting ? 'Approving...' : 'Confirm Approval'}
               </button>
             </div>
           </div>

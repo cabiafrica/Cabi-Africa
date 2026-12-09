@@ -3,12 +3,14 @@ import path from 'path';
 import crypto from 'crypto';
 import type formidable from 'formidable';
 
-export type DocumentCategory = 'driver-docs' | 'vehicles' | 'claims';
+export type DocumentCategory = 'driver-docs' | 'vehicles' | 'claims' | 'orgs' | 'profiles';
 
 export const ALLOWED_DOCUMENT_CATEGORIES = new Set<DocumentCategory>([
     'driver-docs',
     'vehicles',
     'claims',
+    'orgs',
+    'profiles',
 ]);
 
 export const MIME_TO_EXT: Record<string, string> = {

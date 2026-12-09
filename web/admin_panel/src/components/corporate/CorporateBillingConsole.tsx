@@ -39,107 +39,124 @@ interface CompanyProfile {
   invoices: CorporateInvoice[];
 }
 
-const COMPANY_DATASETS: Record<string, CompanyProfile> = {
-  cabi_hq: {
-    id: 'cabi_hq',
-    name: 'Cabi Africa Global Ltd',
-    kraPin: 'P051283921X',
-    address: 'Delta Corner Tower, Westlands, Nairobi',
-    overQuotaCount: 0,
-    costCenters: [
-      { id: 'cc_ops', name: 'Operations & Field Patrol', code: 'OPS-101', monthlyBudget: 250000, currentSpent: 168400, employeeCount: 42 },
-      { id: 'cc_sales', name: 'Sales & Business Development', code: 'SLS-204', monthlyBudget: 180000, currentSpent: 165000, employeeCount: 28 },
-      { id: 'cc_exec', name: 'Executive & Board Travel', code: 'EXE-001', monthlyBudget: 300000, currentSpent: 84200, employeeCount: 8 },
-      { id: 'cc_tech', name: 'Engineering & Infrastructure', code: 'ENG-309', monthlyBudget: 150000, currentSpent: 42100, employeeCount: 19 },
-    ],
-    invoices: [
-      { id: 'inv_2026_11', invoiceNumber: 'INV-2026-11-CORP-CABI', companyName: 'Cabi Africa Global Ltd', billingPeriod: 'November 2026', subtotal: 459700, vatRate: 0.16, vatAmount: 73552, totalPayable: 533252, status: 'PENDING_APPROVAL', issuedAt: '2026-11-01', dueDate: '2026-11-30' },
-      { id: 'inv_2026_10', invoiceNumber: 'INV-2026-10-CORP-CABI', companyName: 'Cabi Africa Global Ltd', billingPeriod: 'October 2026', subtotal: 412500, vatRate: 0.16, vatAmount: 66000, totalPayable: 478500, status: 'PAID', issuedAt: '2026-10-01', dueDate: '2026-10-31' },
-      { id: 'inv_2026_09', invoiceNumber: 'INV-2026-09-CORP-CABI', companyName: 'Cabi Africa Global Ltd', billingPeriod: 'September 2026', subtotal: 388000, vatRate: 0.16, vatAmount: 62080, totalPayable: 450080, status: 'PAID', issuedAt: '2026-09-01', dueDate: '2026-09-30' },
-    ],
-  },
-  safaricom: {
-    id: 'safaricom',
-    name: 'Safaricom PLC',
-    kraPin: 'P051100234Q',
-    address: 'Safaricom House, Waiyaki Way, Nairobi',
-    overQuotaCount: 2,
-    costCenters: [
-      { id: 'sf_net', name: 'Network Rollout & Fiber Ops', code: 'NET-410', monthlyBudget: 650000, currentSpent: 598000, employeeCount: 112 },
-      { id: 'sf_mpesa', name: 'M-Pesa Enterprise Sales', code: 'MPS-205', monthlyBudget: 420000, currentSpent: 318500, employeeCount: 64 },
-      { id: 'sf_corp', name: 'Corporate Affairs & Legal', code: 'COR-102', monthlyBudget: 280000, currentSpent: 144000, employeeCount: 22 },
-      { id: 'sf_care', name: 'Customer Experience Night Shift', code: 'CXN-880', monthlyBudget: 500000, currentSpent: 462000, employeeCount: 95 },
-    ],
-    invoices: [
-      { id: 'inv_sf_11', invoiceNumber: 'INV-2026-11-CORP-SCOM', companyName: 'Safaricom PLC', billingPeriod: 'November 2026', subtotal: 1522500, vatRate: 0.16, vatAmount: 243600, totalPayable: 1766100, status: 'PENDING_APPROVAL', issuedAt: '2026-11-01', dueDate: '2026-12-05' },
-      { id: 'inv_sf_10', invoiceNumber: 'INV-2026-10-CORP-SCOM', companyName: 'Safaricom PLC', billingPeriod: 'October 2026', subtotal: 1410000, vatRate: 0.16, vatAmount: 225600, totalPayable: 1635600, status: 'PAID', issuedAt: '2026-10-01', dueDate: '2026-11-05' },
-    ],
-  },
-  equity_bank: {
-    id: 'equity_bank',
-    name: 'Equity Group Holdings',
-    kraPin: 'P051188901M',
-    address: 'Equity Centre, Hospital Road, Upper Hill, Nairobi',
-    overQuotaCount: 1,
-    costCenters: [
-      { id: 'eq_branch', name: 'Branch Relationship Managers', code: 'BRM-301', monthlyBudget: 380000, currentSpent: 312000, employeeCount: 58 },
-      { id: 'eq_audit', name: 'Internal Risk & Compliance Audit', code: 'AUD-119', monthlyBudget: 220000, currentSpent: 154500, employeeCount: 19 },
-      { id: 'eq_exec', name: 'Group Executive Transit', code: 'GEX-001', monthlyBudget: 350000, currentSpent: 201000, employeeCount: 12 },
-    ],
-    invoices: [
-      { id: 'inv_eq_11', invoiceNumber: 'INV-2026-11-CORP-EQTY', companyName: 'Equity Group Holdings', billingPeriod: 'November 2026', subtotal: 667500, vatRate: 0.16, vatAmount: 106800, totalPayable: 774300, status: 'PENDING_APPROVAL', issuedAt: '2026-11-01', dueDate: '2026-12-01' },
-      { id: 'inv_eq_10', invoiceNumber: 'INV-2026-10-CORP-EQTY', companyName: 'Equity Group Holdings', billingPeriod: 'October 2026', subtotal: 624000, vatRate: 0.16, vatAmount: 99840, totalPayable: 723840, status: 'PAID', issuedAt: '2026-10-01', dueDate: '2026-11-01' },
-    ],
-  },
-  kplc: {
-    id: 'kplc',
-    name: 'Kenya Power & Lighting Co.',
-    kraPin: 'P000591224K',
-    address: 'Stima Plaza, Kolobot Road, Parklands, Nairobi',
-    overQuotaCount: 0,
-    costCenters: [
-      { id: 'kp_grid', name: 'Grid Telemetry & Substation Ops', code: 'GRD-501', monthlyBudget: 320000, currentSpent: 245000, employeeCount: 47 },
-      { id: 'kp_eng', name: 'Regional Dispatch Engineers', code: 'RDE-212', monthlyBudget: 260000, currentSpent: 189000, employeeCount: 34 },
-    ],
-    invoices: [
-      { id: 'inv_kp_11', invoiceNumber: 'INV-2026-11-CORP-KPLC', companyName: 'Kenya Power & Lighting Co.', billingPeriod: 'November 2026', subtotal: 434000, vatRate: 0.16, vatAmount: 69440, totalPayable: 503440, status: 'PENDING_APPROVAL', issuedAt: '2026-11-01', dueDate: '2026-12-10' },
-      { id: 'inv_kp_10', invoiceNumber: 'INV-2026-10-CORP-KPLC', companyName: 'Kenya Power & Lighting Co.', billingPeriod: 'October 2026', subtotal: 405000, vatRate: 0.16, vatAmount: 64800, totalPayable: 469800, status: 'PAID', issuedAt: '2026-10-01', dueDate: '2026-11-10' },
-    ],
-  },
+const EMPTY_COMPANY: CompanyProfile = {
+  id: '',
+  name: 'No Corporate Account Selected',
+  kraPin: '—',
+  address: 'Nairobi, Kenya',
+  overQuotaCount: 0,
+  costCenters: [],
+  invoices: [],
 };
 
 export const CorporateBillingConsole: React.FC = () => {
-  const [selectedCompanyId, setSelectedCompanyId] = useState<string>('cabi_hq');
-  const [companyStore, setCompanyStore] = useState<Record<string, CompanyProfile>>(COMPANY_DATASETS);
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string>('');
+  const [companyList, setCompanyList] = useState<Array<{ id: string; name: string }>>([]);
+  const [companyStore, setCompanyStore] = useState<Record<string, CompanyProfile>>({});
   const [activeInvoicePreview, setActiveInvoicePreview] = useState<CorporateInvoice | null>(null);
   const [editingCenterId, setEditingCenterId] = useState<string | null>(null);
   const [budgetInputStr, setBudgetInputStr] = useState<string>('');
   const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState<boolean>(false);
 
-  const currentCompany = companyStore[selectedCompanyId] || companyStore.cabi_hq;
+  const currentCompany = companyStore[selectedCompanyId] || EMPTY_COMPANY;
   const costCenters = currentCompany.costCenters;
   const invoices = currentCompany.invoices;
 
+  const loadCompanyDetails = async (accountId: string, baseProfile?: Partial<CompanyProfile>) => {
+    if (!accountId) return;
+    setSyncing(true);
+    setErrorMessage(null);
+    try {
+      const [acctRes, ccRes, invRes] = await Promise.all([
+        dispatchApiClient.get(`/corporate/accounts/${accountId}`),
+        dispatchApiClient.get(`/corporate/cost-centers/${accountId}`),
+        dispatchApiClient.get(`/corporate/invoices/${accountId}`),
+      ]);
+
+      const acc = acctRes.data?.account || {};
+      const rawCenters = Array.isArray(ccRes.data?.costCenters) ? ccRes.data.costCenters : [];
+      const rawInvoices = Array.isArray(invRes.data?.invoices) ? invRes.data.invoices : [];
+
+      const mappedCenters: CostCenter[] = rawCenters.map((c: any) => ({
+        id: c.id,
+        name: c.name,
+        code: c.code,
+        monthlyBudget: Number(c.monthlyBudget ?? c.allocatedBudget ?? 0),
+        currentSpent: Number(c.currentSpend ?? c.currentSpent ?? 0),
+        employeeCount: Number(c.employeeCount ?? 0),
+      }));
+
+      const mappedInvoices: CorporateInvoice[] = rawInvoices.map((inv: any) => ({
+        id: inv.id,
+        invoiceNumber: inv.invoiceNumber,
+        companyName: inv.companyName || acc.companyName || baseProfile?.name || 'Corporate Client',
+        billingPeriod: inv.billingMonth || inv.billingPeriod || 'Current Period',
+        subtotal: Number(inv.subtotal || 0),
+        vatRate: Number(inv.vatRatePercent ?? 16) / 100,
+        vatAmount: Number(inv.vatAmount || 0),
+        totalPayable: Number(inv.totalAmount ?? inv.totalPayable ?? 0),
+        status: inv.status === 'PAID' ? 'PAID' : inv.status === 'OVERDUE' ? 'OVERDUE' : 'PENDING_APPROVAL',
+        issuedAt: inv.issuedAt ? new Date(inv.issuedAt).toISOString().slice(0, 10) : '',
+        dueDate: inv.dueDate ? new Date(inv.dueDate).toISOString().slice(0, 10) : '',
+      }));
+
+      const overQuotaCount = mappedCenters.filter((c) => c.monthlyBudget > 0 && c.currentSpent > c.monthlyBudget).length;
+
+      setCompanyStore((prev) => ({
+        ...prev,
+        [accountId]: {
+          id: accountId,
+          name: acc.companyName || baseProfile?.name || 'Corporate Client',
+          kraPin: acc.kraPin || '—',
+          address: acc.billingContactEmail || 'Nairobi, Kenya',
+          overQuotaCount,
+          costCenters: mappedCenters,
+          invoices: mappedInvoices,
+        },
+      }));
+    } catch (err: any) {
+      setErrorMessage(err?.response?.data?.message || err?.message || 'Failed to sync corporate billing ledger.');
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   useEffect(() => {
     let active = true;
-    const syncRemote = async () => {
+    const loadAccounts = async () => {
+      setSyncing(true);
+      setErrorMessage(null);
       try {
-        const res = await dispatchApiClient.get(`/corporate/invoices/monthly?companyId=${selectedCompanyId}`);
-        if (active && res.data && Array.isArray(res.data) && res.data.length > 0) {
-          setCompanyStore(prev => ({
-            ...prev,
-            [selectedCompanyId]: {
-              ...prev[selectedCompanyId],
-              invoices: res.data,
-            },
-          }));
+        const res = await dispatchApiClient.get('/corporate/accounts');
+        const rows = Array.isArray(res.data?.accounts) ? res.data.accounts : [];
+        if (!active) return;
+        const list = rows.map((a: any) => ({ id: a.id, name: a.companyName }));
+        setCompanyList(list);
+        if (list.length > 0) {
+          const initialId = list[0].id;
+          setSelectedCompanyId(initialId);
+          await loadCompanyDetails(initialId, { name: list[0].name });
         }
-      } catch {
-        // Keep seeded per-company dataset intact
+      } catch (err: any) {
+        if (active) {
+          setErrorMessage(err?.response?.data?.message || 'Failed to load corporate accounts from dispatch service.');
+        }
+      } finally {
+        if (active) setSyncing(false);
       }
     };
-    syncRemote();
-    return () => { active = false; };
+    loadAccounts();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (selectedCompanyId) {
+      loadCompanyDetails(selectedCompanyId);
+    }
   }, [selectedCompanyId]);
 
   const totalBudget = costCenters.reduce((acc, c) => acc + c.monthlyBudget, 0);
@@ -150,39 +167,52 @@ export const CorporateBillingConsole: React.FC = () => {
     .filter(i => i.status === 'PENDING_APPROVAL' || i.status === 'OVERDUE')
     .reduce((acc, i) => acc + i.vatAmount, 0);
 
-  const handleMarkInvoicePaid = (invoiceId: string) => {
-    setCompanyStore(prev => ({
-      ...prev,
-      [selectedCompanyId]: {
-        ...prev[selectedCompanyId],
-        invoices: prev[selectedCompanyId].invoices.map(inv =>
-          inv.id === invoiceId ? { ...inv, status: 'PAID' } : inv
-        ),
-      },
-    }));
-    if (activeInvoicePreview?.id === invoiceId) {
-      setActiveInvoicePreview(prev => prev ? { ...prev, status: 'PAID' } : null);
+  const handleMarkInvoicePaid = async (invoiceId: string) => {
+    setErrorMessage(null);
+    try {
+      await dispatchApiClient.post(`/corporate/invoices/${invoiceId}/pay`, {
+        paymentReference: `ADMIN_EFT_${Date.now()}`,
+      });
+      await loadCompanyDetails(selectedCompanyId);
+      if (activeInvoicePreview?.id === invoiceId) {
+        setActiveInvoicePreview(prev => prev ? { ...prev, status: 'PAID' } : null);
+      }
+      setActionMessage(`Invoice marked as PAID and persisted to ${currentCompany.name} ledger.`);
+      setTimeout(() => setActionMessage(null), 3500);
+    } catch (err: any) {
+      setErrorMessage(err?.response?.data?.message || 'Failed to mark invoice as paid.');
     }
-    setActionMessage(`Invoice marked as PAID and reconciled to ${currentCompany.name} ledger.`);
-    setTimeout(() => setActionMessage(null), 3500);
   };
 
-  const handleSaveBudgetCap = (centerId: string) => {
+  const handleGenerateInvoice = async () => {
+    if (!selectedCompanyId) return;
+    setErrorMessage(null);
+    try {
+      const month = new Date().toISOString().slice(0, 7);
+      await dispatchApiClient.post(`/corporate/invoices/${selectedCompanyId}/generate`, { billingMonth: month });
+      await loadCompanyDetails(selectedCompanyId);
+      setActionMessage(`Issued consolidated tax invoice for ${currentCompany.name} (${month}).`);
+      setTimeout(() => setActionMessage(null), 3500);
+    } catch (err: any) {
+      setErrorMessage(err?.response?.data?.message || 'Failed to generate monthly invoice.');
+    }
+  };
+
+  const handleSaveBudgetCap = async (centerId: string) => {
     const newBudget = parseInt(budgetInputStr.replace(/[^0-9]/g, ''), 10);
     if (!newBudget || newBudget <= 0) return;
-
-    setCompanyStore(prev => ({
-      ...prev,
-      [selectedCompanyId]: {
-        ...prev[selectedCompanyId],
-        costCenters: prev[selectedCompanyId].costCenters.map(cc =>
-          cc.id === centerId ? { ...cc, monthlyBudget: newBudget } : cc
-        ),
-      },
-    }));
-    setEditingCenterId(null);
-    setActionMessage(`Updated monthly quota cap to KES ${newBudget.toLocaleString()}.`);
-    setTimeout(() => setActionMessage(null), 3000);
+    setErrorMessage(null);
+    try {
+      await dispatchApiClient.patch(`/corporate/cost-centers/${centerId}/budget`, {
+        monthlyBudget: newBudget,
+      });
+      setEditingCenterId(null);
+      await loadCompanyDetails(selectedCompanyId);
+      setActionMessage(`Persisted monthly quota cap of KES ${newBudget.toLocaleString()}.`);
+      setTimeout(() => setActionMessage(null), 3000);
+    } catch (err: any) {
+      setErrorMessage(err?.response?.data?.message || 'Failed to update cost center monthly budget.');
+    }
   };
 
   const handleExportCsv = () => {
@@ -204,7 +234,7 @@ export const CorporateBillingConsole: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `corporate-billing-${selectedCompanyId}-${Date.now()}.csv`;
+    a.download = `corporate-billing-${selectedCompanyId || 'all'}-${Date.now()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -235,11 +265,25 @@ export const CorporateBillingConsole: React.FC = () => {
               }}
               className="px-3 py-1.5 text-xs font-semibold rounded-[3px] bg-[#0a0a0a] border border-white/10 text-white focus:outline-none focus:ring-1 focus:ring-amber-500"
             >
-              <option value="cabi_hq">Cabi Africa Global Ltd</option>
-              <option value="safaricom">Safaricom PLC</option>
-              <option value="equity_bank">Equity Group Holdings</option>
-              <option value="kplc">Kenya Power & Lighting Co.</option>
+              {companyList.length === 0 ? (
+                <option value="">No corporate accounts yet</option>
+              ) : (
+                companyList.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))
+              )}
             </select>
+
+            <button
+              onClick={handleGenerateInvoice}
+              disabled={!selectedCompanyId || syncing}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 rounded-[3px] transition-colors disabled:opacity-50"
+            >
+              <Receipt className="w-3.5 h-3.5" />
+              Issue Invoice
+            </button>
 
             <button
               onClick={handleExportCsv}
@@ -250,17 +294,27 @@ export const CorporateBillingConsole: React.FC = () => {
             </button>
 
             <button
-              onClick={() => {
-                setActionMessage(`Synced real-time cost-center telemetry for ${currentCompany.name}.`);
-                setTimeout(() => setActionMessage(null), 3500);
-              }}
-              className="px-3.5 py-1.5 text-xs font-semibold bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black rounded-[3px] transition-all shadow-sm shadow-amber-500/20 whitespace-nowrap shrink-0 active:scale-95"
+              onClick={() => loadCompanyDetails(selectedCompanyId)}
+              disabled={!selectedCompanyId || syncing}
+              className="px-3.5 py-1.5 text-xs font-semibold bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black rounded-[3px] transition-all shadow-sm shadow-amber-500/20 whitespace-nowrap shrink-0 active:scale-95 disabled:opacity-50"
             >
-              Sync Ledger
+              {syncing ? 'Syncing...' : 'Sync Ledger'}
             </button>
           </div>
         }
       />
+
+      {errorMessage && (
+        <div className="p-3.5 bg-rose-950/40 border border-rose-800/80 rounded-[4px] text-rose-300 text-xs flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-400" />
+            <span>{errorMessage}</span>
+          </div>
+          <button onClick={() => setErrorMessage(null)} className="text-rose-400 hover:text-white">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {actionMessage && (
         <div className="p-3.5 bg-emerald-950/40 border border-emerald-800/80 rounded-[4px] text-emerald-300 text-xs flex items-center justify-between">

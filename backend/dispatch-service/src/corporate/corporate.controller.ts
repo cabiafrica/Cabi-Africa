@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Post,
+  Patch,
   Body,
   Param,
   Req,
@@ -115,21 +116,35 @@ export class CorporateController {
   // --- Corporate Accounts ---
 
   @Get('accounts')
-  listAccounts(@Req() req: any) {
+  async listAccounts(@Req() req: any) {
     this.assertPlatformAdmin(req);
     return {
       success: true,
-      accounts: this.corporateService.listAccounts(),
+      accounts: await this.corporateService.listAccounts(),
+    };
+  }
+
+  @Get('accounts/user/:userId')
+  async getAccountsForUser(@Param('userId') userId: string, @Req() req: any) {
+    const caller = this.assertAuthenticated(req);
+    const callerId = String(caller.id || caller.sub || '');
+    if (!this.isPlatformAdminUser(caller) && callerId !== userId) {
+      throw new ForbiddenException('Access denied: you can only inspect your own corporate memberships.');
+    }
+    const accounts = await this.corporateService.getAccountsForUser(userId);
+    return {
+      success: true,
+      accounts,
     };
   }
 
   @Post('accounts')
-  createAccount(@Req() req: any, @Body() body: Partial<CorporateAccount>) {
+  async createAccount(@Req() req: any, @Body() body: Partial<CorporateAccount>) {
     this.assertPlatformAdmin(req);
     if (!body?.companyName) {
       throw new BadRequestException('companyName is required');
     }
-    const account = this.corporateService.createAccount(body);
+    const account = await this.corporateService.createAccount(body);
     return {
       success: true,
       account,
@@ -138,10 +153,12 @@ export class CorporateController {
   }
 
   @Get('accounts/:id')
-  getAccount(@Req() req: any, @Param('id') id: string) {
+  async getAccount(@Req() req: any, @Param('id') id: string) {
     this.assertAccountAccess(req, id);
-    const account = this.corporateService.getAccount(id);
-    const costCenters = this.corporateService.listCostCenters(id);
+    const [account, costCenters] = await Promise.all([
+      this.corporateService.getAccount(id),
+      this.corporateService.listCostCenters(id),
+    ]);
     return {
       success: true,
       account,
@@ -153,12 +170,12 @@ export class CorporateController {
   // --- Cost Centers ---
 
   @Post('cost-centers')
-  createCostCenter(@Req() req: any, @Body() body: Partial<CostCenter>) {
+  async createCostCenter(@Req() req: any, @Body() body: Partial<CostCenter>) {
     if (!body?.corporateAccountId) {
       throw new BadRequestException('corporateAccountId is required');
     }
     this.assertCorporateAccountAdmin(req, body.corporateAccountId);
-    const cc = this.corporateService.createCostCenter(body);
+    const cc = await this.corporateService.createCostCenter(body);
     return {
       success: true,
       costCenter: cc,
@@ -166,23 +183,39 @@ export class CorporateController {
   }
 
   @Get('cost-centers/:accountId')
-  listCostCenters(@Req() req: any, @Param('accountId') accountId: string) {
+  async listCostCenters(@Req() req: any, @Param('accountId') accountId: string) {
     this.assertAccountAccess(req, accountId);
     return {
       success: true,
-      costCenters: this.corporateService.listCostCenters(accountId),
+      costCenters: await this.corporateService.listCostCenters(accountId),
+    };
+  }
+
+  @Patch('cost-centers/:id/budget')
+  async updateCostCenterBudget(
+    @Param('id') id: string,
+    @Body() body: { monthlyBudget: number },
+    @Req() req: any,
+  ) {
+    const existing = await this.corporateService.getCostCenterById(id);
+    this.assertCorporateAccountAdmin(req, existing.corporateAccountId);
+    const costCenter = await this.corporateService.updateCostCenterBudget(id, Number(body?.monthlyBudget));
+    return {
+      success: true,
+      costCenter,
+      message: 'Cost center monthly budget updated successfully.',
     };
   }
 
   // --- Employee Enrolment ---
 
   @Post('employees')
-  enrolEmployee(@Req() req: any, @Body() body: Partial<CorporateEmployee>) {
+  async enrolEmployee(@Req() req: any, @Body() body: Partial<CorporateEmployee>) {
     if (!body?.corporateAccountId) {
       throw new BadRequestException('corporateAccountId is required');
     }
     this.assertCorporateAccountAdmin(req, body.corporateAccountId);
-    const emp = this.corporateService.enrolEmployee(body);
+    const emp = await this.corporateService.enrolEmployee(body);
     return {
       success: true,
       employee: emp,
@@ -265,14 +298,14 @@ export class CorporateController {
   // --- Monthly Consolidated Invoices ---
 
   @Post('invoices/:accountId/generate')
-  generateInvoice(
+  async generateInvoice(
     @Param('accountId') accountId: string,
     @Body() body: { billingMonth?: string },
     @Req() req: any,
   ) {
     this.assertCorporateAccountAdmin(req, accountId);
     const month = body?.billingMonth || new Date().toISOString().substring(0, 7);
-    const invoice = this.corporateService.generateMonthlyInvoice(accountId, month);
+    const invoice = await this.corporateService.generateMonthlyInvoice(accountId, month);
     return {
       success: true,
       invoice,
@@ -281,22 +314,22 @@ export class CorporateController {
   }
 
   @Get('invoices/:accountId')
-  listInvoices(@Param('accountId') accountId: string, @Req() req: any) {
+  async listInvoices(@Param('accountId') accountId: string, @Req() req: any) {
     this.assertCorporateAccountAdmin(req, accountId);
     return {
       success: true,
-      invoices: this.corporateService.listInvoices(accountId),
+      invoices: await this.corporateService.listInvoices(accountId),
     };
   }
 
   @Post('invoices/:invoiceId/pay')
-  payInvoice(
+  async payInvoice(
     @Param('invoiceId') invoiceId: string,
     @Body() body: { paymentReference: string },
     @Req() req: any,
   ) {
     this.assertPlatformAdmin(req);
-    const invoice = this.corporateService.recordInvoicePayment(
+    const invoice = await this.corporateService.recordInvoicePayment(
       invoiceId,
       body?.paymentReference || `EFT_${Date.now()}`,
     );

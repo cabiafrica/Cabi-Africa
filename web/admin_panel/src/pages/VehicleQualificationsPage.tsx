@@ -34,8 +34,9 @@ import {
   Refresh as RefreshIcon
 } from '@mui/icons-material';
 import axios from 'axios';
+import { getAdminAuthToken, getUserPortalApiUrl } from '../utils/documentViewer';
 
-const USER_PORTAL_API = import.meta.env.VITE_API_URL || '/api';
+const USER_PORTAL_API = getUserPortalApiUrl();
 
 const GOLD_GRADIENT = 'linear-gradient(135deg, #FFD700 0%, #B8860B 100%)';
 const GLASS_BG = 'rgba(15, 23, 42, 0.7)';
@@ -110,22 +111,25 @@ export const VehicleQualificationsPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
+  const authConfig = () => {
+    const token = getAdminAuthToken();
+    return token ? { headers: { Authorization: `Bearer ${token}` } } : {};
+  };
+
   const fetchData = async () => {
     setLoading(true);
     setError(null);
     try {
       const [qualRes, benRes] = await Promise.all([
-        axios.get(`${USER_PORTAL_API}/vehicles/qualifications`),
-        axios.get(`${USER_PORTAL_API}/vehicles/benefits`)
+        axios.get(`${USER_PORTAL_API}/vehicles/qualifications`, authConfig()),
+        axios.get(`${USER_PORTAL_API}/vehicles/benefits`, authConfig())
       ]);
       const quals = qualRes.data.qualifications || [];
       const bens = benRes.data.benefits || [];
-      setQualifications(quals.length > 0 ? quals : DEMO_QUALIFICATIONS);
-      setAvailableBenefits(bens.length > 0 ? bens : DEMO_BENEFITS);
+      setQualifications(quals);
+      setAvailableBenefits(bens);
     } catch (err: any) {
-      console.warn('Backend unavailable, using demo qualifications data:', err);
-      setQualifications(DEMO_QUALIFICATIONS);
-      setAvailableBenefits(DEMO_BENEFITS);
+      setError(err?.response?.data?.message || 'Failed to load vehicle qualifications.');
     } finally {
       setLoading(false);
     }
@@ -177,7 +181,7 @@ export const VehicleQualificationsPage: React.FC = () => {
           rewardLabel,
           rewardIconEmoji,
           requiredBenefitIds: selectedBenefitIds
-        });
+        }, authConfig());
         setSuccessMessage('Qualification updated successfully.');
       } else {
         await axios.post(`${USER_PORTAL_API}/vehicles/qualifications`, {
@@ -186,7 +190,7 @@ export const VehicleQualificationsPage: React.FC = () => {
           rewardLabel,
           rewardIconEmoji,
           requiredBenefitIds: selectedBenefitIds
-        });
+        }, authConfig());
         setSuccessMessage('New qualification created successfully.');
       }
       setOpenModal(false);
@@ -203,11 +207,11 @@ export const VehicleQualificationsPage: React.FC = () => {
     setError(null);
     setSuccessMessage(null);
     try {
-      await axios.delete(`${USER_PORTAL_API}/vehicles/qualifications/${id}`);
+      await axios.delete(`${USER_PORTAL_API}/vehicles/qualifications/${id}`, authConfig());
       setSuccessMessage('Qualification deactivated successfully.');
       fetchData();
     } catch (err: any) {
-      setError('Failed to delete qualification.');
+      setError(err?.response?.data?.message || 'Failed to delete qualification.');
     }
   };
 

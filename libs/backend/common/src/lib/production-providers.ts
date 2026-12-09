@@ -1,6 +1,9 @@
-import { Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import * as fs from 'fs';
+import * as path from 'path';
+import * as crypto from 'crypto';
 import * as nodemailer from 'nodemailer';
-import { SmsProvider, EmailProvider } from './interfaces';
+import { SmsProvider, EmailProvider, StorageProvider } from './interfaces';
 
 export class ProductionSmsProvider implements SmsProvider {
   private readonly logger = new Logger(ProductionSmsProvider.name);
@@ -160,5 +163,117 @@ export class ProductionEmailProvider implements EmailProvider {
       this.logger.warn(`📧 [Email Dispatch Warning] To: ${to} failed: ${err.message}`);
       return { success: false, error: err.message, messageId: `err_${Date.now()}` };
     }
+  }
+}
+
+const STORAGE_MIME_TO_EXT: Record<string, string> = {
+  'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'application/pdf': '.pdf',
+};
+
+function validateBufferSignature(buffer: Buffer, ext: string): boolean {
+  if (!buffer || buffer.length < 4) return false;
+  if (ext === '.jpg') return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  if (ext === '.png') {
+    return (
+      buffer.length >= 8 &&
+      buffer[0] === 0x89 &&
+      buffer[1] === 0x50 &&
+      buffer[2] === 0x4e &&
+      buffer[3] === 0x47 &&
+      buffer[4] === 0x0d &&
+      buffer[5] === 0x0a &&
+      buffer[6] === 0x1a &&
+      buffer[7] === 0x0a
+    );
+  }
+  if (ext === '.webp') {
+    return (
+      buffer.length >= 12 &&
+      buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+    );
+  }
+  if (ext === '.pdf') {
+    return buffer.length >= 5 && buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+  }
+  return false;
+}
+
+/**
+ * Persistent local/Docker-volume storage provider backed by UPLOAD_STORAGE_DIR (default /data/uploads in Docker).
+ * Writes files into private category folders served exclusively through the authenticated `/api/documents/:category/:filename` route.
+ */
+@Injectable()
+export class LocalDiskStorageProvider implements StorageProvider {
+  private readonly logger = new Logger(LocalDiskStorageProvider.name);
+
+  private getStorageRoot(): string {
+    if (process.env.UPLOAD_STORAGE_DIR && process.env.UPLOAD_STORAGE_DIR.trim()) {
+      return path.resolve(process.env.UPLOAD_STORAGE_DIR.trim());
+    }
+    return path.resolve(process.cwd(), 'data', 'uploads');
+  }
+
+  private resolveCategory(logicalPath: string): 'driver-docs' | 'vehicles' | 'claims' | 'orgs' | 'profiles' {
+    const firstSegment = String(logicalPath || '').split('/').filter(Boolean)[0]?.toLowerCase() || '';
+    if (firstSegment === 'vehicles') return 'vehicles';
+    if (firstSegment === 'claims') return 'claims';
+    if (firstSegment === 'orgs') return 'orgs';
+    if (firstSegment === 'profiles') return 'profiles';
+    return 'driver-docs';
+  }
+
+  async uploadFile(file: any, logicalPath: string): Promise<{ url: string }> {
+    const mime = String(file?.mimetype || '').toLowerCase();
+    const ext = STORAGE_MIME_TO_EXT[mime];
+    if (!ext) {
+      throw new Error(`Unsupported file MIME type: ${mime || 'unknown'}`);
+    }
+
+    let fileBuffer: Buffer | null = null;
+    if (Buffer.isBuffer(file?.buffer)) {
+      fileBuffer = file.buffer;
+    } else if (typeof file?.path === 'string' && file.path) {
+      fileBuffer = await fs.promises.readFile(file.path);
+    } else if (typeof file?.filepath === 'string' && file.filepath) {
+      fileBuffer = await fs.promises.readFile(file.filepath);
+    }
+
+    if (!fileBuffer || !validateBufferSignature(fileBuffer, ext)) {
+      throw new Error('Uploaded file failed magic-byte signature validation.');
+    }
+
+    const segments = String(logicalPath || '').split('/').filter(Boolean);
+    const category = this.resolveCategory(logicalPath);
+    const ownerPrefix = (segments[1] || 'anon').replace(/[^a-zA-Z0-9-]/g, '').slice(0, 16) || 'anon';
+    const docType = (segments[2] || 'doc').replace(/[^a-zA-Z0-9-]/g, '').slice(0, 24) || 'doc';
+
+    const storageDir = path.join(this.getStorageRoot(), category);
+    await fs.promises.mkdir(storageDir, { recursive: true });
+
+    const filename = `${ownerPrefix}_${docType}_${Date.now()}_${crypto.randomUUID().slice(0, 8)}${ext}`;
+    const diskPath = path.resolve(storageDir, filename);
+    if (!diskPath.startsWith(path.resolve(storageDir) + path.sep)) {
+      throw new Error('Invalid storage path detected.');
+    }
+
+    await fs.promises.writeFile(diskPath, fileBuffer);
+    const url = `/api/documents/${category}/${filename}`;
+    this.logger.log(`[LocalDiskStorage] Saved ${url} (${fileBuffer.length} bytes)`);
+    return { url };
+  }
+
+  async deleteFile(url: string): Promise<void> {
+    const match = String(url || '').match(/^\/api\/documents\/([a-z-]+)\/([a-zA-Z0-9._-]+)$/);
+    if (!match) return;
+    const [, category, filename] = match;
+    const categoryDir = path.resolve(this.getStorageRoot(), category);
+    const diskPath = path.resolve(categoryDir, filename);
+    if (!diskPath.startsWith(categoryDir + path.sep)) return;
+    await fs.promises.unlink(diskPath).catch(() => {});
   }
 }

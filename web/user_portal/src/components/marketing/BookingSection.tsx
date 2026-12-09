@@ -209,6 +209,38 @@ export default function BookingSection() {
     const [recipientName, setRecipientName] = useState('');
     const [recipientPhone, setRecipientPhone] = useState('');
     const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'WALLET' | 'CORPORATE'>('CASH');
+    const [corporateProfile, setCorporateProfile] = useState<any>(null);
+    const [corporateLoading, setCorporateLoading] = useState(false);
+
+    useEffect(() => {
+        if (paymentMethod !== 'CORPORATE') return;
+        const token =
+            typeof window !== 'undefined'
+                ? localStorage.getItem('authToken') || localStorage.getItem('token') || localStorage.getItem('cabi_token')
+                : null;
+        if (!token) {
+            setCorporateProfile({ enrolled: false, unauthenticated: true });
+            return;
+        }
+        let cancelled = false;
+        setCorporateLoading(true);
+        fetch('/api/corporate/my-account', {
+            headers: { Authorization: `Bearer ${token}` },
+        })
+            .then((r) => r.json())
+            .then((data) => {
+                if (!cancelled) setCorporateProfile(data);
+            })
+            .catch(() => {
+                if (!cancelled) setCorporateProfile({ enrolled: false, error: true });
+            })
+            .finally(() => {
+                if (!cancelled) setCorporateLoading(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [paymentMethod, user?.id]);
 
     useEffect(() => {
         setMounted(true);
@@ -1172,6 +1204,49 @@ export default function BookingSection() {
                                             </button>
                                         ))}
                                     </div>
+
+                                    {paymentMethod === 'CORPORATE' && (
+                                        <div className="mt-2 p-3 rounded-[3px] border text-xs space-y-1 bg-slate-50 dark:bg-white/5 border-amber-500/30">
+                                            {corporateLoading ? (
+                                                <div className="text-neutral-400">Checking corporate travel policy &amp; wallet...</div>
+                                            ) : corporateProfile?.enrolled && corporateProfile?.account ? (
+                                                <>
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <span className="font-bold text-amber-500">
+                                                            {corporateProfile.account.companyName}
+                                                        </span>
+                                                        <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+                                                            {corporateProfile.employee?.costCenter?.code || 'ACTIVE'}
+                                                        </span>
+                                                    </div>
+                                                    <div className="text-[11px] text-neutral-400">
+                                                        Available Budget (incl. overdraft):{' '}
+                                                        <span className="font-bold text-white">
+                                                            KES {Number(corporateProfile.wallet?.availableFunds || 0).toLocaleString()}
+                                                        </span>
+                                                        {corporateProfile.policy?.maxFarePerTrip
+                                                            ? ` • Trip cap KES ${Number(corporateProfile.policy.maxFarePerTrip).toLocaleString()}`
+                                                            : ''}
+                                                    </div>
+                                                    {(corporateProfile.liveChecks?.outsideAllowedHours ||
+                                                        corporateProfile.liveChecks?.outsideAllowedDay) && (
+                                                        <div className="text-[11px] text-amber-400 font-semibold pt-0.5">
+                                                            ⚠ Outside approved policy window ({corporateProfile.policy?.allowedHoursStart || '06:00'}–{corporateProfile.policy?.allowedHoursEnd || '21:30'} EAT).{' '}
+                                                            {corporateProfile.policy?.graceWithJustification
+                                                                ? 'Option C Grace enabled: this ride will be flagged for admin audit.'
+                                                                : 'Strict policy active: this booking will be blocked.'}
+                                                        </div>
+                                                    )}
+                                                </>
+                                            ) : (
+                                                <div className="text-amber-400 font-medium">
+                                                    {corporateProfile?.unauthenticated
+                                                        ? 'Sign in with your enrolled corporate account to bill rides to your company, or choose Cash/Wallet.'
+                                                        : 'Your account is not enrolled in an active corporate travel profile yet. Accept your company invite or choose Cash/Wallet.'}
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
 
                                 {bookingError && (

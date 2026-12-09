@@ -156,7 +156,7 @@ class _DocumentSubmissionScreenState
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'Direct NTSA TIMS & eCitizen validation &bull; Approvals in < 3 seconds',
+                          'Direct NTSA TIMS & eCitizen validation • Approvals in < 3 seconds',
                           style: TextStyle(
                             color: Colors.white.withValues(alpha: 0.8),
                             fontSize: 11,
@@ -219,7 +219,7 @@ class _DocumentSubmissionScreenState
               ),
               label: Text(
                 _isAllApproved
-                    ? 'ACTIVATION COMPLETE &bull; READY TO DRIVE'
+                    ? 'ACTIVATION COMPLETE • READY TO DRIVE'
                     : 'VERIFY ALL CREDENTIALS TO ACTIVATE',
                 style: TextStyle(
                   fontSize: 13,

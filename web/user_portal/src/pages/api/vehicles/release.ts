@@ -24,7 +24,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             where: vehicleId
                 ? { id: String(vehicleId) }
                 : { plateNumber: { equals: String(plateNumber).trim(), mode: 'insensitive' } },
-            include: { driver_profiles: { select: { userId: true } } },
+            include: {
+                driver_profiles: { select: { userId: true } },
+                fleetManager: { select: { userId: true } },
+            },
         });
 
         if (!vehicle) {
@@ -34,7 +37,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const callerId = String(caller.sub || caller.id);
         const isAdmin = ['ADMIN', 'SUPER_ADMIN'].includes(String(caller.role || '').toUpperCase());
         const isOwner =
-            vehicle.fleetManagerId === callerId || vehicle.driver_profiles?.userId === callerId;
+            vehicle.fleetManager?.userId === callerId ||
+            vehicle.fleetManagerId === callerId ||
+            vehicle.driver_profiles?.userId === callerId;
         if (!isAdmin && !isOwner) {
             return res.status(403).json({ message: 'Forbidden: Only the vehicle owner or an administrator can release this vehicle.' });
         }

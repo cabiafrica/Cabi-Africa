@@ -81,7 +81,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const taxiTier = (getValue('taxiTier') || 'STANDARD').toUpperCase();
         const vehicleCategory = getValue('vehicleCategory') || 'Sedan';
         const isPsvCab = getValue('isPsvCab') !== 'false';
-        const validType = ['STANDARD', 'COMFORT', 'PREMIUM', 'XL', 'BODA'].includes(taxiTier) ? taxiTier : 'STANDARD';
+        const normalizedTaxiTier = taxiTier === 'COMFORT' || taxiTier === 'LITE' ? 'STANDARD' : taxiTier;
+        const validType = ['STANDARD', 'PREMIUM', 'XL', 'BODA'].includes(normalizedTaxiTier) ? normalizedTaxiTier : 'STANDARD';
 
         if (!make || !model || !yearRaw || !licensePlate) {
             return res.status(400).json({ message: 'Missing required vehicle fields (make, model, year, licensePlate).' });
@@ -129,17 +130,53 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             }
         }
 
-        // Resolve driverProfile strictly from authenticated caller (unless ADMIN/SUPER_ADMIN)
+        // Resolve driverProfile and fleetManager strictly from authenticated caller (unless ADMIN/SUPER_ADMIN)
+        const callerId = String(caller.sub || caller.id || '').trim();
         const callerRole = (caller.role || '').toUpperCase();
         const isAdmin = callerRole === 'ADMIN' || callerRole === 'SUPER_ADMIN';
         let driverProfileId = isAdmin ? getValue('driverProfileId') : undefined;
+        let fleetManagerId = isAdmin ? getValue('fleetManagerId') : undefined;
+        let assignSecondaryDriverProfileId: string | undefined;
 
-        if (!driverProfileId) {
-            const callerUser = await prisma.user.findUnique({
-                where: { id: caller.sub || caller.id || '' },
-                include: { driverProfile: true },
+        const [callerUser, callerFleetManager] = callerId
+            ? await Promise.all([
+                  prisma.user.findUnique({
+                      where: { id: callerId },
+                      include: {
+                          driverProfile: { include: { vehicles: { select: { id: true } } } },
+                      },
+                  }),
+                  prisma.fleetManager
+                      .findUnique({ where: { userId: callerId }, select: { id: true } })
+                      .catch(() => null),
+              ])
+            : [null, null];
+
+        if (!driverProfileId && callerUser?.driverProfile?.id) {
+            // Vehicle.driverProfileId is 1-to-1 unique; if driver already owns a primary vehicle, register additional vehicles under FleetManager + VehicleDriver
+            if (callerUser.driverProfile.vehicles) {
+                assignSecondaryDriverProfileId = callerUser.driverProfile.id;
+            } else {
+                driverProfileId = callerUser.driverProfile.id;
+            }
+        }
+
+        if (!fleetManagerId && callerFleetManager?.id) {
+            fleetManagerId = callerFleetManager.id;
+        }
+
+        // Ensure vehicle owners / fleet managers / multi-car drivers always get a valid FleetManager owner link (never orphan a vehicle!)
+        if (!driverProfileId && !fleetManagerId && callerId && (prisma as any)?.fleetManager?.upsert) {
+            const fm = await prisma.fleetManager.upsert({
+                where: { userId: callerId },
+                update: {},
+                create: {
+                    userId: callerId,
+                    companyName: ownerName || callerUser?.fullName || null,
+                    phone: ownerPhone || callerUser?.phone || null,
+                },
             });
-            driverProfileId = callerUser?.driverProfile?.id;
+            fleetManagerId = fm.id;
         }
 
         // Reject duplicate vehicle plate ownership before saving files
@@ -182,6 +219,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const vehicle = await prisma.vehicle.create({
             data: {
                 ...(driverProfileId ? { driverProfileId } : {}),
+                ...(fleetManagerId ? { fleetManagerId } : {}),
                 make: make.slice(0, 64),
                 model: model.slice(0, 64),
                 year: parsedYear,
@@ -205,6 +243,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
                 sidePhotoUrl,
             } as any,
         });
+
+        if (assignSecondaryDriverProfileId && (prisma as any)?.vehicleDriver?.create) {
+            await prisma.vehicleDriver
+                .create({
+                    data: {
+                        vehicleId: vehicle.id,
+                        driverProfileId: assignSecondaryDriverProfileId,
+                        isActive: true,
+                    },
+                })
+                .catch(() => null);
+        }
 
         return res.status(201).json({ success: true, vehicle });
     } catch (error: any) {
