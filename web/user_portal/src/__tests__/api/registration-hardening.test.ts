@@ -265,12 +265,25 @@ describe('2. Driver Registration & Application Hardening', () => {
 });
 
 describe('3. Driver Groups & Organizations Registration Hardening', () => {
-    it('caps driver group invite batch at 50 and rejects duplicate driverProfileIds', async () => {
+    const groupAuthHeader = () => ({
+        authorization: `Bearer ${signUserToken({ sub: 'usr-group-org-1', role: 'DRIVER' })}`,
+    });
+
+    it('rejects unauthenticated driver-group search & registration (401) and caps invite batch at 50', async () => {
+        const unauthGroupRes = createMockRes();
+        await groupRegisterHandler(createMockReq({ body: { organizationName: 'Unauth' } }), unauthGroupRes);
+        expect(unauthGroupRes.statusCode).toBe(401);
+
+        const unauthSearchRes = createMockRes();
+        await searchDriversHandler(createMockReq({ method: 'GET', query: { q: 'Samuel' } }), unauthSearchRes);
+        expect(unauthSearchRes.statusCode).toBe(401);
+
         const oversizedIds = Array.from({ length: 51 }, (_, i) => `drv-prof-${i}`);
 
         const overRes = createMockRes();
         await groupRegisterHandler(
             createMockReq({
+                headers: groupAuthHeader(),
                 body: {
                     organizationName: 'Nairobi Metro SACCO',
                     contactPerson: 'Jane Mwangi',
@@ -287,6 +300,7 @@ describe('3. Driver Groups & Organizations Registration Hardening', () => {
         const dupRes = createMockRes();
         await groupRegisterHandler(
             createMockReq({
+                headers: groupAuthHeader(),
                 body: {
                     organizationName: 'Nairobi Metro SACCO',
                     contactPerson: 'Jane Mwangi',
@@ -304,7 +318,7 @@ describe('3. Driver Groups & Organizations Registration Hardening', () => {
     it('masks PII on driver search, blocks inviting drivers already in a group (409), and enforces driver acceptance + single-group exclusivity', async () => {
         // 1. Search rejects short queries (< 2 chars)
         const shortRes = createMockRes();
-        await searchDriversHandler(createMockReq({ method: 'GET', query: { q: 'a' } }), shortRes);
+        await searchDriversHandler(createMockReq({ method: 'GET', headers: groupAuthHeader(), query: { q: 'a' } }), shortRes);
         expect(shortRes.statusCode).toBe(400);
 
         // 2. Search returns masked PII and alreadyInGroup flag
@@ -328,7 +342,7 @@ describe('3. Driver Groups & Organizations Registration Hardening', () => {
         ]);
 
         const searchRes = createMockRes();
-        await searchDriversHandler(createMockReq({ method: 'GET', query: { q: 'drv-prof' } }), searchRes);
+        await searchDriversHandler(createMockReq({ method: 'GET', headers: groupAuthHeader(), query: { q: 'drv-prof' } }), searchRes);
         expect(searchRes.statusCode).toBe(200);
         expect(searchRes.body.drivers[0].maskedPhone).toBe('+2547****22');
         expect(searchRes.body.drivers[0].alreadyInGroup).toBe(false);
@@ -346,7 +360,7 @@ describe('3. Driver Groups & Organizations Registration Hardening', () => {
         const conflictInviteRes = createMockRes();
         await groupRegisterHandler(
             createMockReq({
-                headers: { 'x-forwarded-for': '198.51.100.61' },
+                headers: { 'x-forwarded-for': '198.51.100.61', ...groupAuthHeader() },
                 body: {
                     organizationName: 'Kilimani Wealth Group',
                     contactPerson: 'Mary Njeri',
@@ -379,7 +393,7 @@ describe('3. Driver Groups & Organizations Registration Hardening', () => {
         const inviteRes = createMockRes();
         await groupRegisterHandler(
             createMockReq({
-                headers: { 'x-forwarded-for': '198.51.100.62' },
+                headers: { 'x-forwarded-for': '198.51.100.62', ...groupAuthHeader() },
                 body: {
                     organizationName: 'Kilimani Wealth Group',
                     contactPerson: 'Mary Njeri',
