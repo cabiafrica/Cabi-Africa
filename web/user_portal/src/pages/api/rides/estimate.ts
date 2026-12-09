@@ -1,5 +1,6 @@
 import { NextApiRequest, NextApiResponse } from 'next';
 import { getStoredCategories } from '../pricing/categories';
+import { applyCorsHeaders } from '@/lib/serverAuth';
 
 interface Coords {
     lat: number;
@@ -214,6 +215,10 @@ async function fetchFastestTurnByTurn(start: Coords, end: Coords): Promise<{
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+    if (applyCorsHeaders(req, res, 'POST, OPTIONS')) {
+        return;
+    }
+
     if (req.method !== 'POST') {
         return res.status(405).json({ message: 'Method not allowed' });
     }

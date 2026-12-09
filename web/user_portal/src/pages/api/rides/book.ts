@@ -1,7 +1,7 @@
 import { NextApiRequest, NextApiResponse } from 'next';
 import { prisma } from '@/lib/prisma';
 import { isValidContactPhone } from '@/config/contactConfig';
-import { extractCallerUser } from '@/lib/serverAuth';
+import { extractCallerUser, applyCorsHeaders } from '@/lib/serverAuth';
 import { verifyStoredOtp } from '@/lib/otpService';
 import { normalizePhone } from '@/lib/registrationSecurity';
 
@@ -14,6 +14,10 @@ function normalizeVehicleType(vehicleType?: string): 'STANDARD' | 'PREMIUM' | 'X
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+    if (applyCorsHeaders(req, res, 'POST, OPTIONS')) {
+        return;
+    }
+
     if (req.method !== 'POST') {
         return res.status(405).json({ message: 'Method not allowed' });
     }

@@ -1,13 +1,23 @@
 import React from 'react';
+import { useRouter } from 'next/router';
 import { FaWhatsapp } from 'react-icons/fa';
 import { CONTACT_INFO } from '@/config/contactConfig';
 
 export default function WhatsAppFloatingButton() {
+    const router = useRouter();
+    const isBookPage = router.pathname === '/book';
     const defaultMessage = encodeURIComponent('Hello CABI Africa Concierge, I would like assistance.');
     const whatsappUrl = `${CONTACT_INFO.whatsAppUrl}?text=${defaultMessage}`;
 
     return (
-        <aside aria-label="WhatsApp Support Concierge" className="fixed bottom-4 left-4 sm:bottom-6 sm:left-6 z-50">
+        <aside
+            aria-label="WhatsApp Support Concierge"
+            className={`fixed z-50 ${
+                isBookPage
+                    ? 'bottom-4 right-4 sm:bottom-6 sm:right-6'
+                    : 'bottom-4 left-4 sm:bottom-6 sm:left-6'
+            }`}
+        >
             <a
                 href={whatsappUrl}
                 target="_blank"
@@ -25,7 +35,11 @@ export default function WhatsAppFloatingButton() {
                 <FaWhatsapp className="w-6 h-6 sm:w-7 sm:h-7 transition-transform duration-300 group-hover:rotate-12" />
 
                 {/* Subtle Hover Tooltip for Desktop */}
-                <span className="pointer-events-none absolute -top-9 left-0 opacity-0 group-hover:opacity-100 transition-opacity duration-200 text-[10px] font-bold bg-neutral-900/95 dark:bg-black/95 text-white px-2.5 py-1 rounded-lg shadow-xl whitespace-nowrap border border-white/10 hidden sm:block">
+                <span
+                    className={`pointer-events-none absolute -top-9 ${
+                        isBookPage ? 'right-0' : 'left-0'
+                    } opacity-0 group-hover:opacity-100 transition-opacity duration-200 text-[10px] font-bold bg-neutral-900/95 dark:bg-black/95 text-white px-2.5 py-1 rounded-lg shadow-xl whitespace-nowrap border border-white/10 hidden sm:block`}
+                >
                     Chat on WhatsApp ({CONTACT_INFO.whatsAppDisplay})
                 </span>
             </a>
