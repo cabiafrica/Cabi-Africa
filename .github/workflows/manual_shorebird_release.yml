@@ -23,6 +23,10 @@ on:
           - draft
         default: completed
 
+permissions:
+  contents: read
+  id-token: write
+
 jobs:
   release-passenger:
     name: Release CABI Go (Passenger)
@@ -53,7 +57,6 @@ jobs:
         env:
           PASSENGER_KEYSTORE_BASE64: ${{ secrets.PASSENGER_KEYSTORE_BASE64 }}
           PASSENGER_KEY_PROPERTIES_BASE64: ${{ secrets.PASSENGER_KEY_PROPERTIES_BASE64 }}
-          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
           if [ -z "$PASSENGER_KEYSTORE_BASE64" ] || [ -z "$PASSENGER_KEY_PROPERTIES_BASE64" ]; then
             echo "::error::Missing PASSENGER_KEYSTORE_BASE64 / PASSENGER_KEY_PROPERTIES_BASE64 secrets."
@@ -62,11 +65,6 @@ jobs:
           echo "$PASSENGER_KEYSTORE_BASE64" | base64 --decode > mobile/passenger_app/android/app/upload-keystore.jks
           echo "$PASSENGER_KEY_PROPERTIES_BASE64" | base64 --decode | sed 's|^storeFile=.*|storeFile=upload-keystore.jks|' > mobile/passenger_app/android/key.properties
           chmod 600 mobile/passenger_app/android/app/upload-keystore.jks mobile/passenger_app/android/key.properties
-          if [ -n "$GOOGLE_PLAY_SERVICE_ACCOUNT_JSON" ]; then
-            echo "play_configured=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "play_configured=false" >> "$GITHUB_OUTPUT"
-          fi
 
       - name: 📦 Get Packages
         working-directory: ./mobile/passenger_app
@@ -90,11 +88,19 @@ jobs:
           name: cabi-go-shorebird-aab
           path: mobile/passenger_app/build/app/outputs/bundle/release/app-release.aab
 
+      - name: 🔐 Authenticate to Google Play (Keyless OIDC)
+        if: github.event.inputs.play_track != 'none'
+        id: gcp_auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/336288535887/locations/global/workloadIdentityPools/github-actions-pool/providers/github-oidc
+          service_account: cabi-play-publisher@cabi-africa-515011.iam.gserviceaccount.com
+
       - name: 🚀 Upload CABI Go to Google Play
-        if: github.event.inputs.play_track != 'none' && steps.signing.outputs.play_configured == 'true'
+        if: github.event.inputs.play_track != 'none'
         uses: r0adkll/upload-google-play@v1
         with:
-          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          serviceAccountJson: ${{ steps.gcp_auth.outputs.credentials_file_path }}
           packageName: africa.cabi.passenger
           releaseFiles: mobile/passenger_app/build/app/outputs/bundle/release/app-release.aab
           track: ${{ github.event.inputs.play_track }}
@@ -135,7 +141,6 @@ jobs:
         env:
           DRIVER_KEYSTORE_BASE64: ${{ secrets.DRIVER_KEYSTORE_BASE64 }}
           DRIVER_KEY_PROPERTIES_BASE64: ${{ secrets.DRIVER_KEY_PROPERTIES_BASE64 }}
-          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
           if [ -z "$DRIVER_KEYSTORE_BASE64" ] || [ -z "$DRIVER_KEY_PROPERTIES_BASE64" ]; then
             echo "::error::Missing DRIVER_KEYSTORE_BASE64 / DRIVER_KEY_PROPERTIES_BASE64 secrets."
@@ -144,11 +149,6 @@ jobs:
           echo "$DRIVER_KEYSTORE_BASE64" | base64 --decode > mobile/driver_app/android/app/upload-keystore.jks
           echo "$DRIVER_KEY_PROPERTIES_BASE64" | base64 --decode | sed 's|^storeFile=.*|storeFile=upload-keystore.jks|' > mobile/driver_app/android/key.properties
           chmod 600 mobile/driver_app/android/app/upload-keystore.jks mobile/driver_app/android/key.properties
-          if [ -n "$GOOGLE_PLAY_SERVICE_ACCOUNT_JSON" ]; then
-            echo "play_configured=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "play_configured=false" >> "$GITHUB_OUTPUT"
-          fi
 
       - name: 📦 Get Packages
         working-directory: ./mobile/driver_app
@@ -172,11 +172,19 @@ jobs:
           name: cabi-drive-shorebird-aab
           path: mobile/driver_app/build/app/outputs/bundle/release/app-release.aab
 
+      - name: 🔐 Authenticate to Google Play (Keyless OIDC)
+        if: github.event.inputs.play_track != 'none'
+        id: gcp_auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/336288535887/locations/global/workloadIdentityPools/github-actions-pool/providers/github-oidc
+          service_account: cabi-play-publisher@cabi-africa-515011.iam.gserviceaccount.com
+
       - name: 🚀 Upload CABI Drive to Google Play
-        if: github.event.inputs.play_track != 'none' && steps.signing.outputs.play_configured == 'true'
+        if: github.event.inputs.play_track != 'none'
         uses: r0adkll/upload-google-play@v1
         with:
-          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          serviceAccountJson: ${{ steps.gcp_auth.outputs.credentials_file_path }}
           packageName: africa.cabi.driver
           releaseFiles: mobile/driver_app/build/app/outputs/bundle/release/app-release.aab
           track: ${{ github.event.inputs.play_track }}
