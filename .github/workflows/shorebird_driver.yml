@@ -113,6 +113,7 @@ jobs:
         env:
           DRIVER_KEYSTORE_BASE64: ${{ secrets.DRIVER_KEYSTORE_BASE64 }}
           DRIVER_KEY_PROPERTIES_BASE64: ${{ secrets.DRIVER_KEY_PROPERTIES_BASE64 }}
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
           if [ -n "$DRIVER_KEYSTORE_BASE64" ] && [ -n "$DRIVER_KEY_PROPERTIES_BASE64" ]; then
             echo "$DRIVER_KEYSTORE_BASE64" | base64 --decode > mobile/driver_app/android/app/upload-keystore.jks
@@ -123,6 +124,11 @@ jobs:
           else
             echo "configured=false" >> "$GITHUB_OUTPUT"
             echo "::warning::DRIVER_KEYSTORE_BASE64 / DRIVER_KEY_PROPERTIES_BASE64 not configured in GitHub Secrets."
+          fi
+          if [ -n "$GOOGLE_PLAY_SERVICE_ACCOUNT_JSON" ]; then
+            echo "play_configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "play_configured=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: 📦 Get Packages
@@ -207,7 +213,7 @@ jobs:
           retention-days: 30
 
       - name: 🚀 Auto-Upload Signed AAB to Google Play Store
-        if: steps.detect.outputs.mode == 'release' && secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON != ''
+        if: steps.detect.outputs.mode == 'release' && steps.signing.outputs.play_configured == 'true'
         uses: r0adkll/upload-google-play@v1
         with:
           serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
@@ -219,7 +225,7 @@ jobs:
           changesNotSentForReview: false
 
       - name: ℹ️ Play Store Secret Notice
-        if: steps.detect.outputs.mode == 'release' && secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON == ''
+        if: steps.detect.outputs.mode == 'release' && steps.signing.outputs.play_configured != 'true'
         run: |
           echo "::warning::GOOGLE_PLAY_SERVICE_ACCOUNT_JSON is not set in GitHub Secrets. Signed AAB was built and saved as a workflow artifact; add GOOGLE_PLAY_SERVICE_ACCOUNT_JSON to enable automatic Play Store uploads."
 
