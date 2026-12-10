@@ -32,6 +32,7 @@ jobs:
   # Quality checks
   quality-check:
     name: Code Quality & Tests
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Verify required secrets
@@ -298,6 +299,8 @@ jobs:
             "https://cabi.africa"
             "https://cabi.africa/fleet"
             "https://cabi.africa/book"
+            "https://cabi.africa/apps/passenger/version.json"
+            "https://cabi.africa/apps/driver/version.json"
             "https://admin.cabi.africa"
             "https://dispatch.cabi.africa"
           )

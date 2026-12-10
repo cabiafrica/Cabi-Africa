@@ -15,14 +15,21 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-flutter-web
+  cancel-in-progress: true
+
 jobs:
   build-web:
     name: Build Passenger & Driver Web Bundles
+    if: ${{ !startsWith(github.event.head_commit.message, 'chore(dist):') && !startsWith(github.event.head_commit.message, 'chore(mobile):') }}
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Flutter Stable
         run: |
@@ -32,15 +39,27 @@ jobs:
 
       - name: Build Passenger Flutter Web
         working-directory: ./mobile/passenger_app
+        env:
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
         run: |
           flutter pub get
-          flutter build web --release --base-href /apps/passenger/ --dart-define=IS_PRODUCTION=true --no-tree-shake-icons --no-wasm-dry-run
+          EXTRA_DEFINES=""
+          if [ -n "$GOOGLE_MAPS_API_KEY" ]; then
+            EXTRA_DEFINES="--dart-define=GOOGLE_MAPS_API_KEY=$GOOGLE_MAPS_API_KEY"
+          fi
+          flutter build web --release --base-href /apps/passenger/ --dart-define=IS_PRODUCTION=true $EXTRA_DEFINES --no-tree-shake-icons --no-wasm-dry-run
 
       - name: Build Driver Flutter Web
         working-directory: ./mobile/driver_app
+        env:
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
         run: |
           flutter pub get
-          flutter build web --release --base-href /apps/driver/ --dart-define=IS_PRODUCTION=true --no-tree-shake-icons --no-wasm-dry-run
+          EXTRA_DEFINES=""
+          if [ -n "$GOOGLE_MAPS_API_KEY" ]; then
+            EXTRA_DEFINES="--dart-define=GOOGLE_MAPS_API_KEY=$GOOGLE_MAPS_API_KEY"
+          fi
+          flutter build web --release --base-href /apps/driver/ --dart-define=IS_PRODUCTION=true $EXTRA_DEFINES --no-tree-shake-icons --no-wasm-dry-run
 
       - name: Upload Passenger Web Artifact
         uses: actions/upload-artifact@v4
@@ -56,7 +75,11 @@ jobs:
 
       - name: 📦 Stage Web Bundles into User Portal
         run: |
+          git fetch origin main
+          git checkout main
+          git reset --hard origin/main
           mkdir -p web/user_portal/public/apps/passenger web/user_portal/public/apps/driver
+          rm -rf web/user_portal/public/apps/passenger/* web/user_portal/public/apps/driver/*
           cp -r mobile/passenger_app/build/web/* web/user_portal/public/apps/passenger/
           cp -r mobile/driver_app/build/web/* web/user_portal/public/apps/driver/
           python3 -c "
@@ -77,8 +100,9 @@ jobs:
           "
           git config user.name "Cabi Africa"
           git config user.email "ke.africabi@gmail.com"
-          git add web/user_portal/public/apps
+          git add -A web/user_portal/public/apps
           if ! git diff --staged --quiet; then
             git commit -m "chore(dist): auto-stage compiled Flutter web bundles into user portal"
+            git pull --rebase origin main
             git push origin HEAD:main
           fi
