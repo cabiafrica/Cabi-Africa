@@ -51,16 +51,6 @@ subprojects {
                 jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
             }
         }
-
-        if (pluginManager.hasPlugin("com.android.library")) {
-            configure<com.android.build.gradle.LibraryExtension> {
-                if (namespace == null) {
-                    if (project.name == "flutter_jailbreak_detection") {
-                        namespace = "appmire.be.flutterjailbreakdetection"
-                    }
-                }
-            }
-        }
     }
 }
 subprojects {

@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:flutter_jailbreak_detection/flutter_jailbreak_detection.dart';
 import '../config/app_config.dart';
 
 class AuthResult {
@@ -28,11 +28,29 @@ class AuthService {
   
   String get baseUrl => AppConfig.authApiUrl;
 
+  static const _rootIndicatorPaths = [
+    '/system/app/Superuser.apk',
+    '/sbin/su',
+    '/system/bin/su',
+    '/system/xbin/su',
+    '/data/local/xbin/su',
+    '/data/local/bin/su',
+    '/system/sd/xbin/su',
+    '/data/adb/magisk',
+  ];
+
   Future<bool> _isSecureEnvironment() async {
+    if (kIsWeb) return true;
     try {
-      bool jailbroken = await FlutterJailbreakDetection.jailbroken;
-      return !jailbroken;
-    } catch (e) {
+      if (Platform.isAndroid) {
+        for (final path in _rootIndicatorPaths) {
+          if (await File(path).exists()) {
+            return false;
+          }
+        }
+      }
+      return true;
+    } catch (_) {
       return true;
     }
   }
