@@ -26,6 +26,8 @@ import '../widgets/sos_button.dart';
 import '../providers/providers.dart';
 import '../services/audio_notification_service.dart';
 import '../services/floating_bubble_service.dart';
+import '../services/location_service.dart';
+import 'trip_in_progress_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'profile_screen.dart';
 import 'settings_screen.dart';
@@ -56,7 +58,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   bool _isDriverMoving = false;
   CabiMapController? _mapController;
   StreamSubscription<Position>? _locationSubscription;
+  StreamSubscription<Map<String, dynamic>>? _rideRequestSocketSub;
+  StreamSubscription<void>? _socketReconnectSub;
   Timer? _ridePollingTimer;
+  bool _navigatingToActiveTrip = false;
 
   // ──────────────────── Favourite Places ────────────────────
   // Each entry: {'label': ..., 'address': ..., 'lat': ..., 'lng': ..., 'icon': ...}
@@ -202,8 +207,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (authState is! Authenticated) return;
     final driverProfile = authState.user?['driverProfile'];
     if (driverProfile == null) return;
-    final driverId = driverProfile['id'];
-    if (driverId == null) return;
+    final driverId = driverProfile['id']?.toString();
+    if (driverId == null || driverId.isEmpty) return;
     final rideService = ref.read(rideServiceProvider);
     rideService.updateDriverLocation(
       driverId,
@@ -211,70 +216,198 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       loc.longitude,
       heading: heading ?? _driverHeading,
     );
+    LocationService.instance.emitManualLocation(
+      loc.latitude,
+      loc.longitude,
+      heading: heading ?? _driverHeading,
+    );
+  }
+
+  String? _resolveDriverId() {
+    final authState = ref.read(authProvider);
+    if (authState is! Authenticated) return null;
+    final driverProfile = authState.user?['driverProfile'];
+    final id = (driverProfile?['id'] ?? authState.userId)?.toString();
+    return (id != null && id.isNotEmpty) ? id : null;
+  }
+
+  void _connectDriverSocket(String driverId, {required bool isOnline}) {
+    LocationService.instance.init(driverId, goOnlineImmediately: isOnline);
+
+    _rideRequestSocketSub?.cancel();
+    _rideRequestSocketSub = LocationService.instance.onRideRequest.listen((payload) {
+      if (!mounted || !_isOnline) return;
+      _handleBackendRide(payload, driverId);
+    });
+
+    _socketReconnectSub?.cancel();
+    _socketReconnectSub = LocationService.instance.onReconnect.listen((_) {
+      if (!mounted) return;
+      _checkAndRecoverActiveRide();
+    });
+  }
+
+  void _handleBackendRide(Map<String, dynamic> currentRide, String driverId) {
+    if (!mounted) return;
+    final rideId = (currentRide['id'] ?? currentRide['rideId'])?.toString();
+    if (rideId == null || rideId.isEmpty) return;
+
+    final status = (currentRide['status'] ?? 'DRIVER_ASSIGNED').toString().toUpperCase();
+    final pickup = currentRide['pickupLocation'];
+    final dropoff = currentRide['dropoffLocation'];
+    final passenger = currentRide['passenger'];
+    final pickupLat = (pickup is Map && pickup['lat'] is num)
+        ? (pickup['lat'] as num).toDouble()
+        : null;
+    final pickupLng = (pickup is Map && pickup['lng'] is num)
+        ? (pickup['lng'] as num).toDouble()
+        : null;
+    final dropoffLat = (dropoff is Map && dropoff['lat'] is num)
+        ? (dropoff['lat'] as num).toDouble()
+        : null;
+    final dropoffLng = (dropoff is Map && dropoff['lng'] is num)
+        ? (dropoff['lng'] as num).toDouble()
+        : null;
+
+    final pickupAddress = (pickup is Map && pickup['address'] != null)
+        ? pickup['address'].toString()
+        : (currentRide['pickupAddress']?.toString() ?? 'Pickup Location');
+    final dropoffAddress = (dropoff is Map && dropoff['address'] != null)
+        ? dropoff['address'].toString()
+        : (currentRide['dropoffAddress']?.toString() ?? 'Destination');
+    final passengerName = passenger is Map
+        ? (passenger['fullName']?.toString() ?? 'Guest Passenger')
+        : (currentRide['passengerName']?.toString() ?? 'Guest Passenger');
+
+    final bool isPendingOffer =
+        status == 'REQUESTED' ||
+        (status == 'DRIVER_ASSIGNED' && currentRide['assignmentExpiresAt'] != null);
+    final bool isAcceptedActiveTrip =
+        (status == 'DRIVER_ASSIGNED' && currentRide['assignmentExpiresAt'] == null) ||
+        status == 'DRIVER_ARRIVED' ||
+        status == 'IN_PROGRESS';
+
+    if (isAcceptedActiveTrip) {
+      if (_navigatingToActiveTrip) return;
+      _navigatingToActiveTrip = true;
+
+      final rideReqProvider =
+          legacy_provider.Provider.of<RideRequestProvider>(context, listen: false);
+      if (rideReqProvider.currentRideRequest != null) {
+        rideReqProvider.clearRideRequest();
+      }
+
+      final TripPhase phase = status == 'IN_PROGRESS'
+          ? TripPhase.tripActive
+          : (status == 'DRIVER_ARRIVED'
+              ? TripPhase.arrivedAtPickup
+              : TripPhase.headingToPickup);
+
+      final parsedFare = currentRide['fare'] is num
+          ? (currentRide['fare'] as num).toDouble()
+          : double.tryParse(currentRide['fare']?.toString() ?? '');
+
+      debugPrint('[DRIVER_RECOVERY] Restoring active trip $rideId in phase $phase');
+      Navigator.of(context)
+          .push(
+        MaterialPageRoute(
+          builder: (_) => TripInProgressScreen(
+            rideId: rideId,
+            driverId: driverId,
+            passengerName: passengerName,
+            dropoffAddress: dropoffAddress,
+            tripCode: currentRide['tripCode']?.toString(),
+            rideService: ref.read(rideServiceProvider),
+            serviceCategory: currentRide['vehicleType']?.toString() ?? 'STANDARD',
+            pickupLat: pickupLat,
+            pickupLng: pickupLng,
+            dropoffLat: dropoffLat,
+            dropoffLng: dropoffLng,
+            initialPhase: phase,
+            initialFare: parsedFare,
+          ),
+        ),
+      )
+          .whenComplete(() {
+        _navigatingToActiveTrip = false;
+      });
+      return;
+    }
+
+    if (isPendingOffer) {
+      if (_navigatingToActiveTrip) return;
+      final rideReqProvider =
+          legacy_provider.Provider.of<RideRequestProvider>(context, listen: false);
+      if (rideReqProvider.currentRideRequest != null) return;
+
+      String distanceToPickup = 'Nearby';
+      if (pickupLat != null && pickupLng != null) {
+        final meters = Geolocator.distanceBetween(
+          _driverLocation.latitude,
+          _driverLocation.longitude,
+          pickupLat,
+          pickupLng,
+        );
+        distanceToPickup = meters >= 1000
+            ? '${(meters / 1000).toStringAsFixed(1)} km'
+            : '${meters.round()} m';
+      }
+
+      debugPrint('[DRIVER_DISPATCH] Incoming ride offer: $rideId (status: $status)');
+      final formattedRequest = {
+        'rideId': rideId,
+        'tripCode': currentRide['tripCode'] ?? 'CB-XXXX',
+        'pickupAddress': pickupAddress,
+        'dropoffAddress': dropoffAddress,
+        'pickupLocation': pickup,
+        'dropoffLocation': dropoff,
+        'distanceToPickup': distanceToPickup,
+        'fare': currentRide['fare']?.toString() ?? '350',
+        'vehicleType': currentRide['vehicleType']?.toString() ?? 'STANDARD',
+        'paymentMethod': currentRide['paymentMethod']?.toString() ?? 'CASH',
+        'assignmentExpiresAt': currentRide['assignmentExpiresAt'],
+        'passengerRating': (passenger is Map ? passenger['averageRating'] : null)?.toString() ?? '5.0',
+        'isVerifiedPassenger': (passenger is Map ? passenger['isVerifiedPassenger'] : null) ?? true,
+        'passengerName': passengerName,
+      };
+      AudioNotificationService.instance.play('driver_request_incoming');
+      FloatingBubbleService.instance.bringToForeground();
+      final rideService = ref.read(rideServiceProvider);
+      rideReqProvider.setRideRequest(
+        formattedRequest,
+        onTimeout: () {
+          debugPrint('[DRIVER_DISPATCH] Offer timer expired for $rideId. Passing to next driver...');
+          AudioNotificationService.instance.play('trip_passed');
+          rideService.passRide(rideId, driverId, 'Offer timeout expired');
+        },
+      );
+    }
+  }
+
+  Future<void> _checkAndRecoverActiveRide() async {
+    if (!mounted) return;
+    final driverId = _resolveDriverId();
+    if (driverId == null) return;
+    try {
+      final rideService = ref.read(rideServiceProvider);
+      final currentRide = await rideService.getCurrentRide(driverId, 'DRIVER');
+      if (currentRide != null && mounted) {
+        _handleBackendRide(currentRide, driverId);
+      }
+    } catch (e) {
+      debugPrint('[DRIVER_POLL] Active ride sync error: $e');
+    }
   }
 
   void _startRidePolling() {
     _ridePollingTimer?.cancel();
     debugPrint('[DRIVER_POLL] Starting ride polling every 3 seconds...');
     _updateDriverLocationOnServer(_driverLocation);
+    _checkAndRecoverActiveRide();
     _ridePollingTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
       if (!_isOnline || !mounted) return;
-      final authState = ref.read(authProvider);
-      if (authState is! Authenticated) return;
-      final driverProfile = authState.user?['driverProfile'];
-      if (driverProfile == null) return;
-      final driverId = driverProfile['id'];
-      
-      // Keep backend location current so matching engine finds this driver
       _updateDriverLocationOnServer(_driverLocation);
-
-      final rideReqProvider = legacy_provider.Provider.of<RideRequestProvider>(context, listen: false);
-      if (rideReqProvider.currentRideRequest != null) return;
-
-      final rideService = ref.read(rideServiceProvider);
-      try {
-        final currentRide = await rideService.getCurrentRide(driverId, 'DRIVER');
-        if (currentRide != null && mounted) {
-          final status = currentRide['status'];
-          if (status == 'DRIVER_ASSIGNED' || status == 'REQUESTED') {
-            if (rideReqProvider.currentRideRequest == null) {
-              debugPrint('[DRIVER_POLL] Incoming ride detected: ${currentRide['id']} (status: $status)');
-              final pickup = currentRide['pickupLocation'];
-              final dropoff = currentRide['dropoffLocation'];
-              final passenger = currentRide['passenger'];
-
-              final formattedRequest = {
-                'rideId': currentRide['id'],
-                'tripCode': currentRide['tripCode'] ?? 'CB-XXXX',
-                'pickupAddress': (pickup is Map && pickup['address'] != null)
-                    ? pickup['address']
-                    : (currentRide['pickupAddress'] ?? 'Kenyatta Ave, Nairobi'),
-                'dropoffAddress': (dropoff is Map && dropoff['address'] != null)
-                    ? dropoff['address']
-                    : (currentRide['dropoffAddress'] ?? 'Westlands, Nairobi'),
-                'distanceToPickup': '1.5 km',
-                'fare': currentRide['fare']?.toString() ?? '350',
-                'passengerRating': passenger?['averageRating']?.toString() ?? '5.0',
-                'isVerifiedPassenger': passenger?['isVerifiedPassenger'] ?? true,
-                'passengerName': passenger?['fullName'] ?? 'Guest Passenger',
-              };
-              AudioNotificationService.instance.play('driver_request_incoming');
-              // Launch driver app into foreground when incoming ride arrives
-              FloatingBubbleService.instance.bringToForeground();
-              rideReqProvider.setRideRequest(
-                formattedRequest,
-                onTimeout: () {
-                  debugPrint('[DRIVER_POLL] 20 seconds expired without response. Auto-passing ride ${currentRide['id']} to next driver...');
-                  AudioNotificationService.instance.play('trip_passed');
-                  rideService.passRide(currentRide['id'], driverId, 'Timeout - 20s expired');
-                },
-              );
-            }
-          }
-        }
-      } catch (e) {
-        debugPrint('[DRIVER_POLL] Polling error: $e');
-      }
+      await _checkAndRecoverActiveRide();
     });
   }
 
@@ -298,6 +431,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         return;
       }
 
+      final driverId = (driverProfile['id'] ?? authState.userId)?.toString();
       if (mounted) {
         setState(() {
           if (driverProfile['isOnline'] == true) {
@@ -311,6 +445,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           _driverOrganizationName = _extractOrganizationName(authState.user);
         });
       }
+      if (driverId != null && driverId.isNotEmpty) {
+        _connectDriverSocket(driverId, isOnline: _isOnline);
+      }
+      _checkAndRecoverActiveRide();
       _loadDriverOrganization();
       _initLocation();
       _loadBackToBackPreference();
@@ -331,6 +469,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (state == AppLifecycleState.resumed) {
       // Driver app launched / in foreground -> do not show floating icon
       FloatingBubbleService.instance.hideBubble();
+      _checkAndRecoverActiveRide();
     } else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
       // Driver app minimized / driver using other apps -> show floating bubble if online
       if (_isOnline) {
@@ -655,6 +794,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         });
         if (_isOnline) {
           AudioNotificationService.instance.play('driver_online');
+          _connectDriverSocket(driverId, isOnline: true);
           _updateDriverLocationOnServer(_driverLocation);
           _mapController?.animateCamera(
             _driverLocation,
@@ -665,6 +805,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         } else {
           AudioNotificationService.instance.play('driver_offline');
           _ridePollingTimer?.cancel();
+          LocationService.instance.goOffline();
           FloatingBubbleService.instance.hideBubble();
         }
         _refreshHud(); // keep HUD in sync
@@ -1031,6 +1172,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _hotspotsRefreshTimer?.cancel();
     _ridePollingTimer?.cancel();
     _locationSubscription?.cancel();
+    _rideRequestSocketSub?.cancel();
+    _socketReconnectSub?.cancel();
     super.dispose();
   }
 

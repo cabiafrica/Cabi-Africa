@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cabi_maps/cabi_maps.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,6 +10,7 @@ import 'package:driver_app/providers/map_provider.dart';
 import 'package:driver_app/widgets/back_to_back_offer_widget.dart';
 import 'package:driver_app/widgets/swipeable_action_button.dart';
 import 'package:driver_app/services/ride_service.dart';
+import 'package:driver_app/services/location_service.dart';
 import 'package:driver_app/services/trip_communication_service.dart';
 import 'package:driver_app/widgets/in_app_call_modal.dart';
 import 'package:driver_app/widgets/trip_chat_modal.dart';
@@ -22,10 +24,16 @@ class TripInProgressScreen extends StatefulWidget {
   final String? passengerName;
   final String? dropoffAddress;
   final String? tripCode;
-  final RideService? rideService; 
+  final RideService? rideService;
   final bool isExtendedPickup;
   final double? subsidyAmount;
   final String? serviceCategory; // e.g. 'BODA', 'BASIC', 'STANDARD', 'XL', 'PREMIUM'
+  final double? pickupLat;
+  final double? pickupLng;
+  final double? dropoffLat;
+  final double? dropoffLng;
+  final TripPhase? initialPhase;
+  final double? initialFare;
 
   const TripInProgressScreen({
     super.key,
@@ -38,6 +46,12 @@ class TripInProgressScreen extends StatefulWidget {
     this.isExtendedPickup = false,
     this.subsidyAmount,
     this.serviceCategory = 'STANDARD',
+    this.pickupLat,
+    this.pickupLng,
+    this.dropoffLat,
+    this.dropoffLng,
+    this.initialPhase,
+    this.initialFare,
   });
 
   @override
@@ -84,10 +98,16 @@ class _TripInProgressScreenState extends State<TripInProgressScreen> {
   bool _isTripEnded = false;
   late final RideService _rideService;
   StreamSubscription<VoipCallState>? _callStateSubscription;
+  StreamSubscription<Position>? _gpsSubscription;
+  StreamSubscription<Map<String, dynamic>>? _cancelSubscription;
+  Timer? _statusSyncTimer;
+  DateTime? _lastRestLocationPush;
 
   LatLng _driverLocation = const LatLng(-1.286389, 36.817223);
   double _driverHeading = 0.0;
-  final LatLng _passengerLocation = const LatLng(-1.2921, 36.8219);
+  late LatLng _passengerLocation;
+  late LatLng _dropoffLocation;
+  double _plannedTripDistanceKm = 4.5;
 
   // Dynamic OSRM Rerouting & Audio-Haptic Alert State
   List<LatLng> _currentRoutePoints = [];
@@ -96,7 +116,6 @@ class _TripInProgressScreenState extends State<TripInProgressScreen> {
   AlternativeRoute? _fasterRouteAlert;
   int _savedMinutes = 0;
   bool _isOfflineMap = false;
-  int _rerouteCheckCounter = 0;
 
   Future<void> _fetchDynamicOsrmRoute() async {
     try {
@@ -115,41 +134,6 @@ class _TripInProgressScreenState extends State<TripInProgressScreen> {
       }
     } catch (e) {
       debugPrint('[OSRM] Error getting route: $e');
-    }
-  }
-
-  void _checkDynamicRerouteOpportunity() {
-    if (_tripPhase != TripPhase.tripActive) return;
-    _rerouteCheckCounter++;
-
-    // Check every 12 seconds of active trip driving
-    if (_rerouteCheckCounter % 12 == 0 && _fasterRouteAlert == null) {
-      final fasterPoints = <LatLng>[];
-      const steps = 14;
-      for (int i = 0; i <= steps; i++) {
-        final t = i / steps;
-        final lat = _driverLocation.latitude +
-            (_passengerLocation.latitude - _driverLocation.latitude) * t -
-            0.0035 * (1 - (2 * t - 1) * (2 * t - 1));
-        final lng = _driverLocation.longitude +
-            (_passengerLocation.longitude - _driverLocation.longitude) * t +
-            0.0035 * (1 - (2 * t - 1) * (2 * t - 1));
-        fasterPoints.add(LatLng(lat, lng));
-      }
-
-      final fasterAlt = AlternativeRoute(
-        points: fasterPoints,
-        label: 'Via Ring Road Arterial',
-        extraTime: 'Saves 4 min',
-      );
-
-      setState(() {
-        _fasterRouteAlert = fasterAlt;
-        _savedMinutes = 4;
-      });
-
-      // Trigger subtle haptic vibration and chime on the driver app
-      AudioNotificationService.instance.play('route_reroute_available');
     }
   }
 
@@ -249,19 +233,43 @@ class _TripInProgressScreenState extends State<TripInProgressScreen> {
   void initState() {
     super.initState();
     _rideService = widget.rideService ?? RideService();
+    _tripPhase = widget.initialPhase ?? TripPhase.headingToPickup;
+    if (widget.initialFare != null && widget.initialFare! > 0) {
+      _currentFare = widget.initialFare!;
+      _unroundedFare = widget.initialFare!;
+    }
+    _passengerLocation = LatLng(
+      widget.pickupLat ?? -1.2921,
+      widget.pickupLng ?? 36.8219,
+    );
+    _dropoffLocation = LatLng(
+      widget.dropoffLat ?? -1.2647,
+      widget.dropoffLng ?? 36.8019,
+    );
+    final plannedMeters = Geolocator.distanceBetween(
+      _passengerLocation.latitude,
+      _passengerLocation.longitude,
+      _dropoffLocation.latitude,
+      _dropoffLocation.longitude,
+    );
+    if (plannedMeters > 200) {
+      _plannedTripDistanceKm = plannedMeters / 1000.0;
+    }
+
     _loadBackToBackPreference();
     _loadCategoryPricing();
     _startBackendTrip();
-    _startTripSimulation();
+    _startLiveGpsTracking();
+    _startTripClockAndCancellationWatch();
     _fetchDynamicOsrmRoute();
 
-    // Init cross-app communication channel
-    final tripId = widget.tripCode ?? 'CABI-982';
+    // Init cross-app communication channel using real rideId
+    final commTripId = widget.rideId ?? widget.tripCode ?? 'CABI-TRIP';
     final pName = widget.passengerName ?? 'Passenger';
     TripCommunicationService.instance.init(
-      tripId: tripId,
+      tripId: commTripId,
       role: MessageRole.driver,
-      myName: 'James Mwangi',
+      myName: 'Cabi Partner',
       peerName: pName,
       peerVehicle: widget.serviceCategory ?? 'Standard',
     );
@@ -464,64 +472,158 @@ class _TripInProgressScreenState extends State<TripInProgressScreen> {
   @override
   void dispose() {
     _tripTimer?.cancel();
+    _statusSyncTimer?.cancel();
+    _gpsSubscription?.cancel();
+    _cancelSubscription?.cancel();
     _callStateSubscription?.cancel();
     super.dispose();
   }
-  
-  void _startTripSimulation() {
-    _tripTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (_isTripEnded) {
-        timer.cancel();
-        return;
+
+  Future<void> _startLiveGpsTracking() async {
+    try {
+      if (widget.driverId != null && widget.driverId!.isNotEmpty) {
+        LocationService.instance.init(widget.driverId!, goOnlineImmediately: true);
       }
-      if (mounted) {
+      if (widget.rideId != null && widget.rideId!.isNotEmpty) {
+        LocationService.instance.joinTripRoom(widget.rideId!);
+      }
+      await LocationService.instance.startTracking(tripId: widget.rideId);
+      final lastKnown = await Geolocator.getLastKnownPosition();
+      if (lastKnown != null && mounted) {
         setState(() {
-          if (_tripPhase == TripPhase.headingToPickup) {
-            _durationSeconds++;
-            // Auto-trigger arrival after 5 seconds if driver hasn't tapped arrived
-            if (_durationSeconds >= 5) {
-              _onDriverArrived(autoDetected: true);
-            }
-          } else if (_tripPhase == TripPhase.arrivedAtPickup) {
-            // Arrival wait timer ticks
-            _waitingSeconds++;
-          } else if (_tripPhase == TripPhase.tripActive) {
-            _durationSeconds++;
-
-            // Every 3 seconds in simulation, driver moves ~60 meters (0.06 km)
-            if (_durationSeconds % 3 == 0) {
-              _distanceKm += 0.06;
-            }
-
-            // Realtime road coverage progress & fare update
-            _tripProgressRatio = (_distanceKm / 4.5).clamp(0.0, 1.0);
-            _recalculateFare();
-            _checkDynamicRerouteOpportunity();
-
-            final double latDiff =
-                _passengerLocation.latitude - _driverLocation.latitude;
-            final double lngDiff =
-                _passengerLocation.longitude - _driverLocation.longitude;
-            if (latDiff.abs() > 0.0001 || lngDiff.abs() > 0.0001) {
-              final prevLoc = _driverLocation;
-              final nextLoc = LatLng(_driverLocation.latitude + (latDiff * 0.02),
-                  _driverLocation.longitude + (lngDiff * 0.02));
-              _driverHeading = calculateBearingDegrees(prevLoc, nextLoc);
-              _driverLocation = nextLoc;
-
-              if (widget.driverId != null) {
-                _rideService.updateDriverLocation(
-                  widget.driverId!,
-                  _driverLocation.latitude,
-                  _driverLocation.longitude,
-                  heading: _driverHeading,
-                );
-              }
-            }
+          _driverLocation = LatLng(lastKnown.latitude, lastKnown.longitude);
+          if (lastKnown.heading.isFinite && lastKnown.heading >= 0) {
+            _driverHeading = lastKnown.heading;
           }
         });
       }
+    } catch (e) {
+      debugPrint('[GPS] Live tracking init fallback: $e');
+    }
+
+    _gpsSubscription?.cancel();
+    _gpsSubscription = LocationService.instance.onPositionUpdate.listen((Position pos) {
+      if (!mounted || _isTripEnded) return;
+      final nextLoc = LatLng(pos.latitude, pos.longitude);
+      final movedMeters = Geolocator.distanceBetween(
+        _driverLocation.latitude,
+        _driverLocation.longitude,
+        nextLoc.latitude,
+        nextLoc.longitude,
+      );
+
+      setState(() {
+        if (movedMeters > 3 && movedMeters < 1500) {
+          _driverHeading = (pos.heading.isFinite && pos.heading >= 0)
+              ? pos.heading
+              : calculateBearingDegrees(_driverLocation, nextLoc);
+          if (_tripPhase == TripPhase.tripActive) {
+            _distanceKm += movedMeters / 1000.0;
+            _tripProgressRatio = (_distanceKm / _plannedTripDistanceKm).clamp(0.0, 1.0);
+            _recalculateFare();
+          }
+        }
+        _driverLocation = nextLoc;
+      });
+
+      // Throttled REST location backup every 12s alongside real-time Socket.IO stream
+      final now = DateTime.now();
+      if (widget.driverId != null &&
+          (_lastRestLocationPush == null || now.difference(_lastRestLocationPush!).inSeconds >= 12)) {
+        _lastRestLocationPush = now;
+        _rideService.updateDriverLocation(
+          widget.driverId!,
+          nextLoc.latitude,
+          nextLoc.longitude,
+          heading: _driverHeading,
+        );
+      }
     });
+  }
+
+  void _startTripClockAndCancellationWatch() {
+    _tripTimer?.cancel();
+    _tripTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (_isTripEnded || !mounted) {
+        timer.cancel();
+        return;
+      }
+      setState(() {
+        if (_tripPhase == TripPhase.headingToPickup) {
+          _durationSeconds++;
+        } else if (_tripPhase == TripPhase.arrivedAtPickup) {
+          _waitingSeconds++;
+        } else if (_tripPhase == TripPhase.tripActive) {
+          _durationSeconds++;
+          _recalculateFare();
+        }
+      });
+    });
+
+    _cancelSubscription?.cancel();
+    _cancelSubscription = LocationService.instance.onRideCancelled.listen((event) {
+      final cancelledId = event['tripId']?.toString() ?? event['ride']?['id']?.toString();
+      if (widget.rideId != null && cancelledId != null && cancelledId != widget.rideId) return;
+      if (!_isTripEnded && mounted) {
+        _handleRemoteCancellation(
+          reason: event['reason']?.toString() ?? 'Passenger cancelled the trip.',
+          waitFee: (event['assessedWaitFee'] as num?)?.toDouble() ?? 0.0,
+        );
+      }
+    });
+
+    // Resilient 6-second REST fallback in case socket drops during cancellation
+    _statusSyncTimer?.cancel();
+    if (widget.driverId != null && widget.rideId != null) {
+      _statusSyncTimer = Timer.periodic(const Duration(seconds: 6), (_) async {
+        if (_isTripEnded || !mounted) return;
+        try {
+          final current = await _rideService.getCurrentRide(widget.driverId!, 'DRIVER');
+          if (!mounted || _isTripEnded) return;
+          if (current == null ||
+              (current['id'] == widget.rideId && current['status'] == 'CANCELLED')) {
+            _handleRemoteCancellation(
+              reason: 'This trip was cancelled.',
+              waitFee: 0.0,
+            );
+          }
+        } catch (_) {}
+      });
+    }
+  }
+
+  void _handleRemoteCancellation({required String reason, double waitFee = 0.0}) {
+    if (_isTripEnded) return;
+    _isTripEnded = true;
+    _tripTimer?.cancel();
+    _statusSyncTimer?.cancel();
+    _gpsSubscription?.cancel();
+    AudioNotificationService.instance.play('passenger_cancelled');
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppTheme.surfaceContainer,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Trip Cancelled', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        content: Text(
+          waitFee > 0
+              ? '$reason\n\nWait-time compensation of KES ${waitFee.toStringAsFixed(0)} has been credited to your wallet.'
+              : reason,
+          style: const TextStyle(color: Colors.white70),
+        ),
+        actions: [
+          ElevatedButton(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              if (mounted) Navigator.of(context).pop();
+            },
+            child: const Text('Return to Map'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _handleOfferAccepted() {

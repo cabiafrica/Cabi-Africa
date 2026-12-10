@@ -6,17 +6,53 @@ import 'package:geolocator/geolocator.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 
 class LocationService {
+  static final LocationService instance = LocationService._internal();
+
+  LocationService._internal();
+  factory LocationService() => instance;
+
   io.Socket? _socket;
   StreamSubscription<Position>? _positionStreamSubscription;
   String? _driverId;
   String? _activeTripId;
+  bool _isOnline = false;
   final FlutterSecureStorage _storage = const FlutterSecureStorage();
+
+  final StreamController<Map<String, dynamic>> _rideRequestController =
+      StreamController<Map<String, dynamic>>.broadcast();
+  final StreamController<Map<String, dynamic>> _statusUpdateController =
+      StreamController<Map<String, dynamic>>.broadcast();
+  final StreamController<Map<String, dynamic>> _rideCancelledController =
+      StreamController<Map<String, dynamic>>.broadcast();
+  final StreamController<Position> _positionController =
+      StreamController<Position>.broadcast();
+  final StreamController<void> _reconnectController =
+      StreamController<void>.broadcast();
+
+  Stream<Map<String, dynamic>> get onRideRequest => _rideRequestController.stream;
+  Stream<Map<String, dynamic>> get onStatusUpdate => _statusUpdateController.stream;
+  Stream<Map<String, dynamic>> get onRideCancelled => _rideCancelledController.stream;
+  Stream<Position> get onPositionUpdate => _positionController.stream;
+  Stream<void> get onReconnect => _reconnectController.stream;
+
+  bool get isConnected => _socket?.connected == true;
 
   // Base URL for Dispatch Service
   String get _baseUrl => AppConfig.dispatchSocketUrl;
 
-  void init(String driverId) {
+  void init(String driverId, {bool goOnlineImmediately = true}) {
     _driverId = driverId;
+    _isOnline = goOnlineImmediately;
+    if (_socket != null && _socket!.connected) {
+      _socket?.emit('driverJoinRoom', _driverId);
+      if (_isOnline) {
+        _socket?.emit('driverGoOnline', _driverId);
+      }
+      if (_activeTripId != null) {
+        _socket?.emit('joinTrip', _activeTripId);
+      }
+      return;
+    }
     _connectSocket();
   }
 
@@ -27,7 +63,7 @@ class LocationService {
       return;
     }
 
-    // Note: namespace must match backend gateway namespace
+    _socket?.dispose();
     _socket = io.io(
       '$_baseUrl/trip-tracking',
       io.OptionBuilder()
@@ -35,30 +71,74 @@ class LocationService {
           .setAuth({'token': token})
           .setExtraHeaders({'Authorization': 'Bearer $token'})
           .enableReconnection()
+          .setReconnectionAttempts(999)
+          .setReconnectionDelay(1500)
           .disableAutoConnect()
           .build(),
     );
-    _socket?.connect();
+
     _socket?.onConnect((_) {
       debugPrint('Location Socket connected: ${_socket?.id}');
       if (_driverId != null) {
         _socket?.emit('driverJoinRoom', _driverId);
-        _socket?.emit('driverGoOnline', _driverId);
+        if (_isOnline) {
+          _socket?.emit('driverGoOnline', _driverId);
+        }
+      }
+      if (_activeTripId != null) {
+        _socket?.emit('joinTrip', _activeTripId);
       }
     });
+
     _socket?.onReconnect((_) {
       debugPrint('Location Socket reconnected: ${_socket?.id}');
       if (_driverId != null) {
         _socket?.emit('driverJoinRoom', _driverId);
-        _socket?.emit('driverGoOnline', _driverId);
+        if (_isOnline) {
+          _socket?.emit('driverGoOnline', _driverId);
+        }
+      }
+      if (_activeTripId != null) {
+        _socket?.emit('joinTrip', _activeTripId);
+      }
+      _reconnectController.add(null);
+    });
+
+    _socket?.on('newRideRequest', (data) {
+      if (data is Map) {
+        _rideRequestController.add(Map<String, dynamic>.from(data));
       }
     });
+
+    _socket?.on('statusUpdate', (data) {
+      if (data is Map) {
+        _statusUpdateController.add(Map<String, dynamic>.from(data));
+      }
+    });
+
+    _socket?.on('rideCancelled', (data) {
+      if (data is Map) {
+        _rideCancelledController.add(Map<String, dynamic>.from(data));
+      }
+    });
+
     _socket?.onDisconnect((_) => debugPrint('Location Socket disconnected'));
     _socket?.onError((data) => debugPrint('Location Socket error: $data'));
+    _socket?.connect();
+  }
+
+  void joinTripRoom(String tripId) {
+    _activeTripId = tripId;
+    if (_socket?.connected == true) {
+      _socket?.emit('joinTrip', tripId);
+    }
   }
 
   Future<void> startTracking({String? tripId}) async {
     _activeTripId = tripId;
+    if (tripId != null) {
+      joinTripRoom(tripId);
+    }
 
     bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
     if (!serviceEnabled) {
@@ -80,15 +160,13 @@ class LocationService {
       return;
     }
 
-    // Cancel existing stream if any
     await _positionStreamSubscription?.cancel();
 
-    // Start stream with Android foreground location notification so live GPS continues while navigating
     final LocationSettings locationSettings = !kIsWeb && defaultTargetPlatform == TargetPlatform.android
         ? AndroidSettings(
             accuracy: LocationAccuracy.high,
-            distanceFilter: 10,
-            intervalDuration: const Duration(seconds: 5),
+            distanceFilter: 8,
+            intervalDuration: const Duration(seconds: 4),
             foregroundNotificationConfig: const ForegroundNotificationConfig(
               notificationTitle: 'CABI Drive — Active Trip Tracking',
               notificationText: 'Sharing live GPS location for dispatch and passenger safety.',
@@ -97,16 +175,31 @@ class LocationService {
           )
         : const LocationSettings(
             accuracy: LocationAccuracy.high,
-            distanceFilter: 10, // Update every 10 meters
+            distanceFilter: 8,
           );
 
     _positionStreamSubscription =
         Geolocator.getPositionStream(locationSettings: locationSettings)
             .listen((Position position) {
+      _positionController.add(position);
       _sendLocationUpdate(position);
+    }, onError: (err) {
+      debugPrint('GPS stream error: $err');
     });
 
-    debugPrint('Started location tracking for trip: $tripId');
+    debugPrint('Started live GPS location tracking for trip: $tripId');
+  }
+
+  void emitManualLocation(double lat, double lng, {double? heading, double? speed, String? tripId}) {
+    if (_driverId == null || _socket == null || !_socket!.connected) return;
+    _socket?.emit('updateDriverLocation', {
+      'driverId': _driverId,
+      'tripId': tripId ?? _activeTripId,
+      'lat': lat,
+      'lng': lng,
+      if (heading != null && heading.isFinite) 'heading': heading,
+      if (speed != null && speed.isFinite) 'speed': speed,
+    });
   }
 
   void _sendLocationUpdate(Position position) {
@@ -114,13 +207,14 @@ class LocationService {
 
     final payload = {
       'driverId': _driverId,
-      'tripId': _activeTripId, // Can be null if just online but not on trip
+      'tripId': _activeTripId,
       'lat': position.latitude,
       'lng': position.longitude,
+      if (position.heading.isFinite && position.heading >= 0) 'heading': position.heading,
+      if (position.speed.isFinite && position.speed >= 0) 'speed': position.speed,
     };
 
     _socket?.emit('updateDriverLocation', payload);
-    // debugPrint('Location emitted: ${position.latitude}, ${position.longitude}');
   }
 
   void stopTracking() {
@@ -131,6 +225,7 @@ class LocationService {
   }
 
   void goOffline() {
+    _isOnline = false;
     if (_driverId != null && _socket != null) {
       _socket?.emit('driverGoOffline', _driverId);
     }
@@ -145,5 +240,6 @@ class LocationService {
     goOffline();
     _socket?.disconnect();
     _socket?.dispose();
+    _socket = null;
   }
 }

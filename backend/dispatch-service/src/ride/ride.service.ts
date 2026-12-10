@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException, ConflictException, HttpException, HttpStatus, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadRequestException, ForbiddenException, ConflictException, HttpException, HttpStatus, OnModuleInit, Optional } from '@nestjs/common';
 import { PrismaService } from '@cabi/backend/database';
 import { MatchingService } from '../matching/matching.service';
 import { BadgeService } from '../badge/badge.service';
@@ -6,6 +6,7 @@ import { CommissionService } from '../commission/commission.service';
 import { SettingsService } from '@cabi/backend/settings';
 import { NotificationService } from '@cabi/backend/notification-service';
 import { PricingService } from '../pricing/pricing.service';
+import { TripTrackingGateway } from '../trip-tracking.gateway';
 import { generateUserCode, resolveUserCategory } from '../utils/user-code.util';
 
 export type MobileMoneyProvider = 'MPESA' | 'AIRTEL' | 'TKASH' | 'MTN_MOMO' | 'PESALINK' | 'CASH';
@@ -32,6 +33,7 @@ export class RideService implements OnModuleInit {
   private readonly vehicleService = new VehicleService();
   private readonly notificationService: NotificationService;
   private readonly driverMissedQualifyingMap: Map<string, number> = new Map();
+  private readonly lastRematchAttemptMap: Map<string, number> = new Map();
 
   private readonly pricingService: PricingService;
 
@@ -41,15 +43,16 @@ export class RideService implements OnModuleInit {
     private badgeService: BadgeService,
     private commissionService: CommissionService,
     private settingsService: SettingsService,
-    notificationService?: NotificationService,
-    pricingService?: PricingService
+    @Optional() notificationService?: NotificationService,
+    @Optional() pricingService?: PricingService,
+    @Optional() private readonly tripTrackingGateway?: TripTrackingGateway,
   ) {
     this.notificationService = notificationService || new NotificationService();
     this.pricingService = pricingService || new PricingService(this.settingsService);
   }
 
   onModuleInit() {
-    this.logger.log('RideService initialized: 20-second assignment escalation monitor active.');
+    this.logger.log('RideService initialized: escalation, unmatched-ride & ghost-driver sweepers active.');
     setInterval(async () => {
       try {
         await this.checkExpiringAssignments();
@@ -57,6 +60,108 @@ export class RideService implements OnModuleInit {
         this.logger.error(`Error in assignment expiration check: ${err.message}`);
       }
     }, 3000);
+
+    setInterval(async () => {
+      try {
+        await this.sweepUnmatchedRides();
+      } catch (err: any) {
+        this.logger.error(`Error in unmatched ride sweeper: ${err.message}`);
+      }
+    }, 10000);
+
+    setInterval(async () => {
+      try {
+        await this.sweepStaleOnlineDrivers();
+      } catch (err: any) {
+        this.logger.error(`Error in stale driver sweeper: ${err.message}`);
+      }
+    }, 60000);
+  }
+
+  async sweepUnmatchedRides(): Promise<void> {
+    const maxWaitSec = Number(process.env.MAX_MATCH_SEARCH_SECONDS || 180);
+    const nowMs = Date.now();
+    const pendingRides = await this.prisma.ride.findMany({
+      where: {
+        status: { in: ['REQUESTED', 'MATCHING'] },
+        driverId: null,
+      },
+      take: 25,
+    });
+
+    for (const ride of pendingRides) {
+      const startedMs = new Date((ride as any).matchingStartedAt || ride.createdAt).getTime();
+      const elapsedSec = (nowMs - startedMs) / 1000;
+
+      if (elapsedSec >= maxWaitSec) {
+        const cancelled = await this.prisma.ride.updateMany({
+          where: {
+            id: ride.id,
+            status: { in: ['REQUESTED', 'MATCHING'] },
+            driverId: null,
+          },
+          data: { status: 'CANCELLED', assignmentExpiresAt: null } as any,
+        });
+        if (cancelled.count > 0) {
+          this.lastRematchAttemptMap.delete(ride.id);
+          const updated = await this.prisma.ride.findUnique({ where: { id: ride.id } });
+          this.logger.warn(`Auto-cancelled unmatched ride ${ride.id} after ${Math.round(elapsedSec)}s (NO_DRIVERS_AVAILABLE).`);
+          this.tripTrackingGateway?.emitRideCancelled(
+            ride.id,
+            updated,
+            'No nearby drivers available right now. Please try again shortly.',
+            'SYSTEM',
+            null,
+          );
+          this.notificationService.sendNotification({
+            userId: ride.passengerId,
+            title: 'No Drivers Available',
+            body: 'No nearby drivers were available to accept your ride. Please try requesting again.',
+          });
+        }
+        continue;
+      }
+
+      const lastAttempt = this.lastRematchAttemptMap.get(ride.id) || startedMs;
+      if (nowMs - lastAttempt >= 15000) {
+        this.lastRematchAttemptMap.set(ride.id, nowMs);
+        this.startMatching(ride.id).catch((err: any) =>
+          this.logger.warn(`Re-match retry failed for ride ${ride.id}: ${err?.message}`)
+        );
+      }
+    }
+  }
+
+  async sweepStaleOnlineDrivers(): Promise<void> {
+    const staleMs = Number(process.env.DRIVER_STALE_EVICT_SECONDS || 300) * 1000;
+    const nowMs = Date.now();
+    const onlineDrivers = await this.prisma.driverProfile.findMany({
+      where: {
+        isOnline: true,
+        ridesAsDriver: {
+          none: { status: { in: ['DRIVER_ASSIGNED', 'DRIVER_ARRIVED', 'IN_PROGRESS'] } },
+        },
+      },
+      select: { id: true, currentLocation: true },
+    });
+
+    const staleIds: string[] = [];
+    for (const d of onlineDrivers) {
+      const loc = d.currentLocation as any;
+      if (loc?.updatedAt) {
+        const ts = new Date(loc.updatedAt).getTime();
+        if (Number.isFinite(ts) && nowMs - ts > staleMs) {
+          staleIds.push(d.id);
+        }
+      }
+    }
+    if (staleIds.length > 0) {
+      await this.prisma.driverProfile.updateMany({
+        where: { id: { in: staleIds }, isOnline: true },
+        data: { isOnline: false },
+      });
+      this.logger.warn(`Auto-switched ${staleIds.length} stale/ghost drivers OFFLINE (no GPS heartbeat > ${Math.round(staleMs / 1000)}s).`);
+    }
   }
 
   async getWaitTimeConfig(): Promise<{ feePerMinute: number; gracePeriodMinutes: number }> {
@@ -432,18 +537,32 @@ export class RideService implements OnModuleInit {
       const timeoutSec = parseInt(process.env.DISPATCH_TIMEOUT_SECONDS || '25', 10);
       const assignmentExpiresAt = new Date(Date.now() + timeoutSec * 1000); // 25s window for driver acceptance
       const ride = await this.prisma.ride.findUnique({ where: { id: rideId } });
-      const matchingDurationMs = matchingCompletedAt.getTime() - new Date(ride.matchingStartedAt).getTime();
+      if (!ride || !['REQUESTED', 'MATCHING'].includes(ride.status)) {
+        this.logger.warn(`Skipping startMatching assignment for ride ${rideId}: status is ${ride?.status || 'MISSING'}`);
+        return;
+      }
+      const matchingDurationMs = matchingCompletedAt.getTime() - new Date((ride as any).matchingStartedAt || ride.createdAt).getTime();
 
-      await this.prisma.ride.update({
-        where: { id: rideId },
+      // Atomic conditional assignment prevents resurrecting CANCELLED rides or overwriting concurrent claims
+      const assigned = await this.prisma.ride.updateMany({
+        where: {
+          id: rideId,
+          status: { in: ['REQUESTED', 'MATCHING'] },
+          driverId: null,
+        },
         data: {
           driverId,
           status: 'DRIVER_ASSIGNED',
           assignmentExpiresAt,
           matchingCompletedAt,
-          matchingDurationMs
-        } as any
+          matchingDurationMs,
+        } as any,
       });
+
+      if (assigned.count === 0) {
+        this.logger.warn(`Skipped stale match for ride ${rideId}: ride status changed before driver ${driverId} was assigned.`);
+        return;
+      }
 
       this.logger.log(`Ride ${rideId} matched to driver ${driverId} (${timeoutSec}s window, ${matchingDurationMs}ms)`);
 
@@ -533,7 +652,7 @@ export class RideService implements OnModuleInit {
 
     // Check if ride is in an acceptable state
     if (!['REQUESTED', 'DRIVER_ASSIGNED', 'MATCHING'].includes(ride.status)) {
-      throw new Error(`Ride is not available for acceptance (current status: ${ride.status})`);
+      throw new ConflictException(`Ride is not available for acceptance (current status: ${ride.status})`);
     }
 
     // Fetch driver with vehicle information (support both driverProfile.id and user.id)
@@ -546,12 +665,28 @@ export class RideService implements OnModuleInit {
       throw new NotFoundException('Driver not found');
     }
 
+    // Prevent a driver from holding multiple concurrent accepted/active rides
+    const existingActiveRide = await this.prisma.ride.findFirst({
+      where: {
+        driverId: driver.id,
+        id: { not: rideId },
+        OR: [
+          { status: { in: ['DRIVER_ARRIVED', 'IN_PROGRESS'] } },
+          { status: 'DRIVER_ASSIGNED', assignmentExpiresAt: null },
+        ],
+      },
+      select: { id: true, status: true },
+    });
+    if (existingActiveRide) {
+      throw new ConflictException(`You already have an active ride (${existingActiveRide.id}, status: ${existingActiveRide.status}).`);
+    }
+
     // Vehicle type validation
     const driverVehicles = Array.isArray(driver.vehicles) ? driver.vehicles : [driver.vehicles].filter(Boolean);
     if (ride.requestedVehicleType && driverVehicles.length > 0) {
       const primaryVehicle = driverVehicles[0];
       if (primaryVehicle.type !== ride.requestedVehicleType) {
-        throw new Error(
+        throw new BadRequestException(
           `Vehicle type mismatch. Ride requires ${ride.requestedVehicleType}, driver has ${primaryVehicle.type}`
         );
       }
@@ -583,13 +718,18 @@ export class RideService implements OnModuleInit {
 
     const updatedRide = await this.prisma.ride.findUnique({
       where: { id: rideId },
-      include: { passenger: true, driver: true },
+      include: {
+        passenger: true,
+        driver: { include: { user: true, vehicles: true } },
+      },
     });
 
     // Reset consecutive missed qualifying trips on acceptance
     this.driverMissedQualifyingMap.delete(driver.id);
+    this.lastRematchAttemptMap.delete(rideId);
 
     this.logger.log(`Ride ${rideId} accepted by driver ${driver.id}.`);
+    this.tripTrackingGateway?.emitTripStatus(rideId, 'DRIVER_ASSIGNED', updatedRide, driver.id);
 
     // Notify passenger
     this.notificationService.sendNotification({
@@ -669,24 +809,44 @@ export class RideService implements OnModuleInit {
     const ride = await this.prisma.ride.findUnique({ where: { id: rideId } });
     if (!ride) throw new NotFoundException('Ride not found');
 
-    // Prevent race condition: if ride is already active or finished, ignore delayed pass
-    if (['DRIVER_ARRIVED', 'IN_PROGRESS', 'COMPLETED'].includes(ride.status)) {
+    // Prevent race condition: ignore pass on cancelled, active, finished, or already-accepted rides
+    if (['CANCELLED', 'DRIVER_ARRIVED', 'IN_PROGRESS', 'COMPLETED'].includes(ride.status)) {
       this.logger.warn(`Ignoring passRide for ride ${rideId} because ride is already ${ride.status}`);
+      return ride;
+    }
+
+    if (ride.driverId !== resolvedDriverId || !(ride as any).assignmentExpiresAt) {
+      this.logger.warn(
+        `Ignoring passRide for ride ${rideId} by driver ${resolvedDriverId}: offer already accepted or assigned to another driver (${ride.driverId || 'none'}).`
+      );
       return ride;
     }
 
     const currentPassed: string[] = (ride as any).passedDriverIds || [];
     const updatedPassed = Array.from(new Set([...currentPassed, resolvedDriverId, driverId]));
 
-    const updatedRide = await this.prisma.ride.update({
-      where: { id: rideId },
+    // Atomic conditional release ensures acceptRide winning the race is never overwritten by a delayed timeout/pass
+    const released = await this.prisma.ride.updateMany({
+      where: {
+        id: rideId,
+        driverId: resolvedDriverId,
+        status: 'DRIVER_ASSIGNED',
+        assignmentExpiresAt: { not: null },
+      } as any,
       data: {
         driverId: null,
         status: 'MATCHING',
         passedDriverIds: updatedPassed,
         assignmentExpiresAt: null,
-      } as any
+      } as any,
     });
+
+    if (released.count === 0) {
+      this.logger.warn(`passRide atomic guard skipped ride ${rideId}: offer was already accepted or cancelled.`);
+      return (await this.prisma.ride.findUnique({ where: { id: rideId } })) || ride;
+    }
+
+    const updatedRide = await this.prisma.ride.findUnique({ where: { id: rideId } });
 
     // Qualifying trip evaluation & 3-miss auto-offline rule
     const isQualifying = this.isQualifyingTrip(ride, driver);
@@ -927,6 +1087,7 @@ export class RideService implements OnModuleInit {
 
     const activeTripCode = (ride as any).tripCode || 'TRP-RIDE';
     this.logger.log(`Driver arrived at pickup for ride ${rideId} [${activeTripCode}] at ${arrivedAt.toISOString()}`);
+    this.tripTrackingGateway?.emitTripStatus(rideId, 'DRIVER_ARRIVED', updatedRide, ride.driverId);
 
     this.notificationService.sendNotification({
       userId: ride.passengerId,
@@ -979,6 +1140,7 @@ export class RideService implements OnModuleInit {
 
     const activeTripCode = (ride as any).tripCode || 'TRP-RIDE';
     this.logger.log(`Ride ${rideId} started (IN_PROGRESS). Trip Code: ${activeTripCode}`);
+    this.tripTrackingGateway?.emitTripStatus(rideId, 'IN_PROGRESS', updatedRide, ride.driverId);
 
     // Notify passenger
     this.notificationService.sendNotification({
@@ -1113,7 +1275,7 @@ export class RideService implements OnModuleInit {
     this.awardRideCompletionBadges(updatedRide.passengerId, updatedRide.driverId, Number(finalFare), rideId);
 
     // Calculate payouts, commissions, and settle Postgres Wallets atomically
-    let settledPaymentStatus = 'PAID';
+    let settledPaymentStatus = 'PENDING';
     if (status === 'COMPLETED' && updatedRide.driverId) {
       try {
         const payoutResult = await this.commissionService.calculateTripPayout({
@@ -1128,9 +1290,13 @@ export class RideService implements OnModuleInit {
           payoutResult,
         );
 
+        const isSettled = settledPaymentStatus === 'PAID' || settledPaymentStatus === 'CORPORATE_BILLED';
+        if (!isSettled) {
+          this.logger.warn(`Skipping referral/SACCO external remittances for ride ${rideId} because paymentStatus=${settledPaymentStatus}.`);
+        }
+
         // ── Referral Incentive Distribution ─────────────────────────────────
-        // Calculate multi-tier referral commissions from trip activities
-        // Deducted from platform net commission (driver take-home untouched).
+        if (isSettled) {
         const referralServiceUrl =
           process.env.REFERRAL_SERVICE_URL ||
           (process.env.NODE_ENV === 'production'
@@ -1162,9 +1328,6 @@ export class RideService implements OnModuleInit {
         });
 
         // ── Sacco Remittance (External Partner Integration) ──────────────────
-        // Only remit if the driver is enrolled in the external Sacco.
-        // The sacco-service handles the split computation (mandatory% + incentive%),
-        // records the ledger entry, and forwards funds to the partner via REST/CSV.
         const saccoServiceUrl =
           process.env.SACCO_SERVICE_URL ||
           process.env.Sacco_SERVICE_URL ||
@@ -1191,14 +1354,25 @@ export class RideService implements OnModuleInit {
             this.logger.log(`Sacco remittance recorded for ride ${rideId}`);
           }
         }).catch(err => {
-          // Non-critical: log and continue — driver still gets paid
           this.logger.error(`Failed to call Sacco service for remittance: ${err.message}`);
         });
+        }
 
       } catch (commissionError: any) {
-        this.logger.error(`Failed to process payout/commission: ${commissionError.message}`);
+        settledPaymentStatus = 'PENDING';
+        await this.prisma.ride
+          .update({ where: { id: rideId }, data: { paymentStatus: 'PENDING' } })
+          .catch(() => {});
+        this.logger.error(`Failed to process payout/commission for ride ${rideId}; marked paymentStatus=PENDING: ${commissionError.message}`);
       }
     }
+
+    this.tripTrackingGateway?.emitTripStatus(
+      rideId,
+      'COMPLETED',
+      { ...updatedRide, paymentStatus: settledPaymentStatus },
+      updatedRide.driverId,
+    );
 
     this.notificationService.sendNotification({
       userId: ride.passengerId,
@@ -1573,8 +1747,11 @@ export class RideService implements OnModuleInit {
             data: { currentMonthSpent: { increment: finalFare } },
           });
 
-          // Sync corporate prepaid/overdraft ledger in Setting for real-time Corporate Portal visibility
+          // Lock corporate wallet setting row to serialize concurrent corporate employee completions
           const walletKey = `corp:wallet:${corpEmp.corporateAccountId}`;
+          if (typeof tx.$queryRawUnsafe === 'function') {
+            await tx.$queryRawUnsafe('SELECT "key" FROM "Setting" WHERE "key" = $1 FOR UPDATE', walletKey).catch(() => {});
+          }
           const existingWallet = await this.readJsonSetting<any>(walletKey, tx);
           if (existingWallet) {
             let remaining = finalFare;
@@ -2042,6 +2219,50 @@ export class RideService implements OnModuleInit {
 
     await this.assertRideParticipant(ride, caller, ['PASSENGER', 'DRIVER']);
 
+    const callerId = String(caller?.sub || caller?.id || caller?.userId || '');
+    const callerRole = String(caller?.role || '').toUpperCase();
+    const isDriverCaller =
+      callerRole === 'DRIVER' ||
+      (callerId !== '' && callerId !== String(ride.passengerId) && (
+        callerId === String(ride.driverId || '') ||
+        String(caller?.driverProfileId || caller?.driverProfile?.id || '') === String(ride.driverId || '')
+      ));
+
+    // If a driver cancels BEFORE arriving/starting, re-dispatch the passenger to another driver instead of killing their ride
+    if (isDriverCaller && ride.status === 'DRIVER_ASSIGNED' && ride.driverId) {
+      const currentPassed: string[] = (ride as any).passedDriverIds || [];
+      const updatedPassed = Array.from(new Set([...currentPassed, ride.driverId]));
+      const released = await this.prisma.ride.updateMany({
+        where: { id: rideId, status: 'DRIVER_ASSIGNED', driverId: ride.driverId },
+        data: {
+          driverId: null,
+          status: 'MATCHING',
+          assignmentExpiresAt: null,
+          passedDriverIds: updatedPassed,
+        } as any,
+      });
+      if (released.count === 0) {
+        throw new ConflictException(`Ride cannot be cancelled in its current status (${ride.status}).`);
+      }
+      const redispatchedRide = await this.prisma.ride.findUnique({ where: { id: rideId } });
+      this.logger.warn(`Driver ${ride.driverId} cancelled assigned ride ${rideId} (${reason}). Re-dispatching passenger to next driver.`);
+      this.tripTrackingGateway?.emitTripStatus(rideId, 'MATCHING', redispatchedRide, ride.driverId);
+      this.notificationService.sendNotification({
+        userId: ride.passengerId,
+        title: 'Finding a New Driver',
+        body: 'Your previous driver could not continue. We are matching you with the next closest verified driver.',
+      });
+      this.startMatching(rideId).catch((err: any) =>
+        this.logger.error(`Failed to re-dispatch ride ${rideId} after driver cancel: ${err?.message}`)
+      );
+      return {
+        ...redispatchedRide,
+        redispatched: true,
+        assessedWaitFee: 0,
+        message: 'Driver unassigned. Finding next available driver for passenger.',
+      };
+    }
+
     // Atomic conditional cancellation prevents cancelling already-completed/cancelled rides
     // and blocks repeated wait-fee wallet inflation
     const cancelled = await this.prisma.ride.updateMany({
@@ -2049,14 +2270,15 @@ export class RideService implements OnModuleInit {
         id: rideId,
         status: { in: ['REQUESTED', 'MATCHING', 'DRIVER_ASSIGNED', 'DRIVER_ARRIVED', 'IN_PROGRESS'] },
       },
-      data: { status: 'CANCELLED' },
+      data: { status: 'CANCELLED', assignmentExpiresAt: null } as any,
     });
     if (cancelled.count === 0) {
       throw new ConflictException(`Ride cannot be cancelled in its current status (${ride.status}).`);
     }
 
     const updatedRide = await this.prisma.ride.findUnique({ where: { id: rideId } });
-    this.logger.log(`Ride ${rideId} cancelled. Reason: ${reason}`);
+    const cancelledBy: 'PASSENGER' | 'DRIVER' = isDriverCaller ? 'DRIVER' : 'PASSENGER';
+    this.logger.log(`Ride ${rideId} cancelled by ${cancelledBy}. Reason: ${reason}`);
 
     // --- Restore any locked wait fee that was attached to this cancelled ride ---
     try {
@@ -2087,7 +2309,7 @@ export class RideService implements OnModuleInit {
     let gracePeriodMinutes = 3;
 
     const driverArrivedAt = (ride as any).driverArrivedAt as Date | null;
-    if (ride.status === 'DRIVER_ARRIVED' && driverArrivedAt && ride.driverId) {
+    if (!isDriverCaller && ride.status === 'DRIVER_ARRIVED' && driverArrivedAt && ride.driverId) {
       const config = await this.getWaitTimeConfig();
       feePerMinute = config.feePerMinute;
       gracePeriodMinutes = config.gracePeriodMinutes;
@@ -2200,8 +2422,8 @@ export class RideService implements OnModuleInit {
         : `Trip Cancellation Flagged: ${category}`;
 
       const description = ride.status === 'IN_PROGRESS'
-        ? `Ride ${rideId} was cancelled midway during IN_PROGRESS. Charges have been frozen pending supervisor review. Reason: "${reason || 'Not specified'}". Passenger: ${ride.passengerId}, Driver: ${ride.driverId || 'None assigned'}.`
-        : `Ride ${rideId} cancelled by passenger. Reason: "${reason || 'Not specified'}". ${
+        ? `Ride ${rideId} was cancelled midway during IN_PROGRESS by ${cancelledBy.toLowerCase()}. Charges have been frozen pending supervisor review. Reason: "${reason || 'Not specified'}". Passenger: ${ride.passengerId}, Driver: ${ride.driverId || 'None assigned'}.`
+        : `Ride ${rideId} cancelled by ${cancelledBy.toLowerCase()}. Reason: "${reason || 'Not specified'}". ${
         assessedWaitFee > 0
           ? `Driver waited ${chargeableMinutes.toFixed(1)} chargeable mins (@ KES ${feePerMinute}/min = KES ${assessedWaitFee}). Fee credited to driver wallet.`
           : 'Cancellation flagged due to dispute or safety concern.'
@@ -2236,14 +2458,23 @@ export class RideService implements OnModuleInit {
       }
     }
 
-    // Notify driver of cancellation
+    // Notify driver of cancellation and broadcast live cancellation over WebSocket
     if (ride.driverId) {
       this.notificationService.sendNotification({
         userId: ride.driverId,
         title: `Ride Cancelled [${(ride as any).tripCode || 'TRP-RIDE'}]`,
-        body: `The ride was cancelled by passenger. Reason: ${reason || 'Not specified'}`
+        body: `The ride was cancelled by ${cancelledBy.toLowerCase()}. Reason: ${reason || 'Not specified'}`
       });
     }
+
+    this.tripTrackingGateway?.emitRideCancelled(
+      rideId,
+      updatedRide,
+      reason || 'Cancelled',
+      cancelledBy,
+      ride.driverId,
+      assessedWaitFee,
+    );
 
     return updatedRide;
   }

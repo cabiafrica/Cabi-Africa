@@ -291,13 +291,28 @@ export class RideController {
         const anonId = d.driverId
           ? `drv_${crypto.createHash('sha256').update(String(d.driverId)).digest('hex').slice(0, 8)}`
           : undefined;
+        const rawLat = typeof d.location?.lat === 'number' ? d.location.lat : d.lat;
+        const rawLng = typeof d.location?.lng === 'number' ? d.location.lng : d.lng;
+        const latVal = typeof rawLat === 'number' ? Number(rawLat.toFixed(4)) : rawLat;
+        const lngVal = typeof rawLng === 'number' ? Number(rawLng.toFixed(4)) : rawLng;
+        const headingVal = typeof d.heading === 'number' ? d.heading : d.location?.heading;
+        const distanceKmVal =
+          typeof d.distance === 'number'
+            ? Number(d.distance.toFixed(2))
+            : d.distanceKm;
+        const etaMinutesVal = d.estimatedArrivalMinutes ?? d.etaMinutes;
         return {
           driverId: anonId,
-          lat: typeof d.lat === 'number' ? Number(d.lat.toFixed(4)) : d.lat,
-          lng: typeof d.lng === 'number' ? Number(d.lng.toFixed(4)) : d.lng,
-          heading: d.heading,
-          distanceKm: d.distanceKm,
-          etaMinutes: d.etaMinutes,
+          lat: latVal,
+          lng: lngVal,
+          location: {
+            lat: latVal,
+            lng: lngVal,
+            ...(headingVal !== undefined ? { heading: headingVal } : {}),
+          },
+          heading: headingVal,
+          distanceKm: distanceKmVal,
+          etaMinutes: etaMinutesVal,
           vehicleType: d.vehicleType,
           rating: d.rating,
           badgeTier: d.badgeTier,

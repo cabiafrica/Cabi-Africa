@@ -203,31 +203,17 @@ export class DispatchService {
     }
 
     async completeRide(rideId: string) {
-        const completedRide = await this.prisma.ride.update({
-            where: { id: rideId },
-            data: {
-                status: RideStatus.COMPLETED,
-            },
-            include: {
-                passenger: { select: DispatchService.SAFE_USER_SELECT },
-                driver: {
-                    include: {
-                        user: { select: DispatchService.SAFE_USER_SELECT },
-                        vehicles: true,
-                    },
-                },
-            },
-        });
-
-        this.gateway.server.to(rideId).emit('statusUpdate', { status: RideStatus.COMPLETED, ride: completedRide });
-        this.gateway.server.to('dispatch-monitors').emit('tripUpdate', completedRide);
-
-        // Asynchronously dispatch HTML receipts to passenger and driver
-        this.sendRideReceipts(rideId).catch((err: any) => {
-            this.logger.error(`Failed to send ride receipts for ride ${rideId}: ${err?.message}`);
-        });
-
-        return completedRide;
+        const existing = await this.prisma.ride.findUnique({ where: { id: rideId } });
+        if (!existing) {
+            throw new NotFoundException(`Ride with ID ${rideId} not found`);
+        }
+        if (existing.status === RideStatus.COMPLETED) {
+            return existing;
+        }
+        throw new HttpException(
+            'Use POST /api/rides/:id/complete so trip completion runs atomic fare, commission, and wallet settlement.',
+            HttpStatus.BAD_REQUEST,
+        );
     }
 
     async sendRideReceipts(rideId: string) {
@@ -412,22 +398,29 @@ export class DispatchService {
     }
 
     async updateDriverStatus(driverId: string, isOnline: boolean) {
-        if (isOnline) {
-            const driver = await this.prisma.driverProfile.findUnique({
-                where: { id: driverId },
-                select: { isBiometricVerified: true }
-            });
-            if (!driver?.isBiometricVerified) {
-                throw new HttpException('Biometric verification required to go online. Please verify your identity in the app.', HttpStatus.FORBIDDEN);
-            }
+        const driver = await this.prisma.driverProfile.findFirst({
+            where: { OR: [{ id: driverId }, { userId: driverId }] },
+            select: { id: true, isBiometricVerified: true, currentLocation: true }
+        });
+        if (!driver) {
+            throw new NotFoundException(`Driver profile not found for ${driverId}`);
         }
+        if (isOnline && !driver.isBiometricVerified) {
+            throw new HttpException('Biometric verification required to go online. Please verify your identity in the app.', HttpStatus.FORBIDDEN);
+        }
+        const loc = (driver.currentLocation && typeof driver.currentLocation === 'object')
+            ? { ...(driver.currentLocation as Record<string, any>), updatedAt: new Date().toISOString() }
+            : undefined;
         return this.prisma.driverProfile.update({
-            where: { id: driverId },
-            data: { isOnline }
+            where: { id: driver.id },
+            data: {
+                isOnline,
+                ...(isOnline && loc ? { currentLocation: loc } : {}),
+            }
         });
     }
 
-    async updateDriverLocation(driverId: string, location: { lat: number; lng: number }) {
+    async updateDriverLocation(driverId: string, location: { lat: number; lng: number; heading?: number; speed?: number }) {
         const driver = await this.prisma.driverProfile.findFirst({
             where: {
                 OR: [{ id: driverId }, { userId: driverId }]
@@ -437,9 +430,16 @@ export class DispatchService {
         if (!driver) {
             return null;
         }
+        const payload = {
+            lat: Number(location.lat),
+            lng: Number(location.lng),
+            ...(typeof location.heading === 'number' && Number.isFinite(location.heading) ? { heading: location.heading } : {}),
+            ...(typeof location.speed === 'number' && Number.isFinite(location.speed) ? { speed: location.speed } : {}),
+            updatedAt: new Date().toISOString(),
+        };
         return this.prisma.driverProfile.update({
             where: { id: driver.id },
-            data: { currentLocation: location }
+            data: { currentLocation: payload }
         });
     }
 

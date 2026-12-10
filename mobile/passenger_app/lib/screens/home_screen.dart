@@ -33,6 +33,7 @@ import '../widgets/sos_button.dart';
 import '../widgets/in_app_call_modal.dart';
 import '../widgets/trip_chat_modal.dart';
 import '../services/trip_communication_service.dart';
+import '../services/trip_tracking_socket_service.dart';
 import '../services/audio_notification_service.dart';
 import '../services/passenger_biometric_service.dart';
 part 'home_screen_panels.dart';
@@ -54,7 +55,8 @@ enum TripStatus {
   arrived
 }
 
-class _HomeScreenState extends ConsumerState<HomeScreen> {
+class _HomeScreenState extends ConsumerState<HomeScreen>
+    with WidgetsBindingObserver {
   LatLng? _pickupLocation;
   LatLng? _dropoffLocation;
   String? _selectedVehicleId;
@@ -94,7 +96,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   final Map<String, LatLng> _prevNearbyDriverLocations = {};
   final Map<String, double> _nearbyDriverBearings = {};
   LatLng? _prevAssignedDriverLocation;
+  LatLng? _liveDriverLocation;
   double _assignedDriverHeading = 0.0;
+  String? _initializedCommTripId;
+  StreamSubscription<Map<String, dynamic>>? _tripLocationSub;
+  StreamSubscription<Map<String, dynamic>>? _tripStatusSub;
+  StreamSubscription<Map<String, dynamic>>? _tripCancelledSub;
+  StreamSubscription<void>? _tripReconnectSub;
   bool _isCancelling = false;
   bool _isFullScreenMap = false;
   bool _isForSomeone = false;
@@ -176,16 +184,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _selectedVehicleId = 'standard'; // 'standard' is default
     _selectedVehicleType = 'STANDARD'; // Default vehicle type
-    TripCommunicationService.instance.init(
-      tripId: 'CABI-982',
-      role: MessageRole.passenger,
-      myName: 'Sarah Jenkins',
-      peerName: 'James Mwangi',
-      peerVehicle: 'Toyota Axio • KDA 892J',
-    );
     TripCommunicationService.instance.addListener(_handlePassengerCommUpdates);
+    _subscribeToTripSocket();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkActiveRide();
       _initLocationTracking();
@@ -199,6 +202,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         }
       });
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    if (state == AppLifecycleState.resumed && mounted) {
+      _checkActiveRide();
+    }
   }
 
   void _handlePassengerCommUpdates() {
@@ -215,12 +226,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     TripCommunicationService.instance.removeListener(_handlePassengerCommUpdates);
+    TripTrackingSocketService.instance.leaveTrip();
+    _tripLocationSub?.cancel();
+    _tripStatusSub?.cancel();
+    _tripCancelledSub?.cancel();
+    _tripReconnectSub?.cancel();
     _searchCountdownTimer?.cancel();
     _rideUpdateTimer?.cancel();
     _nearbyDriversTimer?.cancel();
     _arrivalTimer?.cancel();
     _tripTimer?.cancel();
+    _autoSimTimer?.cancel();
     _locationSubscription?.cancel();
     super.dispose();
   }

@@ -249,9 +249,11 @@ export class MatchingService {
 
         this.logger.log(`Found ${onlineDrivers.length} online drivers`);
 
-        // Calculate distances and filter by max distance
+        // Calculate distances and filter by max distance & GPS freshness
         const driversWithDistance: DriverMatch[] = [];
         let minDistance = Infinity;
+        const staleTtlMs = Number(process.env.DRIVER_STALE_TTL_SECONDS || 180) * 1000;
+        const nowMs = Date.now();
 
         for (const driver of onlineDrivers) {
             if (!driver.currentLocation) continue;
@@ -259,6 +261,13 @@ export class MatchingService {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const location = driver.currentLocation as any;
             if (!location.lat || !location.lng) continue;
+
+            if (location.updatedAt) {
+                const updatedMs = new Date(location.updatedAt).getTime();
+                if (Number.isFinite(updatedMs) && nowMs - updatedMs > staleTtlMs) {
+                    continue; // Evict ghost/stale drivers whose GPS heartbeat expired
+                }
+            }
 
             const distance = this.calculateDistance(
                 pickupLat,

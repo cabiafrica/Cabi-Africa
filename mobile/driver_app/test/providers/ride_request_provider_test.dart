@@ -54,5 +54,16 @@ void main() {
         expect(provider.currentRideRequest, isNull);
       });
     });
+
+    test('syncs countdown from server assignmentExpiresAt', () {
+      final expiresAt = DateTime.now().add(const Duration(seconds: 12)).toIso8601String();
+      provider.setRideRequest({
+        'rideId': '456',
+        'assignmentExpiresAt': expiresAt,
+      });
+
+      expect(provider.countdown, inInclusiveRange(10, 12));
+      expect(provider.initialCountdown, provider.countdown);
+    });
   });
 }

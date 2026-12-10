@@ -403,7 +403,206 @@ extension _HomeScreenLogic on _HomeScreenState {
     debugPrint('[SEARCH] Passenger manually tapped Retry to restart search wave.');
   }
 
+  void _subscribeToTripSocket() {
+    final socket = TripTrackingSocketService.instance;
+
+    _tripLocationSub?.cancel();
+    _tripLocationSub = socket.onLocationUpdate.listen((event) {
+      if (!mounted) return;
+      final eventTripId = event['tripId']?.toString();
+      if (eventTripId != null &&
+          eventTripId.isNotEmpty &&
+          _currentRideId != null &&
+          eventTripId != _currentRideId) {
+        return;
+      }
+      final lat = (event['lat'] as num?)?.toDouble();
+      final lng = (event['lng'] as num?)?.toDouble();
+      if (lat == null || lng == null || (lat == 0 && lng == 0)) return;
+
+      final livePos = LatLng(lat, lng);
+      final rawHeading = (event['heading'] as num?)?.toDouble();
+      final serverEta = (event['etaMinutes'] as num?)?.round();
+
+      _updateState(() {
+        if (rawHeading != null && rawHeading.isFinite && rawHeading >= 0) {
+          _assignedDriverHeading = rawHeading;
+        } else if (_prevAssignedDriverLocation != null &&
+            (_prevAssignedDriverLocation!.latitude != livePos.latitude ||
+                _prevAssignedDriverLocation!.longitude != livePos.longitude)) {
+          _assignedDriverHeading =
+              calculateBearingDegrees(_prevAssignedDriverLocation!, livePos);
+        }
+        _prevAssignedDriverLocation = livePos;
+        _liveDriverLocation = livePos;
+
+        if (serverEta != null && serverEta > 0) {
+          _arrivalDurationMinutes = serverEta.clamp(1, 120);
+        } else {
+          _arrivalDurationMinutes = _computeEtaMinutesFrom(livePos);
+        }
+
+        if (_tripStatus == TripStatus.onTrip) {
+          _updateRealTripProgress(livePos);
+        }
+      });
+    });
+
+    _tripStatusSub?.cancel();
+    _tripStatusSub = socket.onStatusUpdate.listen((event) {
+      if (!mounted) return;
+      final eventTripId = (event['tripId'] ?? event['id'])?.toString();
+      if (eventTripId != null &&
+          eventTripId.isNotEmpty &&
+          _currentRideId != null &&
+          eventTripId != _currentRideId) {
+        return;
+      }
+      final merged = <String, dynamic>{
+        ...(_currentRideData ?? {}),
+        ...event,
+        if (eventTripId != null && eventTripId.isNotEmpty) 'id': eventTripId,
+      };
+      _updateState(() {
+        _updateTripStatusFromBackend(merged);
+      });
+      // Pull full ride object if driver metadata wasn't in the socket status payload
+      if (merged['driver'] == null && _currentRideId != null) {
+        _pollRideUpdates();
+      }
+    });
+
+    _tripCancelledSub?.cancel();
+    _tripCancelledSub = socket.onRideCancelled.listen((event) {
+      if (!mounted) return;
+      final eventTripId = (event['tripId'] ?? event['id'])?.toString();
+      if (eventTripId != null &&
+          eventTripId.isNotEmpty &&
+          _currentRideId != null &&
+          eventTripId != _currentRideId) {
+        return;
+      }
+      final reason = event['reason']?.toString() ?? '';
+      _updateState(() {
+        _updateTripStatusFromBackend({
+          ...(_currentRideData ?? {}),
+          if (_currentRideId != null) 'id': _currentRideId,
+          'status': 'CANCELLED',
+        });
+      });
+      if (mounted && reason.isNotEmpty) {
+        final friendly = reason == 'NO_DRIVERS_AVAILABLE'
+            ? 'No nearby drivers were available right now. Please try again shortly.'
+            : 'Trip cancelled: $reason';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(friendly),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    });
+
+    _tripReconnectSub?.cancel();
+    _tripReconnectSub = socket.onReconnect.listen((_) {
+      if (!mounted) return;
+      _checkActiveRide();
+    });
+  }
+
+  int _computeEtaMinutesFrom(LatLng driverPos) {
+    final target = _tripStatus == TripStatus.onTrip
+        ? (_dropoffLocation ?? _passengerLocation)
+        : (_pickupLocation ?? _passengerLocation);
+    final meters = Geolocator.distanceBetween(
+      driverPos.latitude,
+      driverPos.longitude,
+      target.latitude,
+      target.longitude,
+    );
+    if (!meters.isFinite || meters <= 100) return 1;
+    // Urban average ~24 km/h (~400 m/min)
+    return (meters / 400.0).ceil().clamp(1, 120);
+  }
+
+  void _updateRealTripProgress(LatLng driverPos) {
+    final route = _roadRoute;
+    if (route == null || route.length < 2) return;
+    int closestIdx = 0;
+    double minDist = double.infinity;
+    for (int i = 0; i < route.length; i++) {
+      final dLat = route[i].latitude - driverPos.latitude;
+      final dLng = route[i].longitude - driverPos.longitude;
+      final sq = dLat * dLat + dLng * dLng;
+      if (sq < minDist) {
+        minDist = sq;
+        closestIdx = i;
+      }
+    }
+    final nextRatio = (closestIdx / (route.length - 1)).clamp(0.02, 0.98);
+    if ((nextRatio - _tripProgressRatio).abs() >= 0.01) {
+      _tripProgressRatio = nextRatio;
+      _updateDynamicAlternativeRoutes();
+    }
+  }
+
+  void _syncTripCommunication(Map<String, dynamic> ride) {
+    final rideId = (ride['id'] ?? _currentRideId)?.toString();
+    if (rideId == null || rideId.isEmpty || rideId == 'mock-ride-id') return;
+    if (_initializedCommTripId == rideId) return;
+
+    final authState = ref.read(passengerAuthProvider);
+    final user = authState is Authenticated ? authState.user : null;
+    final myName = (user?['fullName'] ??
+            (user?['firstName'] != null
+                ? '${user!['firstName']} ${user['lastName'] ?? ''}'.trim()
+                : null) ??
+            'Passenger')
+        .toString();
+
+    final driver = ride['driver'];
+    final driverUser = driver is Map ? driver['user'] : null;
+    final peerName = (driver is Map
+            ? (driver['preferredPublicName'] ??
+                driver['fullName'] ??
+                (driverUser is Map ? driverUser['fullName'] : null))
+            : null)
+        ?.toString() ??
+        'Your Driver';
+
+    final rawVehicle = driver is Map
+        ? (driver['vehicle'] ??
+            (driver['vehicles'] is List && (driver['vehicles'] as List).isNotEmpty
+                ? (driver['vehicles'] as List).first
+                : driver['vehicles']))
+        : null;
+    String peerVehicle = 'Cabi Partner Vehicle';
+    if (rawVehicle is Map) {
+      final make = rawVehicle['make']?.toString() ?? '';
+      final model = rawVehicle['model']?.toString() ?? '';
+      final plate = rawVehicle['licensePlate']?.toString() ?? '';
+      final namePart = '$make $model'.trim();
+      if (namePart.isNotEmpty && plate.isNotEmpty) {
+        peerVehicle = '$namePart • $plate';
+      } else if (namePart.isNotEmpty) {
+        peerVehicle = namePart;
+      } else if (plate.isNotEmpty) {
+        peerVehicle = plate;
+      }
+    }
+
+    _initializedCommTripId = rideId;
+    TripCommunicationService.instance.init(
+      tripId: rideId,
+      role: MessageRole.passenger,
+      myName: myName,
+      peerName: peerName,
+      peerVehicle: peerVehicle,
+    );
+  }
+
   void _resetToIdle() {
+    TripTrackingSocketService.instance.leaveTrip();
     _searchCountdownTimer?.cancel();
     _rideUpdateTimer?.cancel();
     _arrivalTimer?.cancel();
@@ -417,6 +616,9 @@ extension _HomeScreenLogic on _HomeScreenState {
     _pickupAddress = "Current Location";
     _currentRideId = null;
     _currentRideData = null;
+    _liveDriverLocation = null;
+    _prevAssignedDriverLocation = null;
+    _initializedCommTripId = null;
     _isCancelling = false;
     _searchCountdownSeconds = 30;
     _mapController?.moveCamera(_passengerLocation, zoom: 15.0);
@@ -424,8 +626,62 @@ extension _HomeScreenLogic on _HomeScreenState {
 
   void _updateTripStatusFromBackend(Map<String, dynamic> ride) {
     _currentRideData = ride;
+    final rideId = ride['id']?.toString();
+    if (rideId != null && rideId.isNotEmpty) {
+      _currentRideId = rideId;
+    }
+
+    // Hydrate pickup/dropoff coordinates & addresses for mid-trip app restart recovery
+    final pickup = ride['pickupLocation'];
+    if (pickup is Map) {
+      final pLat = (pickup['lat'] as num?)?.toDouble();
+      final pLng = (pickup['lng'] as num?)?.toDouble();
+      if (pLat != null && pLng != null && (pLat != 0 || pLng != 0)) {
+        _pickupLocation ??= LatLng(pLat, pLng);
+      }
+      final pAddr = pickup['address']?.toString();
+      if (pAddr != null && pAddr.isNotEmpty && _pickupAddress == 'Current Location') {
+        _pickupAddress = pAddr;
+      }
+    }
+    final dropoff = ride['dropoffLocation'];
+    if (dropoff is Map) {
+      final dLat = (dropoff['lat'] as num?)?.toDouble();
+      final dLng = (dropoff['lng'] as num?)?.toDouble();
+      if (dLat != null && dLng != null && (dLat != 0 || dLng != 0)) {
+        _dropoffLocation ??= LatLng(dLat, dLng);
+      }
+      final dAddr = dropoff['address']?.toString();
+      if (dAddr != null && dAddr.isNotEmpty && _destination == 'Where to?') {
+        _destination = dAddr;
+      }
+    }
+    if (_pickupLocation != null &&
+        _dropoffLocation != null &&
+        (_roadRoute == null || _roadRoute!.isEmpty)) {
+      _fetchRoadRoute();
+    }
+
+    // Extract latest driver location from REST payload if socket hasn't pushed a newer point
+    final driverLoc = ride['driver'] is Map ? ride['driver']['currentLocation'] : null;
+    if (driverLoc is Map && driverLoc['lat'] is num && driverLoc['lng'] is num) {
+      final dLat = (driverLoc['lat'] as num).toDouble();
+      final dLng = (driverLoc['lng'] as num).toDouble();
+      if (dLat != 0 || dLng != 0) {
+        _liveDriverLocation ??= LatLng(dLat, dLng);
+      }
+    }
+
     final status = ride['status']?.toString().toUpperCase();
     final hasAssignedDriver = ride['driverId'] != null || ride['driver'] != null;
+
+    if (_currentRideId != null &&
+        _currentRideId != 'mock-ride-id' &&
+        status != 'COMPLETED' &&
+        status != 'CANCELLED') {
+      TripTrackingSocketService.instance.joinTrip(_currentRideId!);
+    }
+
     if (status == 'REQUESTED' || status == 'MATCHING') {
       if (_tripStatus != TripStatus.searching) {
         _tripStatus = TripStatus.searching;
@@ -433,26 +689,37 @@ extension _HomeScreenLogic on _HomeScreenState {
       }
     } else if ((status == 'DRIVER_ASSIGNED' || status == 'ACCEPTED') && hasAssignedDriver) {
       _searchCountdownTimer?.cancel();
+      _syncTripCommunication(ride);
       if (_tripStatus != TripStatus.driverFound) {
         _tripStatus = TripStatus.driverFound;
-        _arrivalDurationMinutes = 5;
+        _arrivalDurationMinutes = _liveDriverLocation != null
+            ? _computeEtaMinutesFrom(_liveDriverLocation!)
+            : 5;
         AudioNotificationService.instance.play('driver_matched');
         _startArrivalTimer();
       }
     } else if (status == 'ARRIVED' || status == 'DRIVER_ARRIVED') {
       _searchCountdownTimer?.cancel();
+      _syncTripCommunication(ride);
       if (_tripStatus != TripStatus.arrived) {
         _tripStatus = TripStatus.arrived;
+        _arrivalDurationMinutes = 0;
         AudioNotificationService.instance.play('driver_arrived');
       }
     } else if (status == 'IN_PROGRESS') {
       _searchCountdownTimer?.cancel();
+      _syncTripCommunication(ride);
       if (_tripStatus != TripStatus.onTrip) {
         _tripStatus = TripStatus.onTrip;
+        if (_liveDriverLocation != null) {
+          _arrivalDurationMinutes = _computeEtaMinutesFrom(_liveDriverLocation!);
+          _updateRealTripProgress(_liveDriverLocation!);
+        }
         AudioNotificationService.instance.play('trip_started');
         _startTripSimulation();
       }
     } else if (status == 'COMPLETED' || status == 'CANCELLED') {
+      TripTrackingSocketService.instance.leaveTrip();
       if (_tripStatus != TripStatus.idle) {
         final completedRideId = _currentRideId ?? ride['id']?.toString() ?? '';
         final driverName = ride['driver']?['user']?['fullName']?.toString() ?? 'Your Driver';
@@ -470,7 +737,7 @@ extension _HomeScreenLogic on _HomeScreenState {
                     driverName: driverName,
                     fare: (ride['fare'] as num?)?.toDouble() ?? 350.0,
                     destination: _destination,
-                    vehicleInfo: (ride['driver']?['vehicle']?['model'] ?? 'Toyota Axio • KDA 892J').toString(),
+                    vehicleInfo: (ride['driver']?['vehicle']?['model'] ?? 'Cabi Partner Vehicle').toString(),
                   ),
                 ),
               ).then((_) {
@@ -553,29 +820,33 @@ extension _HomeScreenLogic on _HomeScreenState {
             ?.toString(),
       );
       final liveDriverLocMap = _currentRideData?['driver']?['currentLocation'];
-      LatLng? livePos;
+      LatLng? livePos = _liveDriverLocation;
       double? backendHeading;
-      if (liveDriverLocMap is Map &&
+      if (livePos == null &&
+          liveDriverLocMap is Map &&
           liveDriverLocMap['lat'] is num &&
           liveDriverLocMap['lng'] is num) {
-        livePos = LatLng(
-          (liveDriverLocMap['lat'] as num).toDouble(),
-          (liveDriverLocMap['lng'] as num).toDouble(),
-        );
-        if (liveDriverLocMap['heading'] is num) {
-          backendHeading = (liveDriverLocMap['heading'] as num).toDouble();
+        final lat = (liveDriverLocMap['lat'] as num).toDouble();
+        final lng = (liveDriverLocMap['lng'] as num).toDouble();
+        if (lat != 0 || lng != 0) {
+          livePos = LatLng(lat, lng);
         }
+      }
+      if (liveDriverLocMap is Map && liveDriverLocMap['heading'] is num) {
+        backendHeading = (liveDriverLocMap['heading'] as num).toDouble();
       }
 
       double bearing = _assignedDriverHeading;
       if (livePos != null) {
-        if (backendHeading != null && backendHeading.isFinite) {
+        if (_liveDriverLocation == null &&
+            backendHeading != null &&
+            backendHeading.isFinite) {
           bearing = backendHeading;
         } else if (_prevAssignedDriverLocation != null &&
             (_prevAssignedDriverLocation!.latitude != livePos.latitude ||
                 _prevAssignedDriverLocation!.longitude != livePos.longitude)) {
           bearing = calculateBearingDegrees(_prevAssignedDriverLocation!, livePos);
-        } else {
+        } else if (bearing == 0.0) {
           final target = _tripStatus == TripStatus.onTrip
               ? (_dropoffLocation ?? _passengerLocation)
               : (_pickupLocation ?? _passengerLocation);
@@ -593,9 +864,11 @@ extension _HomeScreenLogic on _HomeScreenState {
           _assignedDriverHeading = bearing;
         }
       } else {
-        livePos = const LatLng(-1.287000, 36.816000);
-        final target = _pickupLocation ?? _passengerLocation;
-        bearing = calculateBearingDegrees(livePos, target);
+        livePos = _pickupLocation ?? _passengerLocation;
+        final target = _dropoffLocation ?? _passengerLocation;
+        if (livePos.latitude != target.latitude || livePos.longitude != target.longitude) {
+          bearing = calculateBearingDegrees(livePos, target);
+        }
       }
 
       markers.add(CabiMapMarker.driver(
@@ -821,11 +1094,11 @@ extension _HomeScreenLogic on _HomeScreenState {
           _nearbyDrivers = drivers.map((d) {
             final id = (d['driverId'] ?? d['id'] ?? '').toString();
             final loc = d['location'];
-            LatLng position;
+            LatLng? position;
             double? locHeading;
             if (loc is LatLng) {
               position = loc;
-            } else if (loc is Map) {
+            } else if (loc is Map && loc['lat'] is num && loc['lng'] is num) {
               position = LatLng(
                 (loc['lat'] as num).toDouble(),
                 (loc['lng'] as num).toDouble(),
@@ -833,8 +1106,16 @@ extension _HomeScreenLogic on _HomeScreenState {
               if (loc['heading'] is num) {
                 locHeading = (loc['heading'] as num).toDouble();
               }
-            } else {
-              position = const LatLng(0, 0);
+            } else if (d['lat'] is num && d['lng'] is num) {
+              position = LatLng(
+                (d['lat'] as num).toDouble(),
+                (d['lng'] as num).toDouble(),
+              );
+            }
+
+            if (position == null ||
+                (position.latitude == 0 && position.longitude == 0)) {
+              return <String, dynamic>{'valid': false};
             }
 
             final rawHeading = d['heading'] ?? d['bearing'] ?? locHeading;
@@ -858,13 +1139,14 @@ extension _HomeScreenLogic on _HomeScreenState {
             );
 
             return {
+              'valid': true,
               'id': id,
               'location': position,
               'vehicleType': cat,
               'category': cat,
               'bearing': bearing,
             };
-          }).where((d) => d['category'] == requestedType).toList();
+          }).where((d) => d['valid'] == true && d['category'] == requestedType).toList();
         });
       }
     } catch (e) {
@@ -882,20 +1164,13 @@ extension _HomeScreenLogic on _HomeScreenState {
   }
 
   void _startTripSimulation() {
+    // Route progress is now driven by real driver GPS updates on `/trip-tracking`
     _tripTimer?.cancel();
-    _tripProgressRatio = 0.05;
-    _tripTimer = Timer.periodic(const Duration(seconds: 3), (timer) {
-      if (!mounted || _tripStatus != TripStatus.onTrip) {
-        timer.cancel();
-        return;
-      }
-      _updateState(() {
-        if (_tripProgressRatio < 0.95) {
-          _tripProgressRatio += 0.03;
-          _updateDynamicAlternativeRoutes();
-        }
-      });
-    });
+    if (_liveDriverLocation != null) {
+      _updateRealTripProgress(_liveDriverLocation!);
+    } else {
+      _tripProgressRatio = 0.0;
+    }
   }
 
   void _updateDynamicAlternativeRoutes() {
@@ -1007,9 +1282,13 @@ extension _HomeScreenLogic on _HomeScreenState {
 
       if (ride['id'] != 'mock-ride-id') {
         if (mounted) {
+          final createdId = ride['id']?.toString();
           _updateState(() {
-            _currentRideId = ride['id'];
+            _currentRideId = createdId;
           });
+          if (createdId != null && createdId.isNotEmpty) {
+            TripTrackingSocketService.instance.joinTrip(createdId);
+          }
           _startRideUpdatePolling();
         }
       }
@@ -1033,7 +1312,8 @@ extension _HomeScreenLogic on _HomeScreenState {
 
     final rideIdToCancel = _currentRideId;
 
-    // Immediately stop search countdown timer and polling
+    // Immediately stop search countdown timer, socket room and polling
+    TripTrackingSocketService.instance.leaveTrip();
     _searchCountdownTimer?.cancel();
     _rideUpdateTimer?.cancel();
     _arrivalTimer?.cancel();
@@ -1044,6 +1324,9 @@ extension _HomeScreenLogic on _HomeScreenState {
       _tripStatus = TripStatus.selectingService;
       _currentRideId = null;
       _currentRideData = null;
+      _liveDriverLocation = null;
+      _prevAssignedDriverLocation = null;
+      _initializedCommTripId = null;
       _searchCountdownSeconds = 30;
     });
 

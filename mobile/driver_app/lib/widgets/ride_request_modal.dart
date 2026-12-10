@@ -66,11 +66,21 @@ class RideRequestModal extends StatelessWidget {
     void handleAccept() async {
       try {
         AudioNotificationService.instance.play('driver_accepted');
-        try {
-          await service.acceptRide(requestData['rideId'], driverId);
-        } catch (e) {
-          debugPrint('[ACCEPT] Backend call handled (offline/simulation mode): $e');
-        }
+        await service.acceptRide(requestData['rideId'], driverId);
+        final pickupLoc = requestData['pickupLocation'];
+        final dropoffLoc = requestData['dropoffLocation'];
+        final double? pickupLat = pickupLoc is Map && pickupLoc['lat'] is num
+            ? (pickupLoc['lat'] as num).toDouble()
+            : (requestData['pickupLat'] as num?)?.toDouble();
+        final double? pickupLng = pickupLoc is Map && pickupLoc['lng'] is num
+            ? (pickupLoc['lng'] as num).toDouble()
+            : (requestData['pickupLng'] as num?)?.toDouble();
+        final double? dropoffLat = dropoffLoc is Map && dropoffLoc['lat'] is num
+            ? (dropoffLoc['lat'] as num).toDouble()
+            : (requestData['dropoffLat'] as num?)?.toDouble();
+        final double? dropoffLng = dropoffLoc is Map && dropoffLoc['lng'] is num
+            ? (dropoffLoc['lng'] as num).toDouble()
+            : (requestData['dropoffLng'] as num?)?.toDouble();
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -88,6 +98,11 @@ class RideRequestModal extends StatelessWidget {
                 subsidyAmount:
                     (requestData['extendedPickupSubsidy'] as num?)?.toDouble(),
                 serviceCategory: (requestData['vehicleType'] ?? requestData['serviceCategory'] ?? 'STANDARD').toString(),
+                pickupLat: pickupLat,
+                pickupLng: pickupLng,
+                dropoffLat: dropoffLat,
+                dropoffLng: dropoffLng,
+                initialFare: fare > 0 ? fare : null,
               ),
             ),
           );
@@ -95,7 +110,12 @@ class RideRequestModal extends StatelessWidget {
       } catch (e) {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Failed to accept ride: $e')),
+            SnackBar(
+              backgroundColor: Colors.red.shade700,
+              content: Text(
+                'Ride no longer available: ${e.toString().replaceFirst("Exception: ", "")}',
+              ),
+            ),
           );
         }
       } finally {
@@ -563,7 +583,11 @@ class RideRequestModal extends StatelessWidget {
                             height: 70,
                             width: 70,
                             child: CircularProgressIndicator(
-                              value: (rideProvider.countdown / 15.0).clamp(0.0, 1.0),
+                              value: (rideProvider.countdown /
+                                      (rideProvider.initialCountdown > 0
+                                          ? rideProvider.initialCountdown.toDouble()
+                                          : 25.0))
+                                  .clamp(0.0, 1.0),
                               strokeWidth: 5.5,
                               valueColor: AlwaysStoppedAnimation<Color>(
                                 rideProvider.countdown <= 5

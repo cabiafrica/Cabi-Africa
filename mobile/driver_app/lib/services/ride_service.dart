@@ -195,23 +195,27 @@ class RideService {
   }
 
   Future<void> acceptRide(String rideId, String driverId) async {
-    try {
-      final headers = await _getAuthHeaders();
-      final response = await _client.post(
-        Uri.parse('$_dispatchBaseUrl/rides/$rideId/accept'),
-        headers: headers,
-        body: jsonEncode({'driverId': driverId}),
-      );
+    final headers = await _getAuthHeaders();
+    final response = await _client.post(
+      Uri.parse('$_dispatchBaseUrl/rides/$rideId/accept'),
+      headers: headers,
+      body: jsonEncode({'driverId': driverId}),
+    );
 
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        debugPrint('Ride $rideId accepted via backend.');
-      } else {
-        debugPrint(
-            'Backend acceptRide failed: ${response.statusCode} - ${response.body}');
-      }
-    } catch (e) {
-      debugPrint('Error accepting ride: $e');
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      debugPrint('Ride $rideId accepted via backend.');
+      return;
     }
+
+    String message = 'Ride is no longer available.';
+    try {
+      final body = jsonDecode(response.body);
+      if (body is Map && body['message'] != null) {
+        message = body['message'].toString();
+      }
+    } catch (_) {}
+    debugPrint('Backend acceptRide failed (${response.statusCode}): $message');
+    throw Exception(message);
   }
 
   Future<bool> arriveAtPickup(
