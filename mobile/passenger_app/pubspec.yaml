@@ -1,7 +1,7 @@
 name: passenger_app
 description: CABI Go - The passenger ride-hailing app by CABI Africa.
 publish_to: 'none'
-version: 1.2.4+10
+version: 1.2.4+11
 
 environment:
   sdk: '>=3.0.0 <4.0.0'

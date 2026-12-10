@@ -220,6 +220,8 @@ jobs:
 
       - name: 🚀 Auto-Upload Signed AAB to Google Play Store
         if: steps.detect.outputs.mode == 'release'
+        id: play_upload
+        continue-on-error: true
         uses: r0adkll/upload-google-play@v1
         with:
           serviceAccountJson: ${{ steps.gcp_auth.outputs.credentials_file_path }}
@@ -227,6 +229,18 @@ jobs:
           releaseFiles: mobile/driver_app/build/app/outputs/bundle/release/app-release.aab
           track: ${{ github.event.inputs.play_track || 'internal' }}
           status: ${{ github.event.inputs.release_status || 'completed' }}
+          whatsNewDirectory: mobile/driver_app/distribution/whatsnew
+          changesNotSentForReview: false
+
+      - name: 🚀 Fallback Upload as Draft (Pre-Production Play App)
+        if: steps.detect.outputs.mode == 'release' && steps.play_upload.outcome == 'failure'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJson: ${{ steps.gcp_auth.outputs.credentials_file_path }}
+          packageName: africa.cabi.driver
+          releaseFiles: mobile/driver_app/build/app/outputs/bundle/release/app-release.aab
+          track: ${{ github.event.inputs.play_track || 'internal' }}
+          status: draft
           whatsNewDirectory: mobile/driver_app/distribution/whatsnew
           changesNotSentForReview: false
 
