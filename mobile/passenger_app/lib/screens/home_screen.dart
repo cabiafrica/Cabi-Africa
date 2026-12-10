@@ -34,6 +34,7 @@ import '../widgets/in_app_call_modal.dart';
 import '../widgets/trip_chat_modal.dart';
 import '../services/trip_communication_service.dart';
 import '../services/trip_tracking_socket_service.dart';
+import '../services/push_notification_service.dart';
 import '../services/audio_notification_service.dart';
 import '../services/passenger_biometric_service.dart';
 part 'home_screen_panels.dart';
@@ -103,6 +104,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   StreamSubscription<Map<String, dynamic>>? _tripStatusSub;
   StreamSubscription<Map<String, dynamic>>? _tripCancelledSub;
   StreamSubscription<void>? _tripReconnectSub;
+  StreamSubscription<Map<String, dynamic>>? _tripPushSub;
   bool _isCancelling = false;
   bool _isFullScreenMap = false;
   bool _isForSomeone = false;
@@ -190,6 +192,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     TripCommunicationService.instance.addListener(_handlePassengerCommUpdates);
     _subscribeToTripSocket();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      final authState = ref.read(passengerAuthProvider);
+      if (authState is Authenticated) {
+        PushNotificationService.instance.syncTokenWithBackend(authState.token);
+      }
+      _tripPushSub?.cancel();
+      _tripPushSub = PushNotificationService.instance.onTripPush.listen((_) {
+        if (mounted) _checkActiveRide();
+      });
       _checkActiveRide();
       _initLocationTracking();
       _updateNearbyDrivers(); // Fetch nearby drivers on init
@@ -233,6 +243,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _tripStatusSub?.cancel();
     _tripCancelledSub?.cancel();
     _tripReconnectSub?.cancel();
+    _tripPushSub?.cancel();
     _searchCountdownTimer?.cancel();
     _rideUpdateTimer?.cancel();
     _nearbyDriversTimer?.cancel();

@@ -1,3 +1,4 @@
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -31,6 +32,8 @@ class AudioNotificationService {
   double _volume = 0.8;
   bool _muted = false;
   final Map<String, bool> _enabledEvents = {};
+  AudioPlayer? _ringtonePlayer;
+  bool _isRinging = false;
 
   String get preset => _preset;
   double get volume => _volume;
@@ -94,6 +97,33 @@ class AudioNotificationService {
       await prefs.setBool('cabi_audio_muted', _muted);
     } catch (e) {
       debugPrint('Error saving audio mute: $e');
+    }
+  }
+
+  Future<void> startIncomingOfferRingtone() async {
+    if (_muted || _enabledEvents['driver_request_incoming'] == false) return;
+    if (_isRinging) return;
+    _isRinging = true;
+    try {
+      await HapticFeedback.heavyImpact();
+      _ringtonePlayer ??= AudioPlayer();
+      await _ringtonePlayer!.setReleaseMode(ReleaseMode.loop);
+      await _ringtonePlayer!.setVolume(_volume.clamp(0.1, 1.0));
+      await _ringtonePlayer!.play(AssetSource('audio/cabi_ride_ring.wav'));
+    } catch (e) {
+      debugPrint('Ringtone audio playback skipped: $e');
+      try {
+        await SystemSound.play(SystemSoundType.alert);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> stopIncomingOfferRingtone() async {
+    _isRinging = false;
+    try {
+      await _ringtonePlayer?.stop();
+    } catch (e) {
+      debugPrint('Ringtone stop error: $e');
     }
   }
 

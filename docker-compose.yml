@@ -140,6 +140,7 @@ services:
       AT_USERNAME: ${AT_USERNAME:-}
       AT_API_KEY: ${AT_API_KEY:-}
       AT_SENDER_ID: ${AT_SENDER_ID:-}
+      FIREBASE_SERVICE_ACCOUNT_BASE64: ${FIREBASE_SERVICE_ACCOUNT_BASE64:-}
     volumes:
       - uploads_data:/data/uploads
     depends_on:
@@ -169,6 +170,7 @@ services:
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:-internal-service-api-key-cabi-africa-production-2026}
       REFERRAL_SERVICE_URL: http://referral-service:3337
       SACCO_SERVICE_URL: http://sacco-service:3338
+      FIREBASE_SERVICE_ACCOUNT_BASE64: ${FIREBASE_SERVICE_ACCOUNT_BASE64:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -243,6 +245,7 @@ services:
       AT_USERNAME: ${AT_USERNAME:-}
       AT_API_KEY: ${AT_API_KEY:-}
       AT_SENDER_ID: ${AT_SENDER_ID:-}
+      FIREBASE_SERVICE_ACCOUNT_BASE64: ${FIREBASE_SERVICE_ACCOUNT_BASE64:-}
     volumes:
       - uploads_data:/data/uploads
     depends_on:

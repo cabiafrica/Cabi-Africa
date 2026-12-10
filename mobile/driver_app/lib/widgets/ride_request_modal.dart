@@ -64,6 +64,7 @@ class RideRequestModal extends StatelessWidget {
         (requestData['paymentMethod'] ?? 'CASH').toString().toUpperCase();
 
     void handleAccept() async {
+      AudioNotificationService.instance.stopIncomingOfferRingtone();
       try {
         AudioNotificationService.instance.play('driver_accepted');
         await service.acceptRide(requestData['rideId'], driverId);
@@ -124,6 +125,7 @@ class RideRequestModal extends StatelessWidget {
     }
 
     void handlePass({String? reason}) {
+      AudioNotificationService.instance.stopIncomingOfferRingtone();
       AudioNotificationService.instance.play('trip_passed');
       final passReason = reason ??
           (requestData['isVerifiedPassenger'] == false

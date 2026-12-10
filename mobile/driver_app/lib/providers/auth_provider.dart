@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../services/auth_service.dart';
+import '../services/push_notification_service.dart';
 
 // -- States --
 abstract class AuthState {
@@ -120,10 +121,13 @@ class AuthNotifier extends StateNotifier<AuthState> {
   Future<void> logout() async {
     try {
       final current = state;
-      if (current is Authenticated && current.user != null) {
-        final driverId = current.user!['driverProfile']?['id'] ?? current.userId;
-        if (driverId != null) {
-          await _authService.setDriverOffline(driverId.toString());
+      if (current is Authenticated) {
+        PushNotificationService.instance.unregisterFromBackend(current.token);
+        if (current.user != null) {
+          final driverId = current.user!['driverProfile']?['id'] ?? current.userId;
+          if (driverId != null) {
+            await _authService.setDriverOffline(driverId.toString());
+          }
         }
       }
     } catch (_) {}

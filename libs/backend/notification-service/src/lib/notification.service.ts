@@ -1,13 +1,22 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import * as nodemailer from 'nodemailer';
 import * as handlebars from 'handlebars';
 import * as fs from 'fs';
 import * as path from 'path';
+import { PrismaService } from '@cabi/backend/database';
 import {
   PassengerReceiptPayload,
   DriverReceiptPayload,
   ReceiptEmailResult,
 } from './receipt.types';
+
+export interface RegisterDeviceTokenInput {
+  userId: string;
+  token: string;
+  platform?: string;
+  appType?: string;
+  deviceInfo?: string;
+}
 
 @Injectable()
 export class NotificationService implements OnModuleInit {
@@ -15,14 +24,104 @@ export class NotificationService implements OnModuleInit {
   private transporter: nodemailer.Transporter | null = null;
   private templates: Map<string, handlebars.TemplateDelegate> = new Map();
   private isInitialized = false;
+  private firebaseMessaging: any = null;
+  private firebaseInitAttempted = false;
 
-  constructor() {
+  constructor(@Optional() private readonly prisma?: PrismaService) {
     this.registerHandlebarsHelpers();
   }
 
   async onModuleInit() {
     await this.initEmailTransporter();
     this.loadTemplates();
+    this.initFirebaseMessaging();
+  }
+
+  private initFirebaseMessaging(): any {
+    if (this.firebaseMessaging) return this.firebaseMessaging;
+    if (this.firebaseInitAttempted) return null;
+    this.firebaseInitAttempted = true;
+
+    const rawBase64 = (process.env.FIREBASE_SERVICE_ACCOUNT_BASE64 || '').trim();
+    const rawJson = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
+    if (!rawBase64 && !rawJson) {
+      this.logger.log('Firebase Admin credentials not configured; push delivery will log-only until FIREBASE_SERVICE_ACCOUNT_BASE64 is set.');
+      return null;
+    }
+
+    try {
+      // Dynamic require so unit tests or minimal builds without firebase-admin stay resilient
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const admin = require('firebase-admin');
+      const serviceAccountStr = rawBase64
+        ? Buffer.from(rawBase64, 'base64').toString('utf8')
+        : rawJson;
+      const serviceAccount = JSON.parse(serviceAccountStr);
+
+      const appName = 'cabi-fcm-app';
+      const existing = Array.isArray(admin.apps)
+        ? admin.apps.find((a: any) => a && a.name === appName)
+        : null;
+      const app = existing || admin.initializeApp(
+        { credential: admin.credential.cert(serviceAccount) },
+        appName,
+      );
+      this.firebaseMessaging = admin.messaging(app);
+      this.logger.log(`Firebase Cloud Messaging (FCM) initialized for project: ${serviceAccount.project_id || 'unknown'}`);
+      return this.firebaseMessaging;
+    } catch (err: any) {
+      this.logger.warn(`Failed to initialize Firebase Admin SDK: ${err?.message}`);
+      return null;
+    }
+  }
+
+  async registerDeviceToken(input: RegisterDeviceTokenInput) {
+    const cleanToken = String(input.token || '').trim();
+    if (!input.userId || !cleanToken) {
+      return { success: false, reason: 'userId and token are required' };
+    }
+    if (!this.prisma || !(this.prisma as any).devicePushToken) {
+      this.logger.warn('PrismaService not available; skipping device push token persistence.');
+      return { success: false, reason: 'prisma_unavailable' };
+    }
+
+    const platform = String(input.platform || 'ANDROID').toUpperCase();
+    const appType = String(input.appType || 'PASSENGER').toUpperCase();
+    const record = await (this.prisma as any).devicePushToken.upsert({
+      where: { token: cleanToken },
+      update: {
+        userId: input.userId,
+        platform,
+        appType,
+        deviceInfo: input.deviceInfo || null,
+        isActive: true,
+        lastSeenAt: new Date(),
+      },
+      create: {
+        userId: input.userId,
+        token: cleanToken,
+        platform,
+        appType,
+        deviceInfo: input.deviceInfo || null,
+        isActive: true,
+        lastSeenAt: new Date(),
+      },
+    });
+    this.logger.log(`Registered ${platform}/${appType} push token for user ${input.userId}`);
+    return { success: true, id: record.id };
+  }
+
+  async unregisterDeviceToken(userId: string, token?: string) {
+    if (!this.prisma || !(this.prisma as any).devicePushToken) {
+      return { success: true, deactivated: 0 };
+    }
+    const cleanToken = String(token || '').trim();
+    const where = cleanToken ? { userId, token: cleanToken } : { userId, isActive: true };
+    const result = await (this.prisma as any).devicePushToken.updateMany({
+      where,
+      data: { isActive: false },
+    });
+    return { success: true, deactivated: result.count ?? 0 };
   }
 
   private registerHandlebarsHelpers() {
@@ -68,8 +167,11 @@ export class NotificationService implements OnModuleInit {
           auth: { user, pass },
         });
         this.logger.log(`Nodemailer configured with SMTP host: ${host}:${port}`);
+      } else if (process.env.NODE_ENV === 'test' || process.env.JEST_WORKER_ID) {
+        this.transporter = nodemailer.createTransport({ jsonTransport: true });
+        this.logger.log('Nodemailer configured with JSON test transport');
       } else {
-        // Fallback in dev/test: Try Ethereal or create a simulated test transport
+        // Fallback in dev: Try Ethereal or create a simulated test transport
         try {
           const testAccount = await nodemailer.createTestAccount();
           this.transporter = nodemailer.createTransport({
@@ -333,8 +435,117 @@ export class NotificationService implements OnModuleInit {
   }
 
   async sendPushNotification(userId: string, title: string, body: string, data?: any) {
-    console.log(`[NotificationService] 🔔 Sending Push to ${userId}: "${title} - ${body}"`);
-    return { success: true, messageId: `push_${Date.now()}` };
+    const stringData: Record<string, string> = {};
+    if (data && typeof data === 'object') {
+      for (const [k, v] of Object.entries(data)) {
+        if (v === undefined || v === null) continue;
+        stringData[k] = typeof v === 'string' ? v : JSON.stringify(v);
+      }
+    }
+    const pushType = (stringData.type || '').toUpperCase();
+    const targetAppType = (stringData.appType || '').toUpperCase();
+    const isRideOffer = pushType === 'NEW_RIDE_REQUEST';
+
+    const messaging = this.initFirebaseMessaging();
+    if (!messaging || !this.prisma || !(this.prisma as any).devicePushToken) {
+      this.logger.log(`[NotificationService] 🔔 Push (fallback log) to ${userId}: "${title} - ${body}"`);
+      return { success: true, messageId: `push_${Date.now()}`, delivered: 0 };
+    }
+
+    try {
+      // Support callers passing either User.id or DriverProfile.id
+      let resolvedUserId = userId;
+      let tokens: Array<{ id: string; token: string }> = await (this.prisma as any).devicePushToken.findMany({
+        where: {
+          userId: resolvedUserId,
+          isActive: true,
+          ...(targetAppType ? { appType: targetAppType } : {}),
+        },
+        select: { id: true, token: true },
+      });
+
+      if (tokens.length === 0 && (this.prisma as any).driverProfile?.findUnique) {
+        const dp = await (this.prisma as any).driverProfile.findUnique({
+          where: { id: userId },
+          select: { userId: true },
+        });
+        if (dp?.userId) {
+          resolvedUserId = dp.userId;
+          tokens = await (this.prisma as any).devicePushToken.findMany({
+            where: {
+              userId: resolvedUserId,
+              isActive: true,
+              ...(targetAppType ? { appType: targetAppType } : {}),
+            },
+            select: { id: true, token: true },
+          });
+        }
+      }
+
+      if (tokens.length === 0) {
+        this.logger.debug(`No active FCM tokens for user ${resolvedUserId} (${title})`);
+        return { success: true, messageId: `push_notoken_${Date.now()}`, delivered: 0 };
+      }
+
+      const tokenList = tokens.map((t) => t.token);
+      const response = await messaging.sendEachForMulticast({
+        tokens: tokenList,
+        notification: { title, body },
+        data: {
+          ...stringData,
+          title,
+          body,
+        },
+        android: {
+          priority: 'high',
+          ttl: isRideOffer ? 25000 : 300000,
+          notification: {
+            channelId: isRideOffer ? 'cabi_ride_offers' : 'cabi_trip_updates',
+            sound: isRideOffer ? 'cabi_ride_ring' : 'default',
+            priority: isRideOffer ? 'max' : 'high',
+            visibility: 'public',
+            defaultVibrateTimings: true,
+            clickAction: 'FLUTTER_NOTIFICATION_CLICK',
+          },
+        },
+      });
+
+      // Automatically deactivate expired / unregistered tokens
+      const staleTokens: string[] = [];
+      if (Array.isArray(response?.responses)) {
+        response.responses.forEach((res: any, idx: number) => {
+          const code = res?.error?.code || '';
+          if (
+            !res?.success &&
+            (code === 'messaging/registration-token-not-registered' ||
+              code === 'messaging/invalid-registration-token')
+          ) {
+            staleTokens.push(tokenList[idx]);
+          }
+        });
+      }
+      if (staleTokens.length > 0) {
+        await (this.prisma as any).devicePushToken.updateMany({
+          where: { token: { in: staleTokens } },
+          data: { isActive: false },
+        });
+        this.logger.log(`Deactivated ${staleTokens.length} stale FCM token(s) for user ${resolvedUserId}`);
+      }
+
+      const delivered = response?.successCount ?? 0;
+      this.logger.log(
+        `FCM multicast sent to user ${resolvedUserId} [${pushType || 'GENERAL'}]: ${delivered}/${tokenList.length} delivered`,
+      );
+      return {
+        success: delivered > 0,
+        messageId: `fcm_${Date.now()}`,
+        delivered,
+        failed: response?.failureCount ?? 0,
+      };
+    } catch (err: any) {
+      this.logger.warn(`FCM push error for user ${userId}: ${err?.message}`);
+      return { success: false, messageId: `push_err_${Date.now()}`, error: err?.message };
+    }
   }
 
   async sendNotification(payload: { userId: string; title: string; body: string; data?: any }) {

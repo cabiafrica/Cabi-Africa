@@ -90,7 +90,7 @@ describe('NotificationService - HTML Email Receipts', () => {
     it('should render driver receipt HTML with correct earnings breakdown', () => {
       const html = service.renderDriverReceiptHtml(sampleDriverReceipt);
 
-      expect(html).toContain('Cabi.Drive');
+      expect(html).toContain('Cabi Drive');
       expect(html).toContain('Trip Earnings Summary');
       expect(html).toContain('Peter Kamau');
       expect(html).toContain('Your Net Earnings');
@@ -117,6 +117,88 @@ describe('NotificationService - HTML Email Receipts', () => {
       });
       expect(result.success).toBe(false);
       expect(result.error).toBeDefined();
+    });
+  });
+
+  describe('FCM Push & Device Tokens', () => {
+    it('should upsert and deactivate device push tokens via Prisma', async () => {
+      const mockPrisma: any = {
+        devicePushToken: {
+          upsert: jest.fn().mockResolvedValue({ id: 'tok-1' }),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
+      };
+      const svc = new NotificationService(mockPrisma);
+
+      const reg = await svc.registerDeviceToken({
+        userId: 'user-1',
+        token: 'fcm-sample-token-12345678901234567890',
+        platform: 'android',
+        appType: 'driver',
+      });
+      expect(reg.success).toBe(true);
+      expect(mockPrisma.devicePushToken.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { token: 'fcm-sample-token-12345678901234567890' },
+          create: expect.objectContaining({
+            userId: 'user-1',
+            platform: 'ANDROID',
+            appType: 'DRIVER',
+          }),
+        }),
+      );
+
+      const unreg = await svc.unregisterDeviceToken('user-1', 'fcm-sample-token-12345678901234567890');
+      expect(unreg).toEqual({ success: true, deactivated: 1 });
+    });
+
+    it('should send high-priority ride offer multicast and deactivate stale FCM tokens', async () => {
+      const mockPrisma: any = {
+        devicePushToken: {
+          findMany: jest.fn().mockResolvedValue([
+            { id: 't1', token: 'good-token-1' },
+            { id: 't2', token: 'stale-token-2' },
+          ]),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
+      };
+      const sendEachForMulticast = jest.fn().mockResolvedValue({
+        successCount: 1,
+        failureCount: 1,
+        responses: [
+          { success: true, messageId: 'msg-1' },
+          { success: false, error: { code: 'messaging/registration-token-not-registered' } },
+        ],
+      });
+      const svc = new NotificationService(mockPrisma);
+      (svc as any).firebaseMessaging = { sendEachForMulticast };
+
+      const res: any = await svc.sendPushNotification(
+        'driver-user-1',
+        'New Ride Request',
+        'KES 450 • Westlands → CBD',
+        { type: 'NEW_RIDE_REQUEST', appType: 'DRIVER', rideId: 'ride-99' },
+      );
+
+      expect(res.success).toBe(true);
+      expect(res.delivered).toBe(1);
+      expect(sendEachForMulticast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tokens: ['good-token-1', 'stale-token-2'],
+          android: expect.objectContaining({
+            priority: 'high',
+            ttl: 25000,
+            notification: expect.objectContaining({
+              channelId: 'cabi_ride_offers',
+              sound: 'cabi_ride_ring',
+            }),
+          }),
+        }),
+      );
+      expect(mockPrisma.devicePushToken.updateMany).toHaveBeenCalledWith({
+        where: { token: { in: ['stale-token-2'] } },
+        data: { isActive: false },
+      });
     });
   });
 });

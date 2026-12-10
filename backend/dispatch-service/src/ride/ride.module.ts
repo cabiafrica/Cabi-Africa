@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { RideController } from './ride.controller';
+import { DeviceTokenController } from './device-token.controller';
 import { RideService } from './ride.service';
 import { PrismaModule } from '@cabi/backend/database';
 import { MatchingModule } from '../matching/matching.module';
@@ -11,7 +12,7 @@ import { PricingModule } from '../pricing/pricing.module';
 
 @Module({
   imports: [PrismaModule, MatchingModule, BadgeModule, CommissionModule, SettingsModule, NotificationModule, PricingModule],
-  controllers: [RideController],
+  controllers: [RideController, DeviceTokenController],
   providers: [RideService],
   exports: [RideService],
 })

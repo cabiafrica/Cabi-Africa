@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../services/auth_service.dart';
 import '../services/analytics_service.dart';
+import '../services/push_notification_service.dart';
 
 // Define the possible states for authentication
 abstract class AuthState {
@@ -75,6 +76,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   Future<void> logout() async {
+    final current = state;
+    if (current is Authenticated) {
+      PushNotificationService.instance.unregisterFromBackend(current.token);
+    }
     AuthService.activeToken = null;
     await _storage.delete(key: 'jwt_token');
     await _analyticsService.setUserId(null); // Clear user ID on logout

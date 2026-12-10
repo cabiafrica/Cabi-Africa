@@ -27,6 +27,7 @@ import '../providers/providers.dart';
 import '../services/audio_notification_service.dart';
 import '../services/floating_bubble_service.dart';
 import '../services/location_service.dart';
+import '../services/push_notification_service.dart';
 import 'trip_in_progress_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'profile_screen.dart';
@@ -60,6 +61,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   StreamSubscription<Position>? _locationSubscription;
   StreamSubscription<Map<String, dynamic>>? _rideRequestSocketSub;
   StreamSubscription<void>? _socketReconnectSub;
+  StreamSubscription<Map<String, dynamic>>? _rideOfferPushSub;
+  StreamSubscription<Map<String, dynamic>>? _tripEventPushSub;
   Timer? _ridePollingTimer;
   bool _navigatingToActiveTrip = false;
 
@@ -370,13 +373,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         'isVerifiedPassenger': (passenger is Map ? passenger['isVerifiedPassenger'] : null) ?? true,
         'passengerName': passengerName,
       };
-      AudioNotificationService.instance.play('driver_request_incoming');
+      AudioNotificationService.instance.startIncomingOfferRingtone();
       FloatingBubbleService.instance.bringToForeground();
+      PushNotificationService.instance.showLocalNotification(
+        title: 'New Ride Request',
+        body: 'KES ${formattedRequest['fare']} • $pickupAddress → $dropoffAddress',
+        isRideOffer: true,
+        payload: {'type': 'NEW_RIDE_REQUEST', 'rideId': rideId},
+      );
       final rideService = ref.read(rideServiceProvider);
       rideReqProvider.setRideRequest(
         formattedRequest,
         onTimeout: () {
           debugPrint('[DRIVER_DISPATCH] Offer timer expired for $rideId. Passing to next driver...');
+          AudioNotificationService.instance.stopIncomingOfferRingtone();
           AudioNotificationService.instance.play('trip_passed');
           rideService.passRide(rideId, driverId, 'Offer timeout expired');
         },
@@ -448,6 +458,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       if (driverId != null && driverId.isNotEmpty) {
         _connectDriverSocket(driverId, isOnline: _isOnline);
       }
+      PushNotificationService.instance.syncTokenWithBackend(authState.token);
+      _rideOfferPushSub?.cancel();
+      _rideOfferPushSub = PushNotificationService.instance.onRideOfferPush.listen((_) {
+        if (mounted) _checkAndRecoverActiveRide();
+      });
+      _tripEventPushSub?.cancel();
+      _tripEventPushSub = PushNotificationService.instance.onTripEventPush.listen((_) {
+        if (mounted) _checkAndRecoverActiveRide();
+      });
       _checkAndRecoverActiveRide();
       _loadDriverOrganization();
       _initLocation();
@@ -1174,6 +1193,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _locationSubscription?.cancel();
     _rideRequestSocketSub?.cancel();
     _socketReconnectSub?.cancel();
+    _rideOfferPushSub?.cancel();
+    _tripEventPushSub?.cancel();
+    AudioNotificationService.instance.stopIncomingOfferRingtone();
     super.dispose();
   }
 

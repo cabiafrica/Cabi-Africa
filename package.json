@@ -66,6 +66,7 @@
     "class-validator": "^0.14.0",
     "critters": "^0.0.23",
     "d3-hierarchy": "^3.1.2",
+    "firebase-admin": "^13.10.0",
     "formidable": "^3.5.4",
     "geoip-lite": "^1.4.10",
     "handlebars": "^4.7.8",

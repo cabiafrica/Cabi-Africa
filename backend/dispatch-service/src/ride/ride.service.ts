@@ -117,6 +117,13 @@ export class RideService implements OnModuleInit {
             userId: ride.passengerId,
             title: 'No Drivers Available',
             body: 'No nearby drivers were available to accept your ride. Please try requesting again.',
+            data: {
+              type: 'RIDE_CANCELLED',
+              rideId: ride.id,
+              status: 'CANCELLED',
+              reason: 'NO_DRIVERS_AVAILABLE',
+              appType: 'PASSENGER',
+            },
           });
         }
         continue;
@@ -591,6 +598,32 @@ export class RideService implements OnModuleInit {
         ...updatedRide,
         isVerifiedPassenger: true,
       }, [driverId]);
+
+      // Send high-priority FCM push so locked/backgrounded driver phones wake and ring immediately
+      const pickupObj = (updatedRide as any)?.pickupLocation;
+      const dropoffObj = (updatedRide as any)?.dropoffLocation;
+      const pickupAddr = (pickupObj && typeof pickupObj === 'object' ? pickupObj.address : null) || 'Nearby pickup';
+      const dropoffAddr = (dropoffObj && typeof dropoffObj === 'object' ? dropoffObj.address : null) || 'Destination';
+      const fareVal = (updatedRide as any)?.fare ?? '';
+      this.notificationService.sendPushNotification(
+        driverId,
+        'New Ride Request',
+        `KES ${fareVal} • ${pickupAddr} → ${dropoffAddr}`,
+        {
+          type: 'NEW_RIDE_REQUEST',
+          appType: 'DRIVER',
+          rideId,
+          tripCode: (updatedRide as any)?.tripCode || '',
+          pickupAddress: pickupAddr,
+          dropoffAddress: dropoffAddr,
+          fare: String(fareVal),
+          vehicleType: (updatedRide as any)?.requestedVehicleType || 'STANDARD',
+          paymentMethod: (updatedRide as any)?.paymentMethod || 'CASH',
+          assignmentExpiresAt: assignmentExpiresAt.toISOString(),
+        },
+      ).catch((err: any) =>
+        this.logger.warn(`Failed to send NEW_RIDE_REQUEST push to driver ${driverId}: ${err?.message}`),
+      );
     } else {
       this.logger.warn(`No driver found for ride ${rideId}`);
     }
@@ -735,7 +768,14 @@ export class RideService implements OnModuleInit {
     this.notificationService.sendNotification({
       userId: updatedRide.passengerId,
       title: 'Driver Found!',
-      body: `Your driver is on the way.`
+      body: `Your driver is on the way.`,
+      data: {
+        type: 'DRIVER_ASSIGNED',
+        appType: 'PASSENGER',
+        rideId,
+        status: 'DRIVER_ASSIGNED',
+        tripCode: (updatedRide as any)?.tripCode || '',
+      },
     });
 
     return updatedRide;
@@ -1092,7 +1132,14 @@ export class RideService implements OnModuleInit {
     this.notificationService.sendNotification({
       userId: ride.passengerId,
       title: `Driver Arrived [${activeTripCode}]`,
-      body: `Your driver has arrived at the pickup location. You have 3 minutes before wait fees apply.`
+      body: `Your driver has arrived at the pickup location. You have 3 minutes before wait fees apply.`,
+      data: {
+        type: 'DRIVER_ARRIVED',
+        appType: 'PASSENGER',
+        rideId,
+        status: 'DRIVER_ARRIVED',
+        tripCode: activeTripCode,
+      },
     });
 
     return updatedRide;
@@ -1146,7 +1193,14 @@ export class RideService implements OnModuleInit {
     this.notificationService.sendNotification({
       userId: ride.passengerId,
       title: `Ride Started [${activeTripCode}]`,
-      body: `You are on your way to your destination.`
+      body: `You are on your way to your destination.`,
+      data: {
+        type: 'TRIP_STARTED',
+        appType: 'PASSENGER',
+        rideId,
+        status: 'IN_PROGRESS',
+        tripCode: activeTripCode,
+      },
     });
 
     return updatedRide;

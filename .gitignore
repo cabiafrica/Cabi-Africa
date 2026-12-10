@@ -235,4 +235,7 @@ web/screenshots/
 /web/apps
 /web/images
 
+# Firebase Android client config (decoded in CI from FIREBASE_GOOGLE_SERVICES_JSON_BASE64)
+mobile/*/android/app/google-services.json
+
 nul

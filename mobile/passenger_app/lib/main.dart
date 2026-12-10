@@ -15,6 +15,7 @@ import 'package:core_ui/core_ui.dart';
 import 'providers/language_provider.dart';
 import 'screens/language_selection_screen.dart';
 import 'services/app_auto_update_service.dart';
+import 'services/push_notification_service.dart';
 
 /// Robust fallback delegates to ensure text inputs never crash when a locale
 /// lacks official Material/Cupertino translations (especially on web/macOS).
@@ -51,6 +52,7 @@ class FallbackCupertinoLocalizationsDelegate
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   AppAutoUpdateService.instance.initialize();
+  PushNotificationService.instance.initialize();
 
   // Ensure theme and fonts don't block the UI thread during startup
   // Allow runtime fetching in development/production but disable in integration tests to prevent timeouts

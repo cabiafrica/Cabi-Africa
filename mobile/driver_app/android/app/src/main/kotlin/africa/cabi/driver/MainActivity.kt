@@ -59,20 +59,18 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
                 "showBubble" -> {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
-                        result.success(false)
-                    } else {
-                        val intent = Intent(this, FloatingBubbleService::class.java)
-                        try {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                startForegroundService(intent)
-                            } else {
-                                startService(intent)
-                            }
-                            result.success(true)
-                        } catch (e: Exception) {
-                            result.error("SERVICE_ERROR", e.message, null)
+                    // Always start foreground location service so background GPS & dispatch stay alive
+                    // even if the driver has not granted optional SYSTEM_ALERT_WINDOW overlay permission.
+                    val intent = Intent(this, FloatingBubbleService::class.java)
+                    try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            startForegroundService(intent)
+                        } else {
+                            startService(intent)
                         }
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("SERVICE_ERROR", e.message, null)
                     }
                 }
                 "hideBubble" -> {

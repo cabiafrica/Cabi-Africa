@@ -129,6 +129,17 @@ jobs:
             echo "::warning::DRIVER_KEYSTORE_BASE64 / DRIVER_KEY_PROPERTIES_BASE64 not configured in GitHub Secrets."
           fi
 
+      - name: 🔥 Decode Firebase google-services.json
+        env:
+          FIREBASE_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -n "$FIREBASE_GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "$FIREBASE_GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > mobile/driver_app/android/app/google-services.json
+            echo "✅ Decoded Firebase google-services.json for CABI Drive."
+          else
+            echo "::warning::FIREBASE_GOOGLE_SERVICES_JSON_BASE64 secret not set; building without FCM google-services.json."
+          fi
+
       - name: 📦 Get Packages
         working-directory: ./mobile/driver_app
         run: flutter pub get

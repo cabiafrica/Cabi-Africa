@@ -140,6 +140,7 @@ jobs:
           AT_USERNAME: ${{ secrets.AT_USERNAME }}
           AT_API_KEY: ${{ secrets.AT_API_KEY }}
           AT_SENDER_ID: ${{ secrets.AT_SENDER_ID }}
+          FIREBASE_SERVICE_ACCOUNT_BASE64: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_BASE64 }}
           SYNC_ENV_ONLY: ${{ github.event.inputs.sync_env_only || 'false' }}
         with:
           host: ${{ secrets.DROPLET_HOST }}
@@ -147,7 +148,7 @@ jobs:
           key: ${{ secrets.DROPLET_SSH_KEY || secrets.DO_SSH_KEY }}
           timeout: 90m
           command_timeout: 90m
-          envs: SMTP_HOST,SMTP_PORT,SMTP_SECURE,SMTP_USER,SMTP_PASS,SMTP_FROM,AT_USERNAME,AT_API_KEY,AT_SENDER_ID,SYNC_ENV_ONLY
+          envs: SMTP_HOST,SMTP_PORT,SMTP_SECURE,SMTP_USER,SMTP_PASS,SMTP_FROM,AT_USERNAME,AT_API_KEY,AT_SENDER_ID,FIREBASE_SERVICE_ACCOUNT_BASE64,SYNC_ENV_ONLY
           script: |
             set -euo pipefail
             export DOCKER_BUILDKIT=1
@@ -169,7 +170,7 @@ jobs:
 
             keys = [
                 'SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURE', 'SMTP_USER', 'SMTP_PASS', 'SMTP_FROM',
-                'AT_USERNAME', 'AT_API_KEY', 'AT_SENDER_ID',
+                'AT_USERNAME', 'AT_API_KEY', 'AT_SENDER_ID', 'FIREBASE_SERVICE_ACCOUNT_BASE64',
             ]
             incoming = {k: os.environ.get(k, '').strip() for k in keys if os.environ.get(k, '').strip()}
             if not incoming:
@@ -268,8 +269,8 @@ jobs:
             # Clean up dead/orphaned temporary containers from any interrupted builds
             docker container prune -f || true
             if [ "${SYNC_ENV_ONLY:-false}" = "true" ] || [[ "$ENV_UPDATED" == true:* ]]; then
-              echo "=== Recreating auth-gateway & user-portal to apply updated SMTP/SMS .env ==="
-              docker compose up -d --no-build --no-deps --force-recreate auth-gateway user-portal
+              echo "=== Recreating auth-gateway, dispatch-service & user-portal to apply updated .env ==="
+              docker compose up -d --no-build --no-deps --force-recreate auth-gateway dispatch-service user-portal
             fi
             docker compose up -d --no-build --remove-orphans
             docker compose up -d --force-recreate caddy
