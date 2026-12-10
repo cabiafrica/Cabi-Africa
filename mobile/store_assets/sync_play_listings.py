@@ -140,21 +140,12 @@ def sync_app(service, app: dict) -> None:
                 img_id = resp.get("image", {}).get("id", "ok")
                 print(f"Uploaded {image_type}: {fname} (id={img_id})")
 
-    try:
-        committed = (
-            service.edits()
-            .commit(packageName=pkg, editId=edit_id, changesNotSentForReview=False)
-            .execute()
-        )
-        print(f"Committed edit {committed['id']} (changesNotSentForReview=False)")
-    except HttpError as err:
-        print(f"Commit with changesNotSentForReview=False returned {err.resp.status}; retrying with changesNotSentForReview=True...")
-        committed = (
-            service.edits()
-            .commit(packageName=pkg, editId=edit_id, changesNotSentForReview=True)
-            .execute()
-        )
-        print(f"Committed edit {committed['id']} (changesNotSentForReview=True)")
+    committed = (
+        service.edits()
+        .commit(packageName=pkg, editId=edit_id)
+        .execute()
+    )
+    print(f"Committed edit {committed['id']} successfully!")
 
 
 def main() -> int:
