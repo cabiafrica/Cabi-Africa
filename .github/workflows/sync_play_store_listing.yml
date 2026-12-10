@@ -1,0 +1,61 @@
+name: Sync Google Play Store Listings & Graphics
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'mobile/store_assets/**'
+      - '.github/workflows/sync_play_store_listing.yml'
+  workflow_dispatch:
+    inputs:
+      target_app:
+        description: 'Which Play Store listing to sync'
+        required: false
+        type: choice
+        options:
+          - both
+          - africa.cabi.passenger
+          - africa.cabi.driver
+        default: both
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: sync-play-store-listing
+  cancel-in-progress: false
+
+jobs:
+  sync-listings:
+    name: Upload Store Graphics via Play Developer API
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📚 Git Checkout
+        uses: actions/checkout@v4
+
+      - name: 🐍 Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 📦 Install Google Play Developer API Client
+        run: pip install --quiet google-api-python-client google-auth
+
+      - name: 🔐 Authenticate to Google Play (Keyless OIDC)
+        id: gcp_auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/336288535887/locations/global/workloadIdentityPools/github-actions-pool/providers/github-oidc
+          service_account: cabi-play-publisher@cabi-africa-515011.iam.gserviceaccount.com
+
+      - name: 🚀 Upload Icons, Feature Graphics & Screenshots to Google Play
+        run: |
+          TARGET="${{ github.event.inputs.target_app || 'both' }}"
+          if [ "$TARGET" = "both" ]; then
+            python3 mobile/store_assets/sync_play_listings.py
+          else
+            python3 mobile/store_assets/sync_play_listings.py "$TARGET"
+          fi
